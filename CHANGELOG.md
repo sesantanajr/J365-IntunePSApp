@@ -2,6 +2,41 @@
 
 All notable changes to J365 IntunePSApp. Versions follow [Semantic Versioning](https://semver.org).
 
+## 3.0.7 - 2026-12-02
+
+A major update across PSAppDeployToolkit v4 actions, curated database coverage (175 applications), reusable batch deployment kits, Intune publishing & status diagnostics, installer analysis and UI/UX polish.
+
+### Added
+
+- **Three new ready-made actions (18 total):**
+  - **Set user registry value (all users)** (`SetUserRegistry`): sets a `HKCU` value across every signed-in account, unloaded user profile and the Default profile for future sign-ins via `Invoke-ADTAllUsersRegistryAction` (or directly in `HKCU` for per-user packages).
+  - **Start a service** (`StartService`): starts a Windows service and optionally sets its startup type (*Automatic* or *Manual*).
+  - **Extract a `.zip` archive** (`ExtractArchive`): extracts an archive from `SupportFiles` into an expanded destination directory, validated alongside `ExtraFiles`.
+- **Curated application database expanded from 84 to 175 enterprise applications** (`catalog/curated.json`), validated against the live winget database with processes to close, *Installed apps* name patterns, silent install/uninstall arguments, `neverRemove`/`removePrevious` rules and bilingual notes.
+- **Catalog filter pills and search ranking:** filter results by **All**, **Curated**, **MSI** or **EXE**; click the winget ID badge to copy it; rank word-prefix matches above mid-word substrings and normalize punctuation (`7-zip`, `notepad++`, `vs code`).
+- **Reusable batch deployment kits (`.j365batch.json`):** save and reopen batch selections and shared options via **Save kit** / **Load kit** in the UI or run them headlessly with `--batch @kit.j365batch.json`.
+- **Background N+1 installer prefetching in batch mode:** while a package is being built, the next item's installer already downloads and verifies its SHA-256 in the background.
+- **Direct one-click *Publish* from *My packages*,** without needing to reopen the project in the editor first.
+- **Saved Entra ID group presets:** group IDs used during publishing can be saved locally with friendly labels for instant selection in the publishing dialog and batch window, and are resolved in *Status in Intune* assignments.
+- **Interactive *Status in Intune* filtering and CSV exports:** click any summary outcome card (*Installed*, *Failed*, *Pending*, *Not installed*, *Not applicable*) or type in the live search box to filter devices; export device reports and batch results as RFC 4180 **CSV** files; added hints for `0x87D30067` / `0x87D1041E`, `1638`, `3010`, `60008` and `60012`.
+- **Custom success return codes end to end:** `ExtraSuccessCodes` configured on a package are written to `intune-app.json`, added to Intune `returnCodes` by `Publish-ToIntune.ps1`, accepted by `Sandbox-Test.ps1` and shown in the Intune instructions.
+- **Windows 11 24H2 and 25H2** minimum OS targets (`W11_24H2` in the editor and `W11_24H2`/`W11_25H2` in `Publish-ToIntune.ps1`), **WiX Burn** silent uninstallation (`/uninstall /quiet /norestart`) and **Install4j** installer/uninstaller recognition (`-q`).
+- **Productivity & UI enhancements:** live search in the action picker, double-click to edit an action, `Ctrl+1..5` page navigation, `Delete` key support, full-window and step-aware drag-and-drop, one-click SHA-256 copy on generated packages, item removal (`✕`) in the batch queue before starting, and high-DPI Microsoft Store logos.
+
+### Fixed
+
+- **Pre-release version ordering (`1.0-beta1` < `1.0`):** `Test-J365NewerVersion`, `Test-VersionOk` (detection) and `Get-VersionKey` (`Publish-ToIntune.ps1`) now rank pre-release suffixes below final releases of the same numeric version, matching `VersionUtil.Compare`.
+- **`CopyFile` with a file path destination** (for example `%ProgramFiles%\WinRAR\rarreg.key`) now creates the parent directory instead of creating a folder named `rarreg.key`.
+- **`InstallDependency`** now passes `-WaitForMsiExec` for `.exe` dependencies and accepts `0, 1638, 3010, 1641` by default; `Wait` validates `1..3600` seconds.
+- **Catalog & builder accuracy:** `CatalogService.Merge` merges all 10 curated fields; unsigned 32-bit `SuccessCodes` from winget are converted to signed `int32` for PSAppDeployToolkit; `elevationProhibited` selects *User* context and `upgradeBehavior: deny` enables clean removal; ARM64 falls back to `x64` before `x86`; `LinkChecker` acquires the per-host semaphore before the global semaphore so slow hosts cannot starve other checks.
+- **Intune & Entra resilience:** `ParseReport` matches schema properties case-insensitively (`AppVersion` and `DisplayVersion` included) and stops paginating cleanly when `TotalRowCount` is absent; `@odata.nextLink` is followed across report pages; `Publish-ToIntune.ps1` guards `-IfExists Supersede` against duplicate-version supersedence, preserves `deviceRestartBehavior` and `maxRunTimeInMinutes` when `runAsAccount` is locked on update, retries HTTP 502, ignores `/favicon.ico` on the PKCE listener and disposes X509/RSA handles; single-flight token refresh and `CreateNew` Store anti-hijack guard.
+- **Layout, DPI & theme fixes:** eliminated text clipping in the catalog silent-switch column, batch summary footer, Company/Intune settings cards and status bar; sticky footer in the publishing dialog; full `Styles.xaml` reload on live theme switches; DPI-aware snapshot captures; fixed desktop shortcut visibility in portable mode.
+
+### Tests & Documentation
+
+- **527 automated tests** on Windows (517 before), including `Release307Tests` and zero compiler warnings.
+- Refreshed **3.0.7** screenshots (`1440x900`, English and Portuguese), SVG badges, READMEs, user manuals, publishing guide, architecture and quality review.
+
 ## 3.0.6 - 2026-11-24
 
 ### Fixed

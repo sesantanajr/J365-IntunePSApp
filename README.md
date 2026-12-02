@@ -1,10 +1,10 @@
 <p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
 
-<p align="center"><img src="docs/assets/hero-en.svg" alt="J365 IntunePSApp 3.0.6 — from installer to Intune, with control at every step" width="100%"></p>
+<p align="center"><img src="docs/assets/hero-en.svg" alt="J365 IntunePSApp 3.0.7 — from installer to Intune, with control at every step" width="100%"></p>
 
 <p align="center"><b>Fewer repetitive tasks. More consistent deployment packages.</b><br>A visual workspace to prepare, customize, test and publish Windows applications.</p>
-<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.6/J365-IntunePSApp-3.0.6-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.6 — Windows x64" width="400"></a></p>
-<p align="center"><a href="#features">Explore the features</a> · <a href="#get-started">Get started</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.6">Release notes</a></p>
+<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.7/J365-IntunePSApp-3.0.7-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.7 — Windows x64" width="400"></a></p>
+<p align="center"><a href="#features">Explore the features</a> · <a href="#get-started">Get started</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.7">Release notes</a></p>
 <p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml"><img alt="Build and tests" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml/badge.svg"></a> <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-315CF5?style=flat-square"></a> <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0A5CA8?style=flat-square"></p>
 
 ## Your next deployment package starts here
@@ -15,7 +15,7 @@ Turn an MSI or EXE installer — or any application of the winget catalog and th
 | --- | --- | --- |
 | A catalog of winget and the Microsoft Store, installer analysis, silent-switch suggestions and batch deploy. | Silent installation or with notification, company logo, colors, messages and reusable defaults. | Review before building, tests, logs and protection against stale package publishing. |
 
-<a href="docs/screenshots/en/home-dark.png"><img src="docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp 3.0.5: database, packages, toolkit and Intune connection at a glance" width="100%"></a>
+<a href="docs/screenshots/en/home-dark.png"><img src="docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp 3.0.7: database, packages, toolkit and Intune connection at a glance" width="100%"></a>
 
 **One complete workflow:** catalog or installer → application → experience → actions → uninstall → detection → branding → build → test → publish. Every screen is explained in the **[user manual](docs/USER-GUIDE.md)**.
 
@@ -26,11 +26,11 @@ Turn an MSI or EXE installer — or any application of the winget catalog and th
 <a id="features"></a>
 ## Explore the features
 
-Actual **3.0.5** captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click images to enlarge. The Intune connection is a sample: nothing was published to a tenant.
+Actual **3.0.7** captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click images to enlarge. The Intune connection is a sample: nothing was published to a tenant.
 
 ### 01 · Find any application
 
-Search more than 16,000 applications of winget by name, publisher or ID — with every installer, the silent switches that will be used and the curated knowledge of Jornada 365 — and the Microsoft Store live, by name or product ID. **Download and package** checks the installer against its SHA256 and opens it in the editor already filled in.
+Search more than 16,500 applications of winget by name, publisher or ID — with quick filter pills (**All**, **Curated**, **MSI**, **EXE**), every installer, the silent switches that will be used and **175 enterprise applications curated by Jornada 365** — plus the Microsoft Store live, by name or product ID. **Download and package** checks the installer against its SHA256 and opens it in the editor already filled in.
 
 <a href="docs/screenshots/en/catalog.png"><img src="docs/screenshots/en/catalog.png" alt="Catalog search with installers, silent switches and curation" width="100%"></a>
 
@@ -107,6 +107,14 @@ Test locally or in **Windows Sandbox**, where available, with results and logs. 
 2. Open **`J365.IntunePSApp.exe`** and complete tool preparation. The runtime is included; no .NET SDK is required.
 3. Select an installer or a catalog application, configure the project and review before building — or tick several applications (winget or Microsoft Store) and deploy them together. Validate in a pilot group before distribution. The [user manual](docs/USER-GUIDE.md) walks through every screen.
 
+## New in 3.0.7 (Big Update)
+
+- **18 ready-made PSAppDeployToolkit 4 actions:** added **Set user registry value (all users)** via `Invoke-ADTAllUsersRegistryAction` (`HKCU` across signed-in users, unloaded profiles and the Default profile), **Start a service** (with startup type) and **Extract a `.zip` archive**, plus live search in the action picker, double-click editing and single-file `CopyFile` fixes.
+- **175 curated enterprise applications** (more than doubled from 84), verified against the live winget database with processes to close, *Installed apps* patterns, silent install/uninstall switches, `neverRemove`/`removePrevious` rules and bilingual notes, alongside **All / Curated / MSI / EXE** filter pills and prefix-ranked search.
+- **Batch deployment kits (`.j365batch.json`), N+1 prefetching and CSV export:** save and reload batch selections and shared options (**Save kit** / **Load kit** or `--batch @kit.j365batch.json`), download the next installer in the background while the current package builds, and export reports to **CSV**.
+- **One-click Publish from *My packages*, saved Entra ID group presets and custom return codes:** publish built packages straight from the library, reuse friendly Entra group presets across publishing, batch and status views, and propagate `ExtraSuccessCodes` into `intune-app.json`, Intune `returnCodes` and Windows Sandbox.
+- **Interactive *Status in Intune* & smarter installer/version handling:** click any outcome card or type to filter devices, export CSV reports, inspect new hints (`0x87D30067`, `1638`, `3010`, `60008`, `60012`), target **Windows 11 24H2 / 25H2**, detect **WiX Burn** and **Install4j** silent switches, and rank pre-release versions (`1.0-beta1` < `1.0`) accurately across detection, removal and supersedence.
+
 ## New in 3.0.1 to 3.0.6
 
 - **Remove any installed version** (3.0.1): one choice, in the editor, the company defaults and the batch. The package removes older versions, the same one and newer ones before installing, silently or with notification; shared components are never removed.
@@ -126,13 +134,13 @@ Test locally or in **Windows Sandbox**, where available, with results and logs. 
 2.8 brought supersedence (a new version, group by group) and the install status in Intune; 2.7, update checks that work on company networks and the [user manual](docs/USER-GUIDE.md). All changes: [CHANGELOG](CHANGELOG.md).
 ## Quality as the product evolves
 
-Every release passes **517 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection, the publication end to end against a local stand-in of Microsoft Graph, the install status, the Microsoft Store parsing, batch planning, localization) plus interface checks that render the editor, settings, connection, publishing, status and batch windows in both languages and themes. The Microsoft Store search and the update check were also exercised against the live services. See the [quality review](docs/QUALITY.md).
+Every release passes **527 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection, pre-release version comparison, custom return codes, the publication end to end against a local stand-in of Microsoft Graph, the install status and CSV export, the Microsoft Store parsing, batch planning and `.j365batch.json` kits, 175 curated entries, localization) plus interface checks that render the editor, settings, connection, publishing, status and batch windows in both languages and themes. The Microsoft Store search and the update check were also exercised against the live services. See the [quality review](docs/QUALITY.md).
 
 Existing projects remain readable. Updating the editor does not change existing tenant applications. New packages carry a revision record; regenerate legacy packages to create one.
 
 **Compatibility:** WPF/.NET 10 editor for Windows x64. ARM64 package settings do not imply a native ARM64 editor. Silent switches, detection and restart behavior depend on the installer and require testing. Publishing to a live tenant (packages and Microsoft Store apps) should be validated with a pilot group.
 
-**Signing:** releases are not Authenticode-signed yet (3.0.6 included). See the [code signing policy](#code-signing-policy) below and the [signing guidance](docs/SIGNING.md) if Windows policy blocks execution.
+**Signing:** releases are not Authenticode-signed yet (3.0.7 included). See the [code signing policy](#code-signing-policy) below and the [signing guidance](docs/SIGNING.md) if Windows policy blocks execution.
 
 ## Code signing policy
 
@@ -148,7 +156,7 @@ Signed releases start with the first version published after the project is acce
 
 [User manual](docs/USER-GUIDE.md) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
 
-[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.6/SHA256SUMS.txt)
+[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.7/SHA256SUMS.txt)
 
 ---
 

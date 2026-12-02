@@ -43,8 +43,8 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 | `InstallService.cs` | Optional per-user installation (also over an installed copy that is open), shortcuts, uninstall. |
 | `Integrations.cs` | Windows Sandbox: state of the Windows feature (ready, open, turned off, not in this edition), enabling it with DISM, the `.wsb` configuration and the result of the test. Launcher of the publishing script. |
 | `Native.cs`, `ImageTools.cs` | P/Invoke (MSI, WinVerifyTrust, icons) and image work: the icon of an installer, of the program an `.msi` installs (read from its cabinet with `expand.exe`) or of the copy installed on the computer. Generic setup icons (Inno Setup, WiX Burn, NSIS stock icons; `Resources/GenericSetupIcons.txt`) are recognised by a 16x16 thumbnail and never used. |
-| `BatchPackager.cs` | Batch packaging of several applications of the database with shared settings. |
-| `IntuneAppStatus.cs` | The install status of a published app (2.8): the app, its assignments and supersedence, and the device install report, read page by page from the report functions of Intune, or exported (`DeviceInstallStatusByApp`) when no function answers. |
+| `BatchPackager.cs` | Batch packaging of several applications of the database with shared settings, N+1 background installer prefetching, CSV export and `.j365batch.json` deployment kits. |
+| `IntuneAppStatus.cs` | The install status of a published app (2.8, expanded in 3.0.7): the app, its assignments (with saved Entra group labels) and supersedence, and the device install report, read page by page from the report functions of Intune (`@odata.nextLink` included), or exported (`DeviceInstallStatusByApp`) when no function answers, with interactive filtering and CSV export. |
 
 ## How a package is generated
 

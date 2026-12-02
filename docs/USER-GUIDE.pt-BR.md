@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — Manual de uso
 
-De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.4** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip.
+De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.7** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip.
 
 | Você quer… | Vá para |
 | --- | --- |
@@ -43,15 +43,15 @@ De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app
 - Avisos aparecem aqui quando algo pede atenção: uma versão nova do aplicativo, um toolkit mais novo, pacotes cujo aplicativo tem versão mais nova no banco de dados.
 - **Pacotes recentes** reabre o seu último trabalho.
 
-Atalhos: **Ctrl+K** busca no catálogo · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote.
+Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote.
 
 ## 3. Encontre um aplicativo no catálogo
 
 ![Catálogo: resultados, instaladores e a curadoria do 7-Zip](screenshots/pt-BR/catalog.png)
 
-1. Digite um nome, fabricante ou ID do winget. **Somente compatíveis** esconde formatos que não podem ser empacotados (MSIX, ZIP, portátil) e os aplicativos cujo link do fabricante está fora do ar (o banco de dados confere os links todos os dias e, quando a versão mais nova do winget tem o link quebrado, usa a anterior que funciona); a linha acima dos resultados diz quantos foram escondidos.
-2. Escolha um resultado: os detalhes listam cada **instalador** (arquitetura, tipo, escopo, idioma e os **parâmetros silenciosos** que serão usados), a licença, a curadoria do Jornada 365 (aplicativos a fechar, nome em *Aplicativos instalados*, parâmetros de desinstalação) e as dependências.
-3. **Baixar e empacotar** baixa o instalador do endereço oficial do fabricante, confere o SHA256 com o manifesto do winget e abre tudo no editor já preenchido. **Adicionar ao lote** coloca o aplicativo na fila do [deploy em lote](#8-deploy-em-lote).
+1. Digite um nome, fabricante ou ID do winget e filtre por **Todos**, **Curados**, **MSI** ou **EXE**. **Somente compatíveis** esconde formatos que não podem ser empacotados (MSIX, ZIP, portátil) e os aplicativos cujo link do fabricante está fora do ar (o banco de dados confere os links todos os dias e, quando a versão mais nova do winget tem o link quebrado, usa a anterior que funciona); a linha acima dos resultados diz quantos foram escondidos.
+2. Escolha um resultado: os detalhes listam cada **instalador** (arquitetura, tipo, escopo, idioma e os **parâmetros silenciosos** que serão usados), a licença, a curadoria do Jornada 365 (175 aplicativos corporativos com processos a fechar, nome em *Aplicativos instalados*, parâmetros silenciosos de instalação/desinstalação e observações) e as dependências. Clique no selo do ID do winget para copiá-lo.
+3. **Baixar e empacotar** baixa o instalador do endereço oficial do fabricante, confere o SHA256 com o manifesto do winget e abre tudo no editor já preenchido. **Adicionar ao lote** coloca o aplicativo na fila do [deploy em lote](#8-deploy-em-lote), e **Carregar kit** reabre uma seleção salva em `.j365batch.json`.
 
 **Apps da Microsoft Store.** A busca também consulta a Microsoft Store ao vivo, pelo nome ou pelo ID do produto (por exemplo `9PM860492SZD`). Esses apps não são empacotados: são publicados no Intune como **Aplicativo da Microsoft Store (novo)** — o Intune os instala pela Store e os mantém atualizados —, sozinhos ou em lote.
 
@@ -96,7 +96,7 @@ A prévia alterna entre os momentos da instalação — **Programa aberto**, **P
 
 ![Etapa 4: ações prontas antes e depois de instalar ou desinstalar](screenshots/pt-BR/actions.png)
 
-Ações prontas, cada uma na sua fase (*antes/depois da instalação*, *antes/depois da desinstalação*): instalar uma dependência, desinstalar outro aplicativo, remover ou criar atalhos, copiar arquivos (inclusive para todos os perfis de usuário), apagar arquivos e pastas, criar ou remover valores no registro, importar um `.reg`, parar processos ou serviços, desativar uma tarefa agendada, definir variáveis de ambiente, executar um programa ou PowerShell, mostrar uma mensagem, aguardar. Arquivos extras vão junto com o pacote (`SupportFiles`).
+Ações prontas (18 na 3.0.7), cada uma na sua fase (*antes/depois da instalação*, *antes/depois da desinstalação*): instalar uma dependência, desinstalar outro aplicativo, remover ou criar atalhos, copiar arquivos (inclusive para todos os perfis de usuário), extrair um arquivo `.zip`, apagar arquivos e pastas, criar ou remover valores no registro (inclusive no `HKCU` de todos os perfis de usuário e do perfil padrão via `Invoke-ADTAllUsersRegistryAction`), importar um `.reg`, parar processos, parar ou iniciar serviços (e definir o modo de inicialização), desativar uma tarefa agendada, definir variáveis de ambiente, executar um programa ou PowerShell, mostrar uma mensagem, aguardar. Dê duplo clique numa ação para editá-la ou filtre a janela de ações por palavra-chave. Arquivos extras vão junto com o pacote (`SupportFiles`).
 
 ### Etapa 5 — Desinstalação
 
@@ -209,22 +209,22 @@ Quando nenhum dispositivo usar mais a versão anterior, remova as atribuições 
 - as atribuições e a substituição;
 - cada dispositivo, os com problema primeiro, com o código do erro e o que ele costuma significar — `0x87D1041C`, por exemplo, é um app não detectado depois de instalar: confira a regra de detecção.
 
-**Atualizar** lê de novo; **Copiar relatório** gera uma tabela para um chamado ou uma planilha. Um dispositivo aparece depois da próxima sincronização com o Intune.
+**Atualizar** lê de novo; clique em qualquer cartão de resumo (*Instalado*, *Com falha*, *Pendente*, etc.) ou digite na caixa de busca para filtrar os dispositivos; **Copiar relatório** gera uma tabela para um chamado e **Exportar CSV** salva um arquivo CSV para o Excel. Um dispositivo aparece depois da próxima sincronização com o Intune.
 
 ## 8. Deploy em lote
 
 ![Janela de lote: configurações em comum e cada aplicativo com o seu estado](screenshots/pt-BR/batch.png)
 
-1. No catálogo, marque vários aplicativos (ou **Adicionar ao lote** nos detalhes) e clique em **Gerar em lote**.
+1. No catálogo, marque vários aplicativos (ou **Adicionar ao lote** nos detalhes, ou **Carregar kit** para abrir um arquivo `.j365batch.json`) e clique em **Gerar em lote**.
 2. Defina o que eles têm em comum: empresa, proprietário, o tipo de instalação (silenciosa ou com notificação) e o que cada pacote faz com as **versões já instaladas** — *Remover qualquer versão instalada e instalar esta* reinstala todos os aplicativos do zero; com **Reinstalar também onde o app já está instalado**, isso vale também onde um pacote anterior já o instalou.
-3. Se quiser, ligue **Publicar cada pacote no Intune assim que for gerado (deploy)**, com o que fazer com um app do mesmo nome (atualizá-lo, **criar um app novo que substitui o existente**, criar outro ou não publicar) e a atribuição. O tenant e a atribuição são confirmados antes de qualquer coisa começar.
-4. **Gerar N pacotes**. Cada instalador é baixado do link oficial, conferido pelo SHA256 e empacotado como no editor; cada aplicativo mostra a etapa em que está, com a porcentagem real (download, geração e envio ao Intune) e o tempo restante. Um `.exe` sem parâmetros silenciosos conhecidos, ou um nome que também corresponde a outros aplicativos, é **pulado com o motivo** — abra-o no editor para terminar manualmente. Uma publicação que falhou pode ser repetida sozinha; **Copiar relatório** gera uma tabela com os resultados.
+3. Se quiser, ligue **Publicar cada pacote no Intune assim que for gerado (deploy)**, com o que fazer com um app do mesmo nome (atualizá-lo, **criar um app novo que substitui o existente**, criar outro ou não publicar) e a atribuição (reaproveitando grupos salvos do Entra ID). O tenant e a atribuição são confirmados antes de qualquer coisa começar.
+4. **Gerar N pacotes**. Enquanto um pacote gera, o próximo instalador já é baixado em segundo plano; cada instalador é conferido pelo SHA256 e empacotado como no editor; cada aplicativo mostra a etapa em que está, com a porcentagem real (download, geração e envio ao Intune) e o tempo restante. Um `.exe` sem parâmetros silenciosos conhecidos, ou um nome que também corresponde a outros aplicativos, é **pulado com o motivo** — abra-o no editor para terminar manualmente. **Salvar kit** grava a seleção e as opções em `.j365batch.json`; uma publicação que falhou pode ser repetida sozinha; **Copiar relatório** e **Exportar CSV** exportam os resultados.
 
 ## 9. Meus pacotes
 
 ![A biblioteca de pacotes: busca, ordenação e ações](screenshots/pt-BR/packages.png)
 
-Todos os pacotes da pasta de saída, do mais recente ao mais antigo (ou *Nome A–Z*, *Atualizações primeiro*, e a chave **Somente com versão nova**). **Status** (pacotes publicados a partir deste computador) mostra [como está a instalação](#acompanhe-a-instalação), **Reabrir** carrega o projeto no editor (uma versão nova do aplicativo mantém todas as suas personalizações: só o instalador e a versão mudam), **Instruções** abre as instruções do Intune, **Pasta** abre no Explorer.
+Todos os pacotes da pasta de saída, do mais recente ao mais antigo (ou *Nome A–Z*, *Atualizações primeiro*, e a chave **Somente com versão nova**). **Publicar** envia qualquer pacote pronto direto ao Intune sem precisar reabri-lo no editor, **Status** (pacotes publicados a partir deste computador) mostra [como está a instalação](#acompanhe-a-instalação), **Reabrir** carrega o projeto no editor (uma versão nova do aplicativo mantém todas as suas personalizações: só o instalador e a versão mudam), e os botões de ícone abrem as instruções do Intune, abrem a pasta no Explorer ou excluem o pacote.
 
 ## 10. Configurações
 
@@ -258,7 +258,7 @@ Uma versão publicada há menos de um ou dois minutos pode ainda não aparecer: 
 
 ```powershell
 J365.IntunePSApp.exe --build <project.json|instalador> [--out <pasta>] [--native]
-J365.IntunePSApp.exe --batch <id1,id2,...> [--mode Silent|Notify] [--company <nome>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <pasta>]
+J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [--mode Silent|Notify] [--company <nome>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <pasta>]
                      [--publish [--if-exists Update|Supersede|CreateNew|Fail [--supersedence Update|Replace]]
                                 [--assign none|available|required] [--assign-to AllUsers|AllDevices|Group] [--group <id>]]
 J365.IntunePSApp.exe --sandbox <pasta do pacote>

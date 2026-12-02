@@ -1,31 +1,33 @@
-## J365 IntunePSApp 3.0.6
+## J365 IntunePSApp 3.0.7 — Big Update
 
 ### Português
 
-Instalações que colidem são tentadas de novo, e dois apps do mesmo produto não disputam mais o dispositivo.
+Uma grande evolução do **J365 IntunePSApp** em ações corporativas do PSAppDeployToolkit 4, curadoria do banco de dados, deploy em lote reutilizável, publicação e diagnóstico no Microsoft Intune, análise de instaladores e acabamento de interface.
 
-- **Windows Installer ocupado vira "tentar de novo".** O instalador `.exe` agora espera o Windows Installer (`-WaitForMsiExec`), e um instalador que falha enquanto outra instalação roda termina com **1618**, que o Intune repete em 5 minutos, em vez de mostrar falha. Foi o que aconteceu com o Adobe Acrobat Reader: 0x80070002 (o instalador terminou com 2) enquanto outro app do mesmo produto instalava.
-- **Remoção que falhou tem código próprio.** A instalação que para porque uma versão anterior continuou instalada termina com **69001** (antes, o genérico 60001 = 0x8007EA61), e a desinstalação que deixa o aplicativo, com **69002**. O *Status no Intune* explica 60001, 69001, 69002 e 0x80070002.
-- **Dois apps do mesmo produto.** A marca do pacote vai nas observações do app no Intune. A publicação mostra os apps do mesmo produto com outro nome e pede confirmação antes de criar um segundo; no lote e na linha de comando, o app do mesmo produto é atualizado ou substituído conforme a escolha.
-- Capturas da documentação atualizadas.
-
-Pacotes gerados antes da 3.0.6 não mudam: gere e publique de novo para receber as correções.
+- **18 ações prontas (3 novas ações corporativas).** Agora você pode definir valores de registro para **todos os perfis de usuário** (`HKCU` de contas conectadas e o perfil padrão para novos logins via `Invoke-ADTAllUsersRegistryAction`), **iniciar e configurar o modo de inicialização de serviços** do Windows e **extrair arquivos `.zip`** em pastas da máquina ou de dados antes/depois da instalação. A ação de busca no editor também ganhou filtro instantâneo e edição com duplo clique.
+- **Banco de dados expandido para 175 aplicativos curados.** Mais que o dobro da curadoria anterior (de 84 para 175 aplicativos corporativos validados contra o catálogo do winget), com processos a fechar, padrões de nome em *Aplicativos instalados*, parâmetros silenciosos de instalação e desinstalação, regras `neverRemove`/`removePrevious` e observações bilíngues. A busca do catálogo agora pontua prefixos de palavras, ignora pontuação (`notepad++`, `7-zip`, `vs code`) e traz pílulas rápidas de filtro (**Todos**, **Curados**, **MSI**, **EXE**).
+- **Kits de deploy em lote (`.j365batch.json`), pré-download paralelo e relatórios CSV.** Salve e reabra seleções completas de implantação em lote pela interface (**Salvar kit** / **Carregar kit**) ou automatize pela linha de comando com `--batch @kit.j365batch.json`. Enquanto um pacote gera, o próximo instalador já é baixado em segundo plano; ao terminar, exporte o relatório em **CSV** compatível com Excel.
+- **Publicação direta na biblioteca, grupos salvos do Entra ID e códigos de retorno personalizados.** Publique qualquer pacote pronto direto de **Meus pacotes** sem precisar reabri-lo no editor. Grupos do Entra ID usados na publicação ficam salvos localmente com nome amigável para reutilizar em 1 clique no diálogo de publicação, no lote e na leitura das atribuições. Códigos extras de sucesso configurados no pacote agora seguem automaticamente para o `intune-app.json`, para os `returnCodes` do Intune e para o teste no Windows Sandbox.
+- **Status no Intune interativo e diagnóstico ampliado.** Clique nos cartões de resumo (*Instalados*, *Com falha*, *Pendentes*, etc.) para filtrar os dispositivos na hora, pesquise por nome de dispositivo, usuário ou código de erro, exporte para **CSV** e veja explicações claras para novos códigos (`0x87D30067`, `1638`, `3010`, `60008`, `60012`, além de `60001`/`69001`/`69002`).
+- **Mais precisão em instaladores, versões e PSADT.** Suporte automático a desinstaladores **WiX Burn** (`/uninstall /quiet /norestart`) e instaladores **Install4j** (`-q`); comparação correta de versões pré-lançamento (`1.0.0` reconhecida como mais nova que `1.0.0-rc1` na detecção, remoção e substituição); suporte a **Windows 11 24H2 / 25H2** nos requisitos mínimos; correção de `CopyFile` para arquivo de destino específico e respeito a `elevationProhibited` e `upgradeBehavior: deny` do winget.
+- **Interface, acessibilidade e temas refinados.** Correção de textos cortados nas colunas de parâmetros silenciosos do catálogo, no resumo do lote, nas configurações da empresa e do Intune e na barra de status; rodapé fixo na janela de publicação; arrastar e soltar na janela inteira e por etapa do editor; atalhos rápidos (`Ctrl+1..5`, `Delete`, clique para copiar ID e SHA-256) e recarregamento completo de estilos ao alternar entre tema claro e escuro.
 
 ### English
 
-Installations that collide are tried again, and two apps of the same product no longer compete on a device.
+A major evolution of **J365 IntunePSApp** across enterprise PSAppDeployToolkit 4 actions, curated database coverage, reusable batch deployment kits, Microsoft Intune publishing & diagnostics, installer analysis and UI polish.
 
-- **A busy Windows Installer becomes a retry.** An `.exe` setup now waits for Windows Installer (`-WaitForMsiExec`), and a setup that fails while another installation runs ends with **1618**, which Intune retries in 5 minutes, instead of a failure. This is what happened with Adobe Acrobat Reader: 0x80070002 (the setup ended with 2) while another app of the same product was installing.
-- **A failed removal has its own code.** The installation that stops because an earlier version is still installed ends with **69001** (it was the generic 60001 = 0x8007EA61), and an uninstallation that leaves the application with **69002**. *Status in Intune* explains 60001, 69001, 69002 and 0x80070002.
-- **Two apps of the same product.** The package mark goes into the notes of the app in Intune. The publication lists the apps of the same product under another name and asks before creating a second one; in a batch and on the command line, the app of the same product is updated or superseded as chosen.
-- Documentation screenshots refreshed.
-
-Packages made before 3.0.6 do not change: generate and publish them again to get the fixes.
+- **18 ready-made actions (3 new enterprise actions).** Set registry values across **every user profile** (`HKCU` of signed-in accounts plus the Default profile for future sign-ins via `Invoke-ADTAllUsersRegistryAction`), **start Windows services and set their startup type**, and **extract `.zip` archives** before or after installation. The action picker also gained live search and double-click editing.
+- **Curated database expanded to 175 enterprise applications.** More than doubled from 84 to 175 verified applications against the live winget catalog — processes to close, *Installed apps* patterns, silent install/uninstall switches, `neverRemove`/`removePrevious` safeguards and bilingual notes. Catalog search now ranks word prefixes, normalizes punctuation (`7-zip`, `notepad++`, `vs code`) and adds quick filter pills (**All**, **Curated**, **MSI**, **EXE**).
+- **Batch deployment kits (`.j365batch.json`), N+1 installer prefetching and CSV reports.** Save and reopen reusable batch deployment kits in the UI (**Save kit** / **Load kit**) or run them from the command line with `--batch @kit.j365batch.json`. The next installer downloads in the background while the current package builds, and results export cleanly to **CSV**.
+- **One-click Publish from My Packages, saved Entra ID groups and custom return codes.** Publish any built package straight from **My packages** without reopening the editor. Entra ID group IDs used during publishing can be saved with friendly labels for instant reuse in the publish dialog, batch window and status view. Extra success return codes configured on a package now flow automatically into `intune-app.json`, Intune `returnCodes` and Windows Sandbox validation.
+- **Interactive Status in Intune & expanded error hints.** Click any outcome summary card (*Installed*, *Failed*, *Pending*, etc.) to filter devices, search live by device, user or error code, export to **CSV**, and get clear hints for `0x87D30067`, `1638`, `3010`, `60008` and `60012` alongside `60001`/`69001`/`69002`.
+- **Smarter installers, pre-release versions and PSADT rules.** Built-in recognition for **WiX Burn** (`/uninstall /quiet /norestart`) and **Install4j** (`-q`); accurate pre-release version ordering (`1.0.0` > `1.0.0-rc1` across detection, removal and supersedence); **Windows 11 24H2 / 25H2** minimum OS targets; fixed single-file `CopyFile` destinations and respected winget `elevationProhibited` and `upgradeBehavior: deny`.
+- **Refined UI, layout and theme switching.** Eliminated text clipping in catalog silent-switch columns, batch summaries, Company/Intune settings cards and the status bar; sticky footer in the publishing dialog; full-window and step-aware drag-and-drop; keyboard shortcuts (`Ctrl+1..5`, `Delete`, one-click ID and SHA-256 copy) and complete style reload when switching themes.
 
 ### Download
 
-- `J365-IntunePSApp-3.0.6-win-x64.zip`: extraia e execute `J365.IntunePSApp.exe` / extract and run the portable application.
-- `J365-IntunePSApp-3.0.6-source.zip`: código-fonte / source code.
+- `J365-IntunePSApp-3.0.7-win-x64.zip`: extraia e execute `J365.IntunePSApp.exe` / extract and run the portable application.
+- `J365-IntunePSApp-3.0.7-source.zip`: código-fonte / source code.
 - `SHA256SUMS.txt`: verificações SHA-256 / SHA-256 checksums.
 
 Já tem o J365 IntunePSApp? Em **Configurações > Geral > Verificar agora** ele baixa e instala esta versão. / Already using it? **Settings > General > Check now** downloads and installs this version.
