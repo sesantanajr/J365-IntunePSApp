@@ -62,7 +62,7 @@ public class Release307Tests
         string script = ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe");
         Ps.AssertParses(script);
         Assert.Contains("Invoke-ADTAllUsersRegistryAction", script);
-        Assert.Contains("Set-ADTRegistryKey -Key 'HKCU\\Software\\Contoso\\App' -Name 'AutoUpdate' -Value 0 -Type 'DWord' -SID $_.SID", script);
+        Assert.Contains("Set-ADTRegistryKey -LiteralPath 'HKCU:\\Software\\Contoso\\App' -Name 'AutoUpdate' -Value 0 -Type DWord -SID $_.SID", script);
         Assert.Contains("Set-Service -Name 'Zabbix Agent 2' -StartupType Automatic", script);
         Assert.Contains("Start-Service -Name 'Zabbix Agent 2'", script);
         Assert.Contains("Expand-Archive -LiteralPath (Join-Path -Path $adtSession.DirSupportFiles -ChildPath 'plugins.zip')", script);
@@ -83,8 +83,8 @@ public class Release307Tests
     {
         var copyToFile = new PackageAction { Type = "CopyFile", Params = { ["Source"] = "rarreg.key", ["Destination"] = @"%ProgramFiles%\WinRAR\rarreg.key" } };
         string code = string.Join("\r\n", ActionCatalog.Generate(copyToFile));
-        Assert.Contains("$j365Dest = [Environment]::ExpandEnvironmentVariables('%ProgramFiles%\\WinRAR\\rarreg.key')", code);
-        Assert.Contains("[System.IO.Path]::HasExtension($j365Dest)", code);
+        Assert.Contains("$j365Dest = ([Environment]::ExpandEnvironmentVariables('%ProgramFiles%\\WinRAR\\rarreg.key'))", code);
+        Assert.Contains("[System.IO.Path]::GetExtension($j365Dest)", code);
         Assert.Contains("Split-Path -Path $j365Dest -Parent", code);
 
         // Execute the exact logic in a temporary folder to verify rarreg.key lands as a file, not a directory.
@@ -121,8 +121,8 @@ public class Release307Tests
         Ps.AssertParses(sandbox);
         Assert.True(Ps.IsAscii(publish));
         Assert.True(Ps.IsAscii(sandbox));
-        Assert.Contains("$meta.extraSuccessCodes", publish);
-        Assert.Contains("$meta.extraSuccessCodes", sandbox);
+        Assert.Contains("$app.extraSuccessCodes", publish);
+        Assert.Contains("$app.extraSuccessCodes", sandbox);
         Assert.Contains("W11_24H2", publish);
         Assert.Contains("69001", sandbox);
         Assert.Contains("69002", sandbox);
@@ -150,22 +150,23 @@ public class Release307Tests
 
         string deploy = ScriptGenerator.DeployScript(Fakes.Template, Fakes.Settings(), "setup.exe");
         int s1 = deploy.IndexOf("function Test-J365NewerVersion", StringComparison.Ordinal);
-        int e1 = deploy.IndexOf("function Test-J365InstallerBusy", StringComparison.Ordinal);
+        int e1 = deploy.IndexOf("$keptApps =", s1, StringComparison.Ordinal);
         string fnNewer = deploy.Substring(s1, e1 - s1);
 
         var detSettings = Fakes.Settings();
         detSettings.DetectionCheckVersion = true;
+        detSettings.DetectionVersion = "1.0";
         string detect = ScriptGenerator.DetectionScript(detSettings);
         Ps.AssertParses(detect);
         int s2 = detect.IndexOf("function Test-VersionOk", StringComparison.Ordinal);
-        int e2 = detect.IndexOf("\r\n$minVersion", s2, StringComparison.Ordinal);
+        int e2 = detect.IndexOf("function Test-PackageMark", s2, StringComparison.Ordinal);
         string fnOk = detect.Substring(s2, e2 - s2);
 
-        string output = RunPowerShell(fnNewer + "\r\n" + fnOk + "\r\n"
+        string output = RunPowerShell("$CheckVersion = $true; $MinimumVersion = '1.0'\r\n" + fnNewer + "\r\n" + fnOk + "\r\n"
             + "(Test-J365NewerVersion -Installed '1.0-beta1' -Package '1.0')\r\n"
             + "(Test-J365NewerVersion -Installed '1.0' -Package '1.0-beta1')\r\n"
-            + "(Test-VersionOk -Installed '1.0-beta1' -Minimum '1.0')\r\n"
-            + "(Test-VersionOk -Installed '1.0' -Minimum '1.0')");
+            + "(Test-VersionOk -Installed '1.0-beta1')\r\n"
+            + "(Test-VersionOk -Installed '1.0')");
         var lines = output.Split('\n').Select(l => l.Trim()).ToArray();
         Assert.Equal(new[] { "False", "True", "False", "True" }, lines);
     }

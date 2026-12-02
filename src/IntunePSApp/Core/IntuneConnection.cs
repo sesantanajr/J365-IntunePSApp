@@ -1037,9 +1037,7 @@ namespace J365.IntunePSApp.Core
                 string thumbprint = created.Thumbprint;
                 try
                 {
-                    string previous = string.Equals(ConfigStore.Current.IntuneClientId?.Trim(), appId, StringComparison.OrdinalIgnoreCase)
-                        ? AppCertificate.Normalize(ConfigStore.Current.IntuneCertificateThumbprint) : "";
-                    using (created) await UpdateKeysAsync(g, objectId, created, previous, ct);
+                    using (created) await UpdateKeysAsync(g, objectId, created, "", ct);
                 }
                 catch (GraphException ex) when (ex.Status == 400 && Regex.IsMatch(ex.Message, "lifetime|polic", RegexOptions.IgnoreCase))
                 {

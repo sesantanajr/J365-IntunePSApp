@@ -366,7 +366,7 @@ namespace J365.IntunePSApp.Core
                 State = First("InstallState_loc", "InstallState", "AppInstallState_loc", "AppInstallState"),
                 Detail = First("InstallStateDetail_loc", "InstallStateDetail", "AppInstallStateDetails_loc", "AppInstallStateDetails"),
                 ErrorCode = HexCode(First("HexErrorCode", "ErrorCode")),
-                AppVersion = Get("AppVersion"),
+                AppVersion = First("AppVersion", "DisplayVersion"),
                 Changed = DateTime.TryParse(Get("LastModifiedDateTime"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var changed) ? changed.ToLocalTime() : null,
                 Outcome = OutcomeOf(state, appState)
             };
