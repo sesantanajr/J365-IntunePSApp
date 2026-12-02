@@ -403,15 +403,23 @@ namespace J365.IntunePSApp.Core
             L.Add("    ## package keeps: the same version and every older one are removed below, before the installation.");
             L.Add("    function Test-J365NewerVersion([string]$Installed, [string]$Package)");
             L.Add("    {");
-            L.Add("        $a = @([regex]::Matches([string]$Installed, '\\d+') | Select-Object -First 4 | ForEach-Object { [decimal]$_.Value })");
-            L.Add("        $b = @([regex]::Matches([string]$Package, '\\d+') | Select-Object -First 4 | ForEach-Object { [decimal]$_.Value })");
-            L.Add("        if ($a.Count -eq 0 -or $b.Count -eq 0) { return $false }");
-            L.Add("        for ($i = 0; $i -lt 4; $i++)");
+            L.Add("        $norm = { param([string]$s) $v = ([string]$s).Trim(); $m = [regex]::Match($v, '^[^0-9.]*(\\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }");
+            L.Add("        $pa = @((& $norm $Installed) -split '\\.'); $pb = @((& $norm $Package) -split '\\.')");
+            L.Add("        if (-not ([string]$Installed -match '\\d') -or -not ([string]$Package -match '\\d')) { return $false }");
+            L.Add("        $len = [System.Math]::Max($pa.Count, $pb.Count)");
+            L.Add("        for ($i = 0; $i -lt $len; $i++)");
             L.Add("        {");
-            L.Add("            $x = 0; if ($i -lt $a.Count) { $x = $a[$i] }");
-            L.Add("            $y = 0; if ($i -lt $b.Count) { $y = $b[$i] }");
-            L.Add("            if ($x -gt $y) { return $true }");
-            L.Add("            if ($x -lt $y) { return $false }");
+            L.Add("            $sa = if ($i -lt $pa.Count) { $pa[$i] } else { '0' }; $sb = if ($i -lt $pb.Count) { $pb[$i] } else { '0' }");
+            L.Add("            $ma = [regex]::Match($sa, '^(\\d+)(.*)$'); $mb = [regex]::Match($sb, '^(\\d+)(.*)$')");
+            L.Add("            $xa = if ($ma.Success) { [decimal]$ma.Groups[1].Value } else { [decimal]0 }; $ta = if ($ma.Success) { $ma.Groups[2].Value } else { $sa }");
+            L.Add("            $xb = if ($mb.Success) { [decimal]$mb.Groups[1].Value } else { [decimal]0 }; $tb = if ($mb.Success) { $mb.Groups[2].Value } else { $sb }");
+            L.Add("            if ($xa -gt $xb) { return $true }");
+            L.Add("            if ($xa -lt $xb) { return $false }");
+            L.Add("            if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }");
+            L.Add("            if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }");
+            L.Add("            $cmp = [System.String]::Compare($ta, $tb, [System.StringComparison]::OrdinalIgnoreCase)");
+            L.Add("            if ($cmp -gt 0) { return $true }");
+            L.Add("            if ($cmp -lt 0) { return $false }");
             L.Add("        }");
             L.Add("        return $false");
             L.Add("    }");
@@ -659,6 +667,8 @@ namespace J365.IntunePSApp.Core
                 "        }",
                 "        $text = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $read)",
                 "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst')) { return '/S' }",
+                "        if ($text.Contains('.wixburn')) { return '/uninstall /quiet /norestart' }",
+                "        if ($text.Contains('install4j')) { return '-q' }",
                 "    }",
                 "    catch",
                 "    {",
@@ -899,24 +909,26 @@ namespace J365.IntunePSApp.Core
             sb.AppendLine($"$MarkPath = {Lit(MarkKey(s))}");
             sb.AppendLine($"$RequiredRound = {Lit(Reinstalls(s) ? Ascii(s.ReinstallRound).Trim() : "")}");
             sb.AppendLine();
-            sb.AppendLine(@"function ConvertTo-VersionParts([string]$Value)
-{
-    $parts = @()
-    foreach ($m in [regex]::Matches([string]$Value, '\d+')) { if ($parts.Count -lt 4) { $parts += [decimal]$m.Value } }
-    while ($parts.Count -lt 4) { $parts += [decimal]0 }
-    return ,$parts
-}
-
-function Test-VersionOk([string]$Installed)
+            sb.AppendLine(@"function Test-VersionOk([string]$Installed)
 {
     if (-not $CheckVersion) { return $true }
     if ([string]::IsNullOrWhiteSpace($Installed)) { return $false }
-    $a = ConvertTo-VersionParts $Installed
-    $b = ConvertTo-VersionParts $MinimumVersion
-    for ($i = 0; $i -lt 4; $i++)
+    $norm = { param([string]$s) $v = ([string]$s).Trim(); $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }
+    $pa = @((& $norm $Installed) -split '\.'); $pb = @((& $norm $MinimumVersion) -split '\.')
+    $len = [System.Math]::Max($pa.Count, $pb.Count)
+    for ($i = 0; $i -lt $len; $i++)
     {
-        if ($a[$i] -gt $b[$i]) { return $true }
-        if ($a[$i] -lt $b[$i]) { return $false }
+        $sa = if ($i -lt $pa.Count) { $pa[$i] } else { '0' }; $sb = if ($i -lt $pb.Count) { $pb[$i] } else { '0' }
+        $ma = [regex]::Match($sa, '^(\d+)(.*)$'); $mb = [regex]::Match($sb, '^(\d+)(.*)$')
+        $xa = if ($ma.Success) { [decimal]$ma.Groups[1].Value } else { [decimal]0 }; $ta = if ($ma.Success) { $ma.Groups[2].Value } else { $sa }
+        $xb = if ($mb.Success) { [decimal]$mb.Groups[1].Value } else { [decimal]0 }; $tb = if ($mb.Success) { $mb.Groups[2].Value } else { $sb }
+        if ($xa -gt $xb) { return $true }
+        if ($xa -lt $xb) { return $false }
+        if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }
+        if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }
+        $cmp = [System.String]::Compare($ta, $tb, [System.StringComparison]::OrdinalIgnoreCase)
+        if ($cmp -gt 0) { return $true }
+        if ($cmp -lt 0) { return $false }
     }
     return $true
 }

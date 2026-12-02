@@ -25,18 +25,25 @@ namespace J365.IntunePSApp
             bool pt = Loc.Instance.IsPortuguese;
             try
             {
+                static void SaveElementPng(FrameworkElement root, string file)
+                {
+                    var dpi = VisualTreeHelper.GetDpi(root);
+                    int pxW = Math.Max(1, (int)Math.Round(root.ActualWidth * dpi.DpiScaleX));
+                    int pxH = Math.Max(1, (int)Math.Round(root.ActualHeight * dpi.DpiScaleY));
+                    var rtb = new RenderTargetBitmap(pxW, pxH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                    rtb.Render(root);
+                    var enc = new PngBitmapEncoder();
+                    enc.Frames.Add(BitmapFrame.Create(rtb));
+                    using var fs = File.Create(file);
+                    enc.Save(fs);
+                }
+
                 async Task Shot(string name)
                 {
                     await Task.Delay(500);
                     w.ClearToasts();
                     w.UpdateLayout();
-                    var root = (FrameworkElement)w.Content;
-                    var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                    rtb.Render(root);
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(rtb));
-                    using var fs = File.Create(Path.Combine(dir, name + ".png"));
-                    enc.Save(fs);
+                    SaveElementPng((FrameworkElement)w.Content, Path.Combine(dir, name + ".png"));
                 }
 
                 // A dialog drawn off-screen, captured, then closed.
@@ -50,52 +57,29 @@ namespace J365.IntunePSApp
                     prepare?.Invoke(win);
                     await Task.Delay(700);
                     win.UpdateLayout();
-                    var root = (FrameworkElement)VisualTreeHelper.GetChild(win, 0);
-                    var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                    rtb.Render(root);
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(rtb));
-                    using (var fs = File.Create(Path.Combine(dir, name + ".png"))) enc.Save(fs);
+                    SaveElementPng((FrameworkElement)VisualTreeHelper.GetChild(win, 0), Path.Combine(dir, name + ".png"));
                     win.CloseForSnapshot();
                 }
 
                 // Any other dialog, drawn off-screen the same way, captured, then closed.
-                async Task ShotDialog(Window win, string name)
+                async Task ShotDialog(Window win, string name, Action prepare = null)
                 {
                     win.WindowStartupLocation = WindowStartupLocation.Manual;
                     win.Left = -32000; win.Top = 0;
                     win.ShowActivated = false;
                     win.ShowInTaskbar = false;
                     win.Show();
+                    prepare?.Invoke();
                     await Task.Delay(700);
                     win.UpdateLayout();
-                    var root = (FrameworkElement)VisualTreeHelper.GetChild(win, 0);
-                    var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                    rtb.Render(root);
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(rtb));
-                    using (var fs = File.Create(Path.Combine(dir, name + ".png"))) enc.Save(fs);
+                    SaveElementPng((FrameworkElement)VisualTreeHelper.GetChild(win, 0), Path.Combine(dir, name + ".png"));
                     win.Close();
                 }
 
                 async Task ShotBatch(System.Collections.Generic.List<CatalogApp> apps)
                 {
                     var win = new Views.BatchWindow(apps) { Width = 1120, Height = 780 };
-                    win.WindowStartupLocation = WindowStartupLocation.Manual;
-                    win.Left = -32000; win.Top = 0;
-                    win.ShowActivated = false;
-                    win.ShowInTaskbar = false;
-                    win.Show();
-                    win.ShowSampleStates();
-                    await Task.Delay(700);
-                    win.UpdateLayout();
-                    var root = (FrameworkElement)VisualTreeHelper.GetChild(win, 0);
-                    var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                    rtb.Render(root);
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(rtb));
-                    using (var fs = File.Create(Path.Combine(dir, "02-batch.png"))) enc.Save(fs);
-                    win.Close();
+                    await ShotDialog(win, "02-batch", () => win.ShowSampleStates());
                 }
                 if (App.HasArg("--snapshot-setup"))
                 {
@@ -218,7 +202,7 @@ namespace J365.IntunePSApp
                     if (!string.IsNullOrEmpty(outDir)) ConfigStore.Current.OutputFolder = outDir;
                     // The publishing dialog of that package, as it opens with the connection of this computer (nothing is sent).
                     if (App.HasArg("--snapshot-publish") && w.Editor.LastIntuneFolder is string intune && Directory.Exists(intune))
-                        await ShotDialog(new Views.PublishDialog(IntunePublisher.Prepare(intune), s.AppName + " " + s.AppVersion, null, s.AppName), "09-publish");
+                        await ShotDialog(new Views.PublishDialog(IntunePublisher.Prepare(intune), s.AppName + " " + s.AppVersion, s.AppName, s.AppName, s.AppVersion), "09-publish");
                 }
 
                 // What to do with the apps of the same name, with the supersedence of the earlier version chosen, and the status
@@ -230,7 +214,7 @@ namespace J365.IntunePSApp
                     string folder = w.Editor.LastIntuneFolder is string built && Directory.Exists(built) ? built
                         : Directory.CreateDirectory(Path.Combine(AppPaths.Temp, "publish-check-" + Guid.NewGuid().ToString("N"))).FullName;
                     string earlier = EarlierVersion(version);
-                    var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, null, name, version);
+                    var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, name, name, version);
                     publish.ShowSampleMatches(new System.Collections.Generic.List<(string Id, string Name, string Version, bool SameMark)>
                     {
                         ("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, true),
@@ -242,6 +226,7 @@ namespace J365.IntunePSApp
                 }
 
                 w.Navigate("packages");
+                await w.Packages.RefreshAsync();
                 await Shot("05-packages");
                 if (App.HasArg("--snapshot-state-checks"))
                 {

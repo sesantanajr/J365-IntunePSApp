@@ -165,12 +165,13 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
-          <Border x:Name="bd" Background="{DynamicResource Danger}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+          <Border x:Name="bd" Background="{DynamicResource DangerFill}" CornerRadius="10" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.9"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="bd" Property="Opacity" Value="0.8"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource DangerLine}"/><Setter TargetName="bd" Property="BorderThickness" Value="2"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bd" Property="Opacity" Value="0.45"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -661,6 +662,35 @@
 
   <Style TargetType="ToolTip" BasedOn="{StaticResource {x:Type ToolTip}}">
     <Setter Property="FontSize" Value="12.5"/>
+  </Style>
+
+  <!-- Theme-aware foreground for SetupItem.State and LogEntry.Level (replaces hardcoded light-only hex strings) -->
+  <Style x:Key="SetupStateText" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding State}" Value="Ok"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Warning"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Failed"><Setter Property="Foreground" Value="{DynamicResource Danger}"/></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Working"><Setter Property="Foreground" Value="{DynamicResource BrandText}"/></DataTrigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="SetupStateIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding State}" Value="Ok"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Warning"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Failed"><Setter Property="Foreground" Value="{DynamicResource Danger}"/></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Working"><Setter Property="Foreground" Value="{DynamicResource BrandText}"/></DataTrigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="LogLevelIcon" TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Style.Triggers>
+      <DataTrigger Binding="{Binding Level}" Value="Step"><Setter Property="Foreground" Value="{DynamicResource BrandText}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Level}" Value="Ok"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Level}" Value="Warn"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+      <DataTrigger Binding="{Binding Level}" Value="Error"><Setter Property="Foreground" Value="{DynamicResource Danger}"/></DataTrigger>
+    </Style.Triggers>
   </Style>
 
   <!-- ===================== Dialog windows: title bar drawn in the theme ===================== -->

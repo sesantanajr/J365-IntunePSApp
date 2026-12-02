@@ -52,7 +52,13 @@ namespace J365.IntunePSApp.Core
         /// Service plans of Microsoft Intune for Win32 apps: Plan 1 (alone, EMS, Microsoft 365 E3/E5/F1/F3), Education,
         /// Business Premium. Another plan of the Intune service ("SCO") is not taken for one: it leaves the answer unknown.
         /// </summary>
-        private static readonly string[] IntunePlans = { "c1ec4a95-1f05-45b3-a911-aa3fa01094f5", "da24caf9-af8e-485c-b7c8-e73336da2693", "8e9ff0ff-aa7a-4b20-83c1-2f636b600ac2" };
+        private static readonly string[] IntunePlans =
+        {
+            "c1ec4a95-1f05-45b3-a911-aa3fa01094f5",
+            "da24caf9-af8e-485c-b7c8-e73336da2693",
+            "8e9ff0ff-aa7a-4b20-83c1-2f636b600ac2",
+            "17ab22cd-a0b3-4536-910a-cb6eb12696c0"
+        };
 
         /// <summary>"Mobile Device Management for Office 365" (Basic Mobility and Security), in every Microsoft 365 plan.</summary>
         private const string BasicPlan = "882e1d05-acd1-4ccb-8708-6ee03664b117";
@@ -297,7 +303,14 @@ namespace J365.IntunePSApp.Core
         public static async Task<IntunePlanReading> ReadAsync(TokenSet token, CancellationToken ct)
         {
             if (token == null || string.IsNullOrEmpty(token.AccessToken)) return null;
-            if (token.Claims != null && token.Claims.TryGetValue("scp", out var scp))
+            if (token.App)
+            {
+                string roles = token.Claims != null && token.Claims.TryGetValue("roles", out var r) ? r ?? "" : "";
+                var grantedRoles = roles.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (!grantedRoles.Any(s => s is ReadPermission or "Organization.ReadWrite.All" or "Directory.Read.All" or "Directory.ReadWrite.All"))
+                    return null;
+            }
+            else if (token.Claims != null && token.Claims.TryGetValue("scp", out var scp))
             {
                 var granted = (scp ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (!granted.Any(s => s is ReadPermission or "Organization.ReadWrite.All" or "Directory.Read.All" or "Directory.ReadWrite.All"))

@@ -22,9 +22,10 @@ namespace J365.IntunePSApp.Core
         {
             ["NSIS"] = ("/S", "/S"),
             ["Inno Setup"] = ("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
-            ["WiX Burn"] = ("/quiet /norestart", ""),
+            ["WiX Burn"] = ("/quiet /norestart", "/uninstall /quiet /norestart"),
             ["InstallShield"] = ("/s /v\"/qn REBOOT=ReallySuppress\"", ""),
             ["Advanced Installer"] = ("/exenoui /qn /norestart", ""),
+            ["Install4j"] = ("-q", "-q"),
             ["Squirrel"] = ("--silent", ""),
             [TechUnknown] = ("", ""),
         };
@@ -40,6 +41,7 @@ namespace J365.IntunePSApp.Core
             ("NSIS", new[] { "Nullsoft", "NSIS Error", "NullsoftInst" }),
             ("InstallShield", new[] { "InstallShield" }),
             ("Advanced Installer", new[] { "Advanced Installer", "Caphyon" }),
+            ("Install4j", new[] { "install4j" }),
             ("Squirrel", new[] { "SquirrelSetup", "Squirrel.Windows", "Squirrel installer" }),
         };
 
@@ -59,6 +61,7 @@ namespace J365.IntunePSApp.Core
             "WiX Burn" => T("Tech_Note_Burn"),
             "InstallShield" => T("Tech_Note_InstallShield"),
             "Advanced Installer" => T("Tech_Note_AdvancedInstaller"),
+            "Install4j" => T("Tech_Note_Install4j"),
             "Squirrel" => T("Tech_Note_Squirrel"),
             _ => T("Tech_Note_Unknown")
         };
@@ -366,6 +369,7 @@ namespace J365.IntunePSApp.Core
             if (!string.IsNullOrEmpty(info.AppArch)) s.AppArch = info.AppArch;
             if (!string.IsNullOrEmpty(info.ProductCode)) s.MsiProductCode = info.ProductCode;
             if (string.IsNullOrWhiteSpace(s.InstallArgs)) s.InstallArgs = info.InstallArgs ?? "";
+            if (!string.IsNullOrWhiteSpace(info.SuccessCodes)) s.ExtraSuccessCodes = info.SuccessCodes;
             s.DetectionVersion = string.IsNullOrEmpty(info.DetectionVersion) ? info.AppVersion : info.DetectionVersion;
         }
     }

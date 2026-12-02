@@ -83,7 +83,7 @@
                   <CheckBox x:Name="ChkUpdates" Style="{StaticResource Switch}" Content="{l:T Settings_CheckUpdates}" Margin="0,4,0,0"/>
                   <!-- DockPanel: the text takes the remaining width and wraps. -->
                   <DockPanel Margin="0,12,0,0">
-                    <Button DockPanel.Dock="Left" Style="{StaticResource SecondaryButton}" Content="{l:T Settings_CheckNow}" VerticalAlignment="Top" Click="CheckUpdates_Click"/>
+                    <Button x:Name="BtnCheckUpdates" DockPanel.Dock="Left" Style="{StaticResource SecondaryButton}" Content="{l:T Settings_CheckNow}" VerticalAlignment="Top" Click="CheckUpdates_Click"/>
                     <TextBlock x:Name="UpdateInfoText" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
                   </DockPanel>
                   <Button x:Name="BtnReleases" Style="{StaticResource GhostButton}" Content="{l:T Settings_OpenReleases}" HorizontalAlignment="Left" Margin="-8,6,0,0" Visibility="Collapsed" Click="OpenReleases_Click"/>
@@ -221,26 +221,26 @@
                 </Grid>
                 <TextBlock Text="{l:T Settings_Logo}" Style="{StaticResource Label}"/>
                 <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <Border Width="40" Height="40" CornerRadius="10" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,10,0" Background="{DynamicResource Subtle}">
-                    <Image x:Name="LogoThumb" Margin="4"/>
+                    <Image x:Name="LogoThumb" Margin="4" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Border>
                   <TextBox x:Name="TxtLogo" Grid.Column="1" TextChanged="Logo_Changed"/>
                   <Button Grid.Column="2" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="Logo_Click"/>
+                  <Button Grid.Column="3" Style="{StaticResource GhostButton}" Content="{l:T Common_Remove}" Margin="4,0,0,0" Click="LogoClear_Click"/>
                 </Grid>
-                <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="{l:T Settings_Accent}" Style="{StaticResource Label}"/>
-                    <DockPanel>
-                      <Border x:Name="AccentSwatch" DockPanel.Dock="Left" Width="32" Height="32" CornerRadius="8" Margin="0,0,8,0" Background="{DynamicResource Brand}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
-                      <TextBox x:Name="TxtAccent" FontFamily="{StaticResource MonoFont}" TextChanged="Brand_Changed"/>
-                    </DockPanel>
-                    <WrapPanel x:Name="SwatchPanel" Margin="0,8,0,0"/>
-                  </StackPanel>
-                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_DialogStyle}" Style="{StaticResource Label}"/>
+                <TextBlock Text="{l:T Settings_Accent}" Style="{StaticResource Label}"/>
+                <StackPanel Orientation="Horizontal">
+                  <Border x:Name="AccentSwatch" Width="34" Height="34" CornerRadius="8" Margin="0,0,10,0" Background="{DynamicResource Brand}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
+                  <TextBox x:Name="TxtAccent" Width="116" FontFamily="{StaticResource MonoFont}" TextChanged="Brand_Changed"/>
+                  <WrapPanel x:Name="SwatchPanel" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Grid Margin="0,4,0,0">
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <StackPanel><TextBlock Text="{l:T Settings_DialogStyle}" Style="{StaticResource Label}"/>
                     <ComboBox x:Name="CmbStyle" SelectionChanged="Brand_Changed"><ComboBoxItem Tag="Fluent" Content="{l:T Opt_StyleFluent}"/><ComboBoxItem Tag="Classic" Content="{l:T Opt_StyleClassic}"/></ComboBox>
                   </StackPanel>
-                  <StackPanel Grid.Column="4"><TextBlock Text="{l:T Settings_DialogLanguage}" Style="{StaticResource Label}"/>
+                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_DialogLanguage}" Style="{StaticResource Label}"/>
                     <ComboBox x:Name="CmbLanguage" SelectionChanged="Brand_Changed"><ComboBoxItem Tag="Auto" Content="{l:T Opt_LangAuto}"/><ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/><ComboBoxItem Tag="en" Content="English"/><ComboBoxItem Tag="es" Content="Español"/></ComboBox>
                   </StackPanel>
                 </Grid>
@@ -272,7 +272,7 @@
               <CheckBox x:Name="ChkBlock" Style="{StaticResource Switch}" Content="{l:T Opt_BlockExecution}" Margin="0,18,0,0"/>
               <CheckBox x:Name="ChkDisk" Style="{StaticResource Switch}" Content="{l:T Opt_CheckDisk}"/>
               <TextBlock Text="{l:T Ed_ExistingLabel}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="CmbExisting" MaxWidth="620" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="Existing_Changed">
+              <ComboBox x:Name="CmbExisting" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="Existing_Changed">
                 <ComboBoxItem Tag="RemoveAll" Content="{l:T Opt_ExistingRemoveAll}"/>
                 <ComboBoxItem Tag="KeepNewer" Content="{l:T Opt_ExistingKeepNewer}"/>
                 <ComboBoxItem Tag="InstallOver" Content="{l:T Opt_ExistingInstallOver}"/>
@@ -314,18 +314,18 @@
               <StackPanel Margin="24,18,24,22">
                 <!-- Tenant, registration and permission of the current connection -->
                 <Grid x:Name="IntuneDetails" Margin="0,0,0,4">
-                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="1.5*"/></Grid.ColumnDefinitions>
                   <StackPanel>
                     <TextBlock Text="{l:T Settings_IntuneTenantLabel}" Style="{StaticResource Overline}"/>
-                    <TextBlock x:Name="IntuneTenantValue" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Foreground="{DynamicResource Ink2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="IntuneTenantValue" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Foreground="{DynamicResource Ink2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
                   </StackPanel>
                   <StackPanel Grid.Column="2">
                     <TextBlock Text="{l:T Settings_IntuneClientLabel}" Style="{StaticResource Overline}"/>
-                    <TextBlock x:Name="IntuneClientValue" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Foreground="{DynamicResource Ink2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="IntuneClientValue" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Foreground="{DynamicResource Ink2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
                   </StackPanel>
                   <StackPanel Grid.Column="4">
                     <TextBlock Text="{l:T Settings_IntunePermissionLabel}" Style="{StaticResource Overline}"/>
-                    <TextBlock x:Name="IntunePermissionValue" Text="DeviceManagementApps.ReadWrite.All" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Foreground="{DynamicResource Ink2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="IntunePermissionValue" Text="DeviceManagementApps.ReadWrite.All" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontFamily="{StaticResource MonoFont}" FontSize="12.5" Foreground="{DynamicResource Ink2}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
                   </StackPanel>
                 </Grid>
                 <WrapPanel Margin="0,14,0,0">
@@ -403,16 +403,16 @@
                       <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" VerticalAlignment="Top" Margin="0,0,14,0">
-                          <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" Foreground="{Binding Color}" FontSize="15" HorizontalAlignment="Center"/>
+                          <TextBlock Text="{Binding Glyph}" Style="{StaticResource SetupStateIcon}" FontSize="15" HorizontalAlignment="Center"/>
                         </Border>
                         <StackPanel Grid.Column="1">
                           <TextBlock Text="{Binding Title}" Style="{StaticResource H3}"/>
                           <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" FontSize="12.5"/>
-                          <TextBlock Text="{Binding Detail}" Foreground="{Binding Color}" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource SetupStateText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,2,0,0"/>
                           <ProgressBar Height="4" Margin="0,6,0,0" Minimum="0" Maximum="100" Value="{Binding Progress, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
                                        Visibility="{Binding IsWorking, Converter={StaticResource BoolToVis}}"/>
                         </StackPanel>
-                        <TextBlock Grid.Column="2" Text="{Binding StateLabel}" Foreground="{Binding Color}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Top" Margin="14,2,0,0"/>
+                        <TextBlock Grid.Column="2" Text="{Binding StateLabel}" Style="{StaticResource SetupStateText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Top" Margin="14,2,0,0"/>
                       </Grid>
                     </Border>
                   </DataTemplate>

@@ -89,6 +89,7 @@ namespace J365.IntunePSApp.Views
             {
                 merged[0] = fluent;
                 merged[1] = colors;
+                merged[2] = new ResourceDictionary { Source = new Uri("pack://application:,,,/J365.IntunePSApp;component/Styles.xaml") };
             }
             IsDark = dark;
             _applied = true;

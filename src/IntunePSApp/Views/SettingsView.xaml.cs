@@ -286,7 +286,7 @@ namespace J365.IntunePSApp.Views
             {
                 var b = new Border
                 {
-                    Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 5, 0), Cursor = System.Windows.Input.Cursors.Hand,
+                    Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand,
                     Background = Ui.Hex(hex), ToolTip = $"{T(key)} ({hex})", Tag = hex
                 };
                 b.MouseLeftButtonUp += (s, e) => TxtAccent.Text = (string)((Border)s).Tag;
@@ -451,14 +451,15 @@ namespace J365.IntunePSApp.Views
             UpdateOutputHint();
 
             // Screenshots never show the installation of the computer that renders them.
-            bool installed = InstallService.IsInstalled && !App.HasArg("--snapshot");
+            bool snapshot = App.HasArg("--snapshot");
+            bool installed = InstallService.IsInstalled && !snapshot;
             bool envData = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("J365_INTUNEPSAPP_DATA"));
             InstallInfo.Text = AppPaths.IsInstalledCopy ? T("Settings_InstallRunning", AppPaths.InstallDir)
                 : installed ? T("Settings_InstallOther", InstallService.InstalledVersion ?? "?") : T("Settings_InstallPortable");
-            BtnInstall.Visibility = !AppPaths.IsInstalledCopy && !envData ? Visibility.Visible : Visibility.Collapsed;
+            BtnInstall.Visibility = (!AppPaths.IsInstalledCopy && !envData) || snapshot ? Visibility.Visible : Visibility.Collapsed;
             BtnInstall.Content = installed ? T("Settings_InstallUpdate") : T("Settings_Install");
             BtnUninstall.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
-            ChkDesktopShortcut.IsChecked = installed && InstallService.HasDesktopShortcut;
+            ChkDesktopShortcut.IsChecked = !snapshot && InstallService.HasDesktopShortcut;
         }
 
         // ------------------------------------------------------------------ application
@@ -472,8 +473,10 @@ namespace J365.IntunePSApp.Views
 
         private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
         {
+            if (BtnCheckUpdates != null) BtnCheckUpdates.IsEnabled = false;
             UpdateInfoText.Text = T("Main_Checking");
-            await UpdateService.CheckAsync(true, CancellationToken.None);
+            try { await UpdateService.CheckAsync(true, CancellationToken.None); }
+            finally { if (BtnCheckUpdates != null) BtnCheckUpdates.IsEnabled = true; }
             UpdateInfo();
             // A newer version: the update itself asks before downloading.
             if (UpdateService.NewAppVersion != null) await MainWindow.Current.UpdateAppAsync();
@@ -538,6 +541,8 @@ namespace J365.IntunePSApp.Views
             var dlg = new OpenFileDialog { Filter = T("Filter_Images") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico" };
             if (dlg.ShowDialog(Window.GetWindow(this)) == true) TxtLogo.Text = dlg.FileName;
         }
+
+        private void LogoClear_Click(object sender, RoutedEventArgs e) => TxtLogo.Text = "";
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {

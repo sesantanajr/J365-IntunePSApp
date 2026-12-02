@@ -196,7 +196,19 @@ namespace J365.IntunePSApp.Views
 
         private void OpenFolder_Click(object sender, RoutedEventArgs e)
         {
+            e.Handled = true;
             if (sender is FrameworkElement fe && fe.Tag is string p) Ui.OpenPath(p);
+        }
+
+        private void RecentItem_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (e.OriginalSource is DependencyObject src)
+            {
+                for (var d = src; d != null && d != sender; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                    if (d is System.Windows.Controls.Primitives.ButtonBase) return;
+            }
+            if ((sender as FrameworkElement)?.DataContext is PackageHistoryItem item && !string.IsNullOrEmpty(item.ProjectFile))
+                MainWindow.Current.Editor.LoadProject(item.ProjectFile);
         }
     }
 }

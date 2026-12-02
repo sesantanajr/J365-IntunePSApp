@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:J365.IntunePSApp.Localization"
              xmlns:v="clr-namespace:J365.IntunePSApp.Views"
-             AllowDrop="True" DragOver="Root_DragOver" Drop="Root_Drop">
+             AllowDrop="True" DragOver="Root_DragOver" DragLeave="Root_DragLeave" Drop="Root_Drop">
   <UserControl.Resources>
     <v:PathNameConverter x:Key="PathName"/>
     <Style x:Key="Multi" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
@@ -49,7 +49,7 @@
           </Border>
           <TextBlock x:Name="HeaderTitle" Style="{StaticResource PageTitle}" FontSize="24" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <TextBlock x:Name="HeaderSub" Style="{StaticResource MutedText}" FontSize="13"/>
+        <TextBlock x:Name="HeaderSub" Style="{StaticResource MutedText}" FontSize="13" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
       </StackPanel>
       <StackPanel x:Name="ProjectActions" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
         <Button Style="{StaticResource GhostButton}" Click="New_Click" ToolTip="{l:T Ed_NewTip}">
@@ -344,7 +344,8 @@
                 <ItemsControl x:Name="ActionsList" Margin="0,12,0,0">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+                      <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8"
+                              Tag="{Binding}" MouseLeftButtonDown="ActionCard_MouseDown" Cursor="Hand">
                         <Grid>
                           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                           <Border Width="36" Height="36" CornerRadius="9" Background="{DynamicResource BrandSoft}">
@@ -568,7 +569,12 @@
                   <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="ResultTitle" Text="{l:T Ed_ResultTitle}" Style="{StaticResource H2}"/>
                     <TextBlock x:Name="ResultFile" Style="{StaticResource MutedText}"/>
-                    <TextBlock x:Name="ResultHash" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}" FontSize="11" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                    <StackPanel Orientation="Horizontal">
+                      <TextBlock x:Name="ResultHash" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}" FontSize="11" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                      <Button x:Name="BtnCopyHash" Style="{StaticResource IconButton}" Width="24" Height="24" Margin="4,0,0,0" ToolTip="{l:T Common_Copy}" Tag="hash" Click="Copy_Click" Visibility="Collapsed">
+                        <TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="11"/>
+                      </Button>
+                    </StackPanel>
                   </StackPanel>
                 </StackPanel>
                 <Grid Margin="0,16,0,0">
@@ -705,7 +711,7 @@
                     <DataTemplate>
                       <Grid Margin="0,2">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="64"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="12" Foreground="{Binding Color}" VerticalAlignment="Top" Margin="0,2,0,0"/>
+                        <TextBlock Text="{Binding Glyph}" Style="{StaticResource LogLevelIcon}" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0"/>
                         <TextBlock Grid.Column="1" Text="{Binding TimeLabel}" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{DynamicResource Muted}"/>
                         <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource Ink2}"/>
                       </Grid>

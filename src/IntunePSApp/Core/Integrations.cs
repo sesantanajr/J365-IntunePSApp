@@ -7,6 +7,7 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using static J365.IntunePSApp.Localization.Loc;
 
@@ -484,6 +485,63 @@ namespace J365.IntunePSApp.Core
                 return JsonSerializer.Deserialize<PublishResult>(File.ReadAllText(file, Encoding.UTF8), Json.Options);
             }
             catch { return null; }
+        }
+
+        /// <summary>
+        /// Runs <c>Publish-ToIntune.ps1</c> inside the application, cancels gracefully via <c>publish-cancel.flag</c>
+        /// (with a 90 s kill safety net disposed as soon as the script exits), flushes stdout/stderr and returns the fresh result.
+        /// </summary>
+        public static async Task<PublishResult> RunInAppAsync(string intuneFolder, PublishOptions o, string refreshToken, Action<string> onLine, CancellationToken ct)
+        {
+            string script = Prepare(intuneFolder);
+            string cancelFile = CancelFile(script);
+            var started = DateTime.UtcNow;
+            using (var p = LaunchInApp(script, o, refreshToken, onLine))
+            using (var killCts = new CancellationTokenSource())
+            {
+                using (ct.Register(() =>
+                {
+                    try { File.WriteAllText(cancelFile, "cancel"); } catch { }
+                    _ = Task.Delay(TimeSpan.FromSeconds(90), killCts.Token).ContinueWith(_ =>
+                    {
+                        try { if (!p.HasExited) p.Kill(true); } catch { }
+                    }, TaskContinuationOptions.OnlyOnRanToCompletion);
+                }))
+                {
+                    await p.WaitForExitAsync(CancellationToken.None);
+                    // WaitForExit() flushes async OutputDataReceived / ErrorDataReceived callbacks before reading result.
+                    p.WaitForExit();
+                }
+                killCts.Cancel();
+            }
+            try { if (File.Exists(cancelFile)) File.Delete(cancelFile); } catch { }
+            var r = ReadResult(intuneFolder);
+            if (r != null && File.GetLastWriteTimeUtc(ResultFile(intuneFolder)) < started.AddSeconds(-5)) r = null;
+            return r;
+        }
+
+        /// <summary>Remembers an Entra ID group GUID (with optional friendly name) in Settings for quick reuse.</summary>
+        public static void RememberGroup(string groupId, string friendlyName = null)
+        {
+            string id = (groupId ?? "").Trim();
+            if (!IsGuid(id)) return;
+            id = Guid.Parse(id).ToString();
+            string name = (friendlyName ?? "").Trim();
+            var cfg = ConfigStore.Current;
+            cfg.SavedGroups ??= new List<EntraGroupPreset>();
+            var existing = cfg.SavedGroups.FirstOrDefault(g => string.Equals(g?.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                if (name.Length > 0) existing.Name = name;
+                cfg.SavedGroups.Remove(existing);
+                cfg.SavedGroups.Insert(0, existing);
+            }
+            else
+            {
+                cfg.SavedGroups.Insert(0, new EntraGroupPreset { Id = id, Name = name });
+            }
+            if (cfg.SavedGroups.Count > 15) cfg.SavedGroups.RemoveRange(15, cfg.SavedGroups.Count - 15);
+            ConfigStore.Save();
         }
     }
 }

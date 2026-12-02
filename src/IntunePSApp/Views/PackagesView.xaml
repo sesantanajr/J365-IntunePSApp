@@ -78,19 +78,19 @@
                   <Image Source="{Binding Icon, Converter={StaticResource PackageIcon}}" Margin="5" RenderOptions.BitmapScalingMode="HighQuality"/>
                 </Grid>
               </Border>
-              <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="{Binding AppName}" Style="{StaticResource H3}" FontSize="15" TextTrimming="CharacterEllipsis"/>
-                  <Border Style="{StaticResource Chip}" Background="{DynamicResource BrandSoft}" Margin="10,0,0,0">
+              <StackPanel Grid.Column="1" Margin="14,0" VerticalAlignment="Center" ClipToBounds="True">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding AppName}" Style="{StaticResource H3}" FontSize="15" TextTrimming="CharacterEllipsis" Margin="0,0,10,2"/>
+                  <Border Style="{StaticResource Chip}" Background="{DynamicResource BrandSoft}" Margin="0,0,8,2">
                     <TextBlock Text="{Binding AppVersion}" Foreground="{DynamicResource BrandText}" FontSize="11.5"/>
                   </Border>
-                  <Border Style="{StaticResource Chip}" Background="{DynamicResource WarningSoft}" Margin="10,0,0,0" VerticalAlignment="Center"
+                  <Border Style="{StaticResource Chip}" Background="{DynamicResource WarningSoft}" Margin="0,0,8,2" VerticalAlignment="Center"
                           Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}" ToolTip="{l:T Packages_UpdateTip}">
                     <TextBlock Foreground="{DynamicResource Warning}" FontSize="11.5" FontWeight="SemiBold">
                       <Run Text="{l:T Packages_NewVersion}"/><Run Text=" "/><Run Text="{Binding LatestVersion, Mode=OneWay}"/>
                     </TextBlock>
                   </Border>
-                </StackPanel>
+                </WrapPanel>
                 <TextBlock Style="{StaticResource MutedText}">
                   <Run Text="{Binding Vendor, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding DateLabel, Mode=OneWay}"/>
                 </TextBlock>
@@ -101,6 +101,10 @@
                         Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}" ToolTip="{l:T Packages_UpdateTip}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE895;" Style="{StaticResource Icon}" Foreground="White" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Update}"/></StackPanel>
                 </Button>
+                <Button Style="{StaticResource SecondaryButton}" Padding="11,5" FontSize="12.5" Margin="0,0,6,0" Tag="{Binding}" Click="Publish_Click"
+                        Visibility="{Binding CanPublish, Converter={StaticResource BoolToVis}}" ToolTip="{l:T Ed_PublishTip}">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Publish}"/></StackPanel>
+                </Button>
                 <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Status_Click" ToolTip="{l:T Packages_StatusTip}"
                         Visibility="{Binding IsPublished, Converter={StaticResource BoolToVis}}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Status}"/></StackPanel>
@@ -108,11 +112,11 @@
                 <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Reopen_Click">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Reopen}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Instructions_Click">
-                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Instructions}"/></StackPanel>
+                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Instructions_Click" ToolTip="{l:T Packages_Instructions}">
+                  <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
-                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Folder_Click">
-                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE838;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Folder}"/></StackPanel>
+                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Folder_Click" ToolTip="{l:T Packages_Folder}">
+                  <TextBlock Text="&#xE838;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
                 <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Delete_Click" ToolTip="{l:T Packages_DeleteTip}">
                   <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="14"/>

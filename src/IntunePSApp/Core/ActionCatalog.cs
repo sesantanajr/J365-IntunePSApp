@@ -57,7 +57,7 @@ namespace J365.IntunePSApp.Core
             var list = new List<ActionDef>
             {
                 new ActionDef { Type = "InstallDependency", Category = "Apps", Glyph = "", DefaultPhase = "PreInstall",
-                    Fields = { F("Source", required: true), F("Arguments"), F("SuccessCodes", def: "0, 1638") } },
+                    Fields = { F("Source", required: true), F("Arguments"), F("SuccessCodes", def: "0, 1638, 3010, 1641") } },
                 new ActionDef { Type = "UninstallApp", Category = "Apps", Glyph = "", DefaultPhase = "PreInstall",
                     Fields = { F("NamePattern", required: true), F("ExeArguments") } },
                 new ActionDef { Type = "RemoveDesktopShortcut", Category = "Shortcuts", Glyph = "",
@@ -68,6 +68,8 @@ namespace J365.IntunePSApp.Core
                     Fields = { F("Location", "choice", def: "Desktop", options: new[] { "Desktop", "StartMenu" }), F("Name", required: true), F("Target", required: true), F("Arguments"), F("Icon") } },
                 new ActionDef { Type = "CopyFile", Category = "Files", Glyph = "",
                     Fields = { F("Source", required: true), F("Destination", required: true) } },
+                new ActionDef { Type = "ExtractArchive", Category = "Files", Glyph = "",
+                    Fields = { F("Source", required: true), F("Destination", required: true) } },
                 new ActionDef { Type = "CopyToUserProfiles", Category = "Files", Glyph = "",
                     Fields = { F("Source", required: true), F("BasePath", "choice", def: "AppData", options: new[] { "AppData", "LocalAppData", "Desktop", "Documents", "StartMenu", "Profile" }), F("Destination", required: true) } },
                 new ActionDef { Type = "DeleteFile", Category = "Files", Glyph = "",
@@ -76,6 +78,8 @@ namespace J365.IntunePSApp.Core
                     Fields = { F("Path", required: true) } },
                 new ActionDef { Type = "SetRegistry", Category = "Registry", Glyph = "",
                     Fields = { F("Key", required: true), F("Name", required: true), F("Value"), F("Type", "choice", def: "DWord", options: new[] { "DWord", "String", "ExpandString", "QWord", "MultiString" }) } },
+                new ActionDef { Type = "SetUserRegistry", Category = "Registry", Glyph = "",
+                    Fields = { F("SubKey", required: true, def: @"Software\Contoso"), F("Name", required: true), F("Value"), F("Type", "choice", def: "String", options: new[] { "String", "DWord", "ExpandString", "QWord", "MultiString" }) } },
                 new ActionDef { Type = "RemoveRegistry", Category = "Registry", Glyph = "",
                     Fields = { F("Key", required: true), F("Name") } },
                 new ActionDef { Type = "ImportRegFile", Category = "Registry", Glyph = "",
@@ -84,6 +88,8 @@ namespace J365.IntunePSApp.Core
                     Fields = { F("Names", required: true) } },
                 new ActionDef { Type = "StopService", Category = "System", Glyph = "",
                     Fields = { F("Name", required: true), F("Mode", "choice", def: "StopDisable", options: new[] { "StopDisable", "StopManual", "StopOnly" }) } },
+                new ActionDef { Type = "StartService", Category = "System", Glyph = "",
+                    Fields = { F("Name", required: true), F("Mode", "choice", def: "StartAuto", options: new[] { "StartAuto", "StartManual", "StartOnly" }) } },
                 new ActionDef { Type = "DisableScheduledTask", Category = "System", Glyph = "",
                     Fields = { F("Name", required: true) } },
                 new ActionDef { Type = "SetEnvironment", Category = "System", Glyph = "",
@@ -119,15 +125,18 @@ namespace J365.IntunePSApp.Core
                 case "RemoveDesktopShortcut":
                 case "RemoveStartMenuShortcut": return a.P("Name");
                 case "CreateShortcut": return $"{a.P("Name")} → {a.P("Target")}";
-                case "CopyFile": return $"{a.P("Source")} → {a.P("Destination")}";
+                case "CopyFile":
+                case "ExtractArchive": return $"{a.P("Source")} → {a.P("Destination")}";
                 case "CopyToUserProfiles": return $"{a.P("Source")} → %{a.P("BasePath")}%\\{a.P("Destination")}";
                 case "DeleteFile":
                 case "DeleteFolder": return a.P("Path");
                 case "SetRegistry": return $"{a.P("Key")}\\{a.P("Name")} = {a.P("Value")} ({a.P("Type")})";
+                case "SetUserRegistry": return $"HKCU\\{NormalizeUserSubKey(a.P("SubKey"))}\\{a.P("Name")} = {a.P("Value")} ({a.P("Type")})";
                 case "RemoveRegistry": return string.IsNullOrEmpty(a.P("Name")) ? a.P("Key") : $"{a.P("Key")}\\{a.P("Name")}";
                 case "ImportRegFile": return a.P("Source");
                 case "StopProcess": return a.P("Names");
                 case "StopService": return $"{a.P("Name")} ({OptionLabel("StopService", "Mode", a.P("Mode"))})";
+                case "StartService": return $"{a.P("Name")} ({OptionLabel("StartService", "Mode", a.P("Mode"))})";
                 case "DisableScheduledTask": return a.P("Name");
                 case "SetEnvironment": return $"{a.P("Name")} = {a.P("Value")}";
                 case "RunProgram": return $"{a.P("FilePath")} {a.P("Arguments")}".Trim();
@@ -151,13 +160,14 @@ namespace J365.IntunePSApp.Core
             if (def == null) { errs.Add(T("Val_ActionUnknown", a.Type)); return errs; }
             foreach (var f in def.Fields.Where(f => f.Required))
                 if (string.IsNullOrWhiteSpace(a.P(f.Key))) errs.Add(T("Val_ActionField", def.Label, f.Label));
-            if (a.Type == "Wait" && !int.TryParse(a.P("Seconds"), out _)) errs.Add(T("Val_ActionSeconds"));
+            if (a.Type == "Wait" && (!int.TryParse(a.P("Seconds"), out int waitSecs) || waitSecs < 1 || waitSecs > 3600)) errs.Add(T("Val_ActionSeconds"));
             if ((a.Type == "SetRegistry" || a.Type == "RemoveRegistry") && !string.IsNullOrWhiteSpace(a.P("Key"))
                 && !Regex.IsMatch(a.P("Key"), @"^(HKLM|HKCU|HKCR|HKU|HKEY_[A-Z_]+):?\\", RegexOptions.IgnoreCase)) errs.Add(T("Val_ActionRegistryKey"));
+            if (a.Type == "SetUserRegistry" && string.IsNullOrWhiteSpace(NormalizeUserSubKey(a.P("SubKey")))) errs.Add(T("Val_ActionRegistryKey"));
             if (a.Type == "UninstallApp" && Regex.Replace(a.P("NamePattern"), @"[\*\?\s]", "").Length < 3) errs.Add(T("Val_PatternTooGeneric", a.P("NamePattern")));
             if (a.Type == "InstallDependency" && !ScriptGenerator.IsCodeList(a.P("SuccessCodes"))) errs.Add(T("Val_SuccessCodes"));
             // A number that cannot be read would silently become 0 in the registry.
-            if (a.Type == "SetRegistry" && a.P("Type") is "DWord" or "QWord" && !IsRegistryNumber(a.P("Value"))) errs.Add(T("Val_ActionRegistryNumber", a.P("Value")));
+            if ((a.Type == "SetRegistry" || a.Type == "SetUserRegistry") && a.P("Type") is "DWord" or "QWord" && !IsRegistryNumber(a.P("Value"))) errs.Add(T("Val_ActionRegistryNumber", a.P("Value")));
             // Instant feedback for "Run PowerShell" (braces outside strings and comments); the real parser checks the
             // whole script when the package is generated.
             if (a.Type == "RunPowerShell")
@@ -185,7 +195,7 @@ namespace J365.IntunePSApp.Core
             if (userContext)
             {
                 bool machineKey = (a.Type == "SetRegistry" || a.Type == "RemoveRegistry") && Regex.IsMatch(a.P("Key").Trim(), @"^(HKLM|HKEY_LOCAL_MACHINE)", RegexOptions.IgnoreCase);
-                if (machineKey || a.Type is "StopService" or "DisableScheduledTask" or "CopyToUserProfiles" or "InstallDependency" or "ImportRegFile")
+                if (machineKey || a.Type is "StopService" or "StartService" or "DisableScheduledTask" or "CopyToUserProfiles" or "SetUserRegistry" or "InstallDependency" or "ImportRegFile")
                     list.Add(T("Val_Warn_ActionNeedsAdmin", Get(a.Type)?.Label ?? a.Type));
             }
             if (a.Type == "SetEnvironment" && IsListVariable(a.P("Name").Trim(), a.P("Value")))
@@ -252,11 +262,11 @@ namespace J365.IntunePSApp.Core
                     {
                         string file = a.P("Source");
                         string args = a.P("Arguments").Trim();
-                        string codes = CodeList(a.P("SuccessCodes"), "0, 1638");
+                        string codes = CodeList(a.P("SuccessCodes"), "0, 1638, 3010, 1641");
                         if (Path.GetExtension(file).Equals(".msi", StringComparison.OrdinalIgnoreCase))
                             body.Add($"Start-ADTMsiProcess -Action 'Install' -FilePath {Support(file)}" + (args.Length > 0 ? $" -AdditionalArgumentList {L(args)}" : "") + $" -SuccessExitCodes @({codes})");
                         else
-                            body.Add($"Start-ADTProcess -FilePath {Support(file)}" + (args.Length > 0 ? $" -ArgumentList {L(args)}" : "") + $" -SuccessExitCodes @({codes})");
+                            body.Add($"Start-ADTProcess -FilePath {Support(file)}" + (args.Length > 0 ? $" -ArgumentList {L(args)}" : "") + $" -SuccessExitCodes @({codes}) -WaitForMsiExec");
                         break;
                     }
                 case "UninstallApp":
@@ -287,9 +297,16 @@ namespace J365.IntunePSApp.Core
                         break;
                     }
                 case "CopyFile":
+                    body.Add($"$j365Src = {Support(a.P("Source"))}");
                     body.Add($"$j365Dest = {Exp(a.P("Destination"))}");
-                    body.Add("if (-not (Test-Path -LiteralPath $j365Dest)) { $null = New-Item -Path $j365Dest -ItemType Directory -Force }");
-                    body.Add($"Copy-ADTFile -Path {Support(a.P("Source"))} -Destination $j365Dest -Recurse");
+                    body.Add("$j365Parent = if ((Test-Path -LiteralPath $j365Src -PathType Leaf) -and ([System.IO.Path]::GetExtension($j365Src).Length -gt 0) -and ([System.IO.Path]::GetExtension($j365Dest) -ieq [System.IO.Path]::GetExtension($j365Src)) -and -not (Test-Path -LiteralPath $j365Dest -PathType Container)) { Split-Path -Path $j365Dest -Parent } else { $j365Dest }");
+                    body.Add("if ($j365Parent -and -not (Test-Path -LiteralPath $j365Parent)) { $null = New-Item -Path $j365Parent -ItemType Directory -Force }");
+                    body.Add("Copy-ADTFile -Path $j365Src -Destination $j365Dest -Recurse");
+                    break;
+                case "ExtractArchive":
+                    body.Add($"$j365ZipDest = {Exp(a.P("Destination"))}");
+                    body.Add("if (-not (Test-Path -LiteralPath $j365ZipDest)) { $null = New-Item -Path $j365ZipDest -ItemType Directory -Force }");
+                    body.Add($"Expand-Archive -LiteralPath {Support(a.P("Source"))} -DestinationPath $j365ZipDest -Force");
                     break;
                 case "CopyToUserProfiles":
                     body.Add($"Copy-ADTFileToUserProfiles -Path {Support(a.P("Source"))} -Destination {L(a.P("Destination"))} -BasePath {L(string.IsNullOrEmpty(a.P("BasePath")) ? "AppData" : a.P("BasePath"))} -Recurse");
@@ -304,15 +321,18 @@ namespace J365.IntunePSApp.Core
                 case "SetRegistry":
                     {
                         string type = string.IsNullOrEmpty(a.P("Type")) ? "String" : a.P("Type");
-                        string v = a.P("Value");
-                        string valueExpr = type switch
-                        {
-                            "DWord" or "QWord" => long.TryParse(v.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n)
-                                ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : (Regex.IsMatch(v.Trim(), "^0x[0-9A-Fa-f]+$") ? v.Trim() : "0"),
-                            "MultiString" => "@(" + string.Join(", ", v.Split(';').Select(x => L(x.Trim()))) + ")",
-                            _ => L(v)
-                        };
-                        body.Add($"Set-ADTRegistryKey -LiteralPath {L(NormalizeKey(a.P("Key")))} -Name {L(a.P("Name"))} -Value {valueExpr} -Type {type}");
+                        body.Add($"Set-ADTRegistryKey -LiteralPath {L(NormalizeKey(a.P("Key")))} -Name {L(a.P("Name"))} -Value {RegistryValueExpr(type, a.P("Value"))} -Type {type}");
+                        break;
+                    }
+                case "SetUserRegistry":
+                    {
+                        string type = string.IsNullOrEmpty(a.P("Type")) ? "String" : a.P("Type");
+                        string keyPath = L(@"HKCU:\" + NormalizeUserSubKey(a.P("SubKey")));
+                        string valExpr = RegistryValueExpr(type, a.P("Value"));
+                        if (userContext)
+                            body.Add($"Set-ADTRegistryKey -LiteralPath {keyPath} -Name {L(a.P("Name"))} -Value {valExpr} -Type {type}");
+                        else
+                            body.Add($"Invoke-ADTAllUsersRegistryAction -ScriptBlock {{ Set-ADTRegistryKey -LiteralPath {keyPath} -Name {L(a.P("Name"))} -Value {valExpr} -Type {type} -SID $_.SID }}");
                         break;
                     }
                 case "RemoveRegistry":
@@ -337,6 +357,14 @@ namespace J365.IntunePSApp.Core
                         else if (a.P("Mode") == "StopManual") body.Add($"Set-Service -Name {n} -StartupType Manual");
                         break;
                     }
+                case "StartService":
+                    {
+                        string n = L(a.P("Name"));
+                        if (a.P("Mode") == "StartAuto") body.Add($"Set-Service -Name {n} -StartupType Automatic");
+                        else if (a.P("Mode") == "StartManual") body.Add($"Set-Service -Name {n} -StartupType Manual");
+                        body.Add($"Start-Service -Name {n}");
+                        break;
+                    }
                 case "DisableScheduledTask":
                     body.Add($"Get-ScheduledTask -TaskName {L(a.P("Name"))} -ErrorAction SilentlyContinue | Disable-ScheduledTask | Out-Null");
                     break;
@@ -352,11 +380,12 @@ namespace J365.IntunePSApp.Core
                             string root = userContext ? "[Microsoft.Win32.Registry]::CurrentUser" : "[Microsoft.Win32.Registry]::LocalMachine";
                             string sub = userContext ? "Environment" : @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
                             body.Add($"$envKey = {root}.OpenSubKey({L(sub)}, $true)");
-                            body.Add($"$envItems = New-Object System.Collections.Generic.List[string]");
-                            body.Add($"foreach ($envItem in ([string]$envKey.GetValue({L(name)}, '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)).Split(';')) {{ if ($envItem) {{ $envItems.Add($envItem) }} }}");
-                            foreach (var e in entries) body.Add($"if (-not ($envItems -contains {L(e)})) {{ $envItems.Add({L(e)}) }}");
-                            body.Add($"$envKey.SetValue({L(name)}, ($envItems -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)");
-                            body.Add("$envKey.Close()");
+                            body.Add("if ($null -ne $envKey) { try {");
+                            body.Add("    $envItems = New-Object System.Collections.Generic.List[string]");
+                            body.Add($"    foreach ($envItem in ([string]$envKey.GetValue({L(name)}, '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)).Split(';')) {{ if ($envItem) {{ $envItems.Add($envItem) }} }}");
+                            foreach (var e in entries) body.Add($"    if (-not ($envItems -contains {L(e)})) {{ $envItems.Add({L(e)}) }}");
+                            body.Add($"    $envKey.SetValue({L(name)}, ($envItems -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)");
+                            body.Add("} finally { $envKey.Close() } }");
                         }
                         else body.Add($"[Environment]::SetEnvironmentVariable({L(name)}, {L(value)}, '{(userContext ? "User" : "Machine")}')");
                         // The signed-in user's Explorer (and what it starts) sees the change now instead of at the next
@@ -412,6 +441,21 @@ namespace J365.IntunePSApp.Core
             else lines.AddRange(body.Select(b => verbatim ? b : "    " + b));
             lines.Add("");
             return lines;
+        }
+
+        private static string RegistryValueExpr(string type, string v) => type switch
+        {
+            "DWord" or "QWord" => long.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n)
+                ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : (Regex.IsMatch((v ?? "").Trim(), "^0x[0-9A-Fa-f]+$") ? v.Trim() : "0"),
+            "MultiString" => "@(" + string.Join(", ", (v ?? "").Split(';').Select(x => L(x.Trim()))) + ")",
+            _ => L(v ?? "")
+        };
+
+        internal static string NormalizeUserSubKey(string subKey)
+        {
+            subKey = (subKey ?? "").Trim();
+            subKey = Regex.Replace(subKey, @"^(HKEY_CURRENT_USER|HKCU):?\\+", "", RegexOptions.IgnoreCase);
+            return subKey.Trim('\\');
         }
 
         private static string NormalizeKey(string key)

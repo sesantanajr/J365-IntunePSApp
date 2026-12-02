@@ -53,7 +53,7 @@
       </Grid.ColumnDefinitions>
 
     <!-- Settings shared by every package -->
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
     <Border x:Name="SettingsCard" Style="{StaticResource Card}" Padding="20,16">
       <StackPanel>
         <TextBlock Text="{l:T Batch_SharedTitle}" Style="{StaticResource H3}"/>
@@ -75,7 +75,7 @@
         <Grid>
           <StackPanel>
             <TextBlock Text="{l:T Settings_Mode}" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="CmbMode" SelectionChanged="Mode_Changed">
+            <ComboBox x:Name="CmbMode" SelectionChanged="Mode_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
               <ComboBoxItem Tag="Notify" Content="{l:T Opt_ModeNotifyLong}"/>
               <ComboBoxItem Tag="Silent" Content="{l:T Opt_ModeSilentLong}"/>
             </ComboBox>
@@ -84,7 +84,7 @@
         <TextBlock x:Name="ModeHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         <!-- What every package does with the copies already installed: "remove any version" reinstalls cleanly -->
         <TextBlock Text="{l:T Ed_ExistingLabel}" Style="{StaticResource Label}"/>
-        <ComboBox x:Name="CmbExisting" SelectionChanged="Existing_Changed">
+        <ComboBox x:Name="CmbExisting" SelectionChanged="Existing_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
           <ComboBoxItem Tag="RemoveAll" Content="{l:T Opt_ExistingRemoveAll}"/>
           <ComboBoxItem Tag="KeepNewer" Content="{l:T Opt_ExistingKeepNewer}"/>
           <ComboBoxItem Tag="InstallOver" Content="{l:T Opt_ExistingInstallOver}"/>
@@ -130,7 +130,7 @@
               </Grid>
               <StackPanel x:Name="GroupPanel" Visibility="Collapsed">
                 <TextBlock Text="{l:T Publish_Group}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtGroup" FontFamily="{StaticResource MonoFont}"/>
+                <ComboBox x:Name="TxtGroup" IsEditable="True" FontFamily="{StaticResource MonoFont}"/>
               </StackPanel>
               <TextBlock Text="{l:T Batch_PublishHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             </StackPanel>
@@ -174,7 +174,20 @@
                 <Button Style="{StaticResource GhostButton}" Content="{l:T Batch_OpenInEditor}" Tag="{Binding}" Click="OpenInEditor_Click" HorizontalAlignment="Left"
                         Margin="-8,2,0,0" Visibility="{Binding CanOpenInEditor, Converter={StaticResource Visible}}"/>
               </StackPanel>
-              <TextBlock Grid.Column="2" Text="{Binding StateLabel}" Style="{StaticResource StateText}" VerticalAlignment="Top" Margin="0,2,4,0"/>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                <TextBlock Text="{Binding StateLabel}" Style="{StaticResource StateText}" VerticalAlignment="Center" Margin="0,2,4,0"/>
+                <Button Width="24" Height="24" Tag="{Binding}" Click="RemoveItem_Click" ToolTip="{l:T Common_Remove}" Margin="2,-2,0,0">
+                  <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding State}" Value="Waiting"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Button.Style>
+                  <TextBlock Text="&#xE8BB;" Style="{StaticResource Icon}" FontSize="10"/>
+                </Button>
+              </StackPanel>
             </Grid>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -187,9 +200,11 @@
     <DockPanel Grid.Row="2" Margin="0,0,0,0" LastChildFill="True">
       <Button x:Name="BtnStart" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="Start_Click" MinWidth="150" Margin="8,0,0,0"/>
       <Button x:Name="BtnClose" DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Click="Close_Click" MinWidth="96" Margin="12,0,0,0"/>
-      <Button x:Name="BtnOpenFolder" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="{l:T Batch_OpenPackages}" Click="OpenPackages_Click" Visibility="Collapsed" Margin="-8,0,0,0"/>
+      <Button x:Name="BtnSaveKit" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="{l:T Batch_SaveKit}" Click="SaveKit_Click" ToolTip="{l:T Batch_SaveKitTip}" Margin="-8,0,4,0"/>
+      <Button x:Name="BtnOpenFolder" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="{l:T Batch_OpenPackages}" Click="OpenPackages_Click" Visibility="Collapsed"/>
       <Button x:Name="BtnReport" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="{l:T Batch_CopyReport}" Click="CopyReport_Click" Visibility="Collapsed"/>
-      <TextBlock x:Name="Summary" Style="{StaticResource MutedText}" VerticalAlignment="Center" HorizontalAlignment="Left" TextWrapping="Wrap" MaxWidth="420" Margin="8,0,0,0"/>
+      <Button x:Name="BtnExportCsv" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Content="{l:T Batch_ExportCsv}" Click="ExportCsv_Click" Visibility="Collapsed"/>
+      <TextBlock x:Name="Summary" Style="{StaticResource MutedText}" VerticalAlignment="Center" HorizontalAlignment="Left" TextWrapping="Wrap" Margin="8,0,0,0"/>
     </DockPanel>
   </Grid>
 </v:DialogWindow>

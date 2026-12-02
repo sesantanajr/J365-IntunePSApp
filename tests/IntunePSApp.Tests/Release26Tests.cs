@@ -505,14 +505,14 @@ public class Release26Tests
     }
 
     [Fact]
-    public void A_batch_publishes_Store_apps_instead_of_packaging_them()
+    public async System.Threading.Tasks.Task A_batch_publishes_Store_apps_instead_of_packaging_them()
     {
         var store = StoreCatalog.ParseSearch(StoreSearch).Single();
         var items = BatchPackager.Plan(new[] { store }, new AppConfig());
         Assert.True(items[0].Installer.IsStore);
         Assert.Equal(T("Batch_StoreInstaller"), items[0].InstallerLabel);
         // Without the publication there is nothing to do with an app of the Store: it is skipped with the reason.
-        BatchPackager.RunAsync(items, new BatchOptions { Publish = false }, System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+        await BatchPackager.RunAsync(items, new BatchOptions { Publish = false }, System.Threading.CancellationToken.None);
         Assert.Equal(BatchState.Skipped, items[0].State);
         Assert.Equal(T("Batch_StoreNeedsPublish"), items[0].Message);
     }

@@ -53,7 +53,8 @@ namespace J365.IntunePSApp.Tests
             var keys = Loc.Instance.Keys(Loc.EnglishCode).ToHashSet();
             var missing = new SortedSet<string>();
             var files = Directory.GetFiles(Path.Combine(root, "src", "IntunePSApp"), "*.*", SearchOption.AllDirectories)
-                .Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains(@"\bin\") && !f.Contains(@"\obj\") && !f.EndsWith(@"Localization\Loc.cs"));
+                .Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains(@"\bin\") && !f.Contains(@"\obj\") && !f.Contains("/bin/") && !f.Contains("/obj/")
+                    && !f.EndsWith(@"Localization\Loc.cs") && !f.EndsWith("Localization/Loc.cs"));
             foreach (var file in files)
             {
                 string text = File.ReadAllText(file);
@@ -136,7 +137,7 @@ namespace J365.IntunePSApp.Tests
         [Fact]
         public void Choice_options_that_are_not_technical_codes_have_labels()
         {
-            foreach (var (type, field) in new[] { ("CreateShortcut", "Location"), ("StopService", "Mode"), ("RunProgram", "Source"), ("CopyToUserProfiles", "BasePath") })
+            foreach (var (type, field) in new[] { ("CreateShortcut", "Location"), ("StopService", "Mode"), ("StartService", "Mode"), ("RunProgram", "Source"), ("CopyToUserProfiles", "BasePath") })
             {
                 var f = ActionCatalog.Get(type).Fields.Single(x => x.Key == field);
                 foreach (var option in f.Options) Assert.True(Loc.Instance.Has($"ActO_{type}_{field}_{option}"), $"ActO_{type}_{field}_{option}");

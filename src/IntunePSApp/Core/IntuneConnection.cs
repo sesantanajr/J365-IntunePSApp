@@ -100,16 +100,32 @@ namespace J365.IntunePSApp.Core
             if (!string.IsNullOrWhiteSpace(loginHint)) query["login_hint"] = loginHint;
             string url = $"{LoginUrl}/{Uri.EscapeDataString(tenant)}/oauth2/v2.0/authorize?" + string.Join("&", query.Select(kv => kv.Key + "=" + Uri.EscapeDataString(kv.Value)));
 
-            var contextTask = listener.GetContextAsync();
             await OpenBrowser(url);
-            var finished = await Task.WhenAny(contextTask, Task.Delay(TimeSpan.FromMinutes(5), ct));
-            if (finished != contextTask)
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromMinutes(5));
+            HttpListenerContext context = null;
+            System.Collections.Specialized.NameValueCollection q = null;
+            while (true)
             {
-                ct.ThrowIfCancellationRequested();
-                throw new AuthException(T("Auth_ErrTimeout"));
+                var contextTask = listener.GetContextAsync();
+                var finished = await Task.WhenAny(contextTask, Task.Delay(Timeout.Infinite, timeoutCts.Token));
+                if (finished != contextTask)
+                {
+                    _ = contextTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    ct.ThrowIfCancellationRequested();
+                    throw new AuthException(T("Auth_ErrTimeout"));
+                }
+                var candidate = await contextTask;
+                var qs = candidate.Request.QueryString;
+                if (string.IsNullOrEmpty(qs["code"]) && string.IsNullOrEmpty(qs["error"]))
+                {
+                    try { candidate.Response.StatusCode = 204; candidate.Response.Close(); } catch { }
+                    continue;
+                }
+                context = candidate;
+                q = qs;
+                break;
             }
-            var context = await contextTask;
-            var q = context.Request.QueryString;
             bool ok = string.IsNullOrEmpty(q["error"]) && q["state"] == state && !string.IsNullOrEmpty(q["code"]);
             var failure = ok ? null : !string.IsNullOrEmpty(q["error"]) ? Explain(q["error"], q["error_description"], q["error_subcode"]) : new AuthException(T("Auth_ErrUnexpected"));
             await AnswerBrowserAsync(context, failure);
@@ -470,7 +486,7 @@ namespace J365.IntunePSApp.Core
 
         /// <summary>A failure of the moment (network, proxy, a busy or failing server): the session is kept for the next try.</summary>
         private static bool IsTransient(string code)
-            => code is "network" or "temporarily_unavailable" or "server_error" || code.StartsWith("HTTP ", StringComparison.Ordinal) || EntraAuth.IsNetworkFailure(code);
+            => code is "network" or "temporarily_unavailable" or "server_error" || EntraAuth.IsNetworkFailure(code);
         /// <summary>The last token in use (to explain a refusal of Intune), or null.</summary>
         public static TokenSet LastToken { get { lock (Gate) return _current; } }
 
@@ -753,30 +769,42 @@ namespace J365.IntunePSApp.Core
             return t;
         }
 
+        private static readonly SemaphoreSlim RefreshGate = new SemaphoreSlim(1, 1);
+
         /// <summary>A fresh token set of the saved session (renewed with its refresh token); null when there is no session.</summary>
         public static async Task<TokenSet> RenewAsync(CancellationToken ct)
         {
             // The certificate explains itself when it cannot be used (missing, expired, its key gone).
             if (UsesCertificate) return await AppTokenAsync(ct);
             if (!IsSignedIn) return null;
-            if (_current != null && !_current.App && _current.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(_current.RefreshToken)) return _current;
-            var saved = Load();
+            lock (Gate)
+                if (_current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken)) return c;
+            await RefreshGate.WaitAsync(ct);
             try
             {
-                var t = await EntraAuth.RefreshAsync(saved.TenantId.Length > 0 ? saved.TenantId : TenantId, ClientId, saved.Token, IntuneScopes, ct);
-                if (string.IsNullOrEmpty(t.Account)) t.Claims["preferred_username"] = saved.Account;
-                if (string.IsNullOrEmpty(t.TenantId)) t.Claims["tid"] = saved.TenantId;
-                Save(t, TenantId, ClientId);
-                ClearProblem();
-                return t;
+                if (!IsSignedIn) return null;
+                lock (Gate)
+                    if (_current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken)) return c;
+                var saved = Load();
+                if (saved == null || string.IsNullOrEmpty(saved.Token)) return null;
+                try
+                {
+                    var t = await EntraAuth.RefreshAsync(saved.TenantId.Length > 0 ? saved.TenantId : TenantId, ClientId, saved.Token, IntuneScopes, ct);
+                    if (string.IsNullOrEmpty(t.Account)) t.Claims["preferred_username"] = saved.Account;
+                    if (string.IsNullOrEmpty(t.TenantId)) t.Claims["tid"] = saved.TenantId;
+                    Save(t, TenantId, ClientId);
+                    ClearProblem();
+                    return t;
+                }
+                catch (AuthException ex) when (!IsTransient(ex.Code))
+                {
+                    // Expired, revoked or blocked: the next action signs in again. A failure of the moment keeps the session.
+                    SignOut();
+                    Note(ex);
+                    throw;
+                }
             }
-            catch (AuthException ex) when (!IsTransient(ex.Code))
-            {
-                // Expired, revoked or blocked: the next action signs in again. A failure of the moment keeps the session.
-                SignOut();
-                Note(ex);
-                throw;
-            }
+            finally { RefreshGate.Release(); }
         }
 
         /// <summary>
@@ -1009,7 +1037,9 @@ namespace J365.IntunePSApp.Core
                 string thumbprint = created.Thumbprint;
                 try
                 {
-                    using (created) await UpdateKeysAsync(g, objectId, created, "", ct);
+                    string previous = string.Equals(ConfigStore.Current.IntuneClientId?.Trim(), appId, StringComparison.OrdinalIgnoreCase)
+                        ? AppCertificate.Normalize(ConfigStore.Current.IntuneCertificateThumbprint) : "";
+                    using (created) await UpdateKeysAsync(g, objectId, created, previous, ct);
                 }
                 catch (GraphException ex) when (ex.Status == 400 && Regex.IsMatch(ex.Message, "lifetime|polic", RegexOptions.IgnoreCase))
                 {
@@ -1125,7 +1155,7 @@ namespace J365.IntunePSApp.Core
             // No $select: displayVersion is a property of Win32 apps only, and Intune refuses to select it on the list of
             // every app ("Could not find a property named 'displayVersion' on type 'microsoft.graph.mobileApp'").
             string path = "/beta/deviceAppManagement/mobileApps?$filter=" + Uri.EscapeDataString("isof('microsoft.graph.win32LobApp')") + "&$top=999";
-            for (int page = 0; path != null && page < 20; page++)
+            for (int page = 0; path != null && page < 100; page++)
             {
                 string current = path;
                 var data = await AskIntuneAsync(() => g.GetAsync(current, ct));
@@ -1283,8 +1313,11 @@ namespace J365.IntunePSApp.Core
                 int status = (int)resp.StatusCode;
                 if ((status == 429 || (repeatable && status >= 500)) && attempt < 5)
                 {
-                    var wait = resp.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2 * attempt);
-                    await Task.Delay(wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait, ct);
+                    var wait = resp.Headers.RetryAfter?.Delta
+                        ?? (resp.Headers.RetryAfter?.Date is DateTimeOffset at ? at - DateTimeOffset.UtcNow : TimeSpan.FromSeconds(2 * attempt));
+                    if (wait < TimeSpan.FromSeconds(1)) wait = TimeSpan.FromSeconds(1);
+                    if (wait > TimeSpan.FromSeconds(120)) wait = TimeSpan.FromSeconds(120);
+                    await Task.Delay(wait, ct);
                     continue;
                 }
                 if (!resp.IsSuccessStatusCode)

@@ -71,7 +71,8 @@ namespace J365.IntunePSApp.Core
                 {
                     using var font = new Font("Segoe UI", 17, FontStyle.Bold, GraphicsUnit.Pixel);
                     using var tb = new SolidBrush(Color.FromArgb(255, 32, 36, 44));
-                    g.DrawString(company, font, tb, x, 11);
+                    using var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap, LineAlignment = StringAlignment.Center };
+                    g.DrawString(company, font, tb, new RectangleF(x, 0, 450 - x - 10, 46), sf);
                 }
             }
             bmp.Save(destination, ImageFormat.Png);

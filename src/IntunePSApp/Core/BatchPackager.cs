@@ -253,7 +253,8 @@ namespace J365.IntunePSApp.Core
         {
             var list = new List<string>(v?.Errors ?? new List<string>());
             if (s.InstallerType == "EXE" && string.IsNullOrWhiteSpace(s.InstallArgs)) list.Add(T("Batch_NoSilentArgs"));
-            if (s.RemovePreviousVersions && app?.HasCuration != true && CatalogService.Instance.IsLoaded)
+            bool curatedPattern = !string.IsNullOrWhiteSpace(app?.Extra?.NamePattern);
+            if (s.RemovePreviousVersions && !curatedPattern && CatalogService.Instance.IsLoaded)
             {
                 var others = CatalogService.Instance.OthersMatching(s.UninstallPattern, s.CatalogId);
                 if (others.Count > 0) list.Add(T("Batch_OthersMatch", s.UninstallPattern, string.Join(", ", others)));
@@ -291,8 +292,26 @@ namespace J365.IntunePSApp.Core
             void Post(Action a) { if (context == null) a(); else context.Post(_ => a(), null); }
             Log.Step(T("Log_BatchStart", items.Count));
             if (o?.ForceReinstall == true && string.IsNullOrWhiteSpace(o.ReinstallRound)) o.ReinstallRound = ScriptGenerator.NewReinstallRound();
-            foreach (var item in items)
+            Task<string> prefetched = null;
+            int prefetchedIndex = -1;
+
+            Task<string> StartPrefetch(int fromIndex)
             {
+                for (int k = fromIndex; k < items.Count; k++)
+                {
+                    var next = items[k];
+                    if (next.Succeeded || next.State == BatchState.PublishFailed || next.App?.IsStore == true) continue;
+                    if (next.Installer == null || !next.Installer.CanDownload) continue;
+                    prefetchedIndex = k;
+                    return Task.Run(() => CatalogService.DownloadInstallerAsync(next.App, next.Installer, null, ct), ct);
+                }
+                prefetchedIndex = -1;
+                return null;
+            }
+
+            for (int idx = 0; idx < items.Count; idx++)
+            {
+                var item = items[idx];
                 if (item.Succeeded) continue;   // a batch run again keeps what it already generated (and published)
                 if (ct.IsCancellationRequested)
                 {
@@ -308,12 +327,16 @@ namespace J365.IntunePSApp.Core
                     continue;
                 }
                 item.Reset();
-                await RunOneAsync(item, cfg, o, Post, ct);
+                var currentPrefetch = prefetchedIndex == idx ? prefetched : null;
+                // Prefetch the next installer in the background while this item builds its .intunewin and uploads to Intune.
+                prefetched = StartPrefetch(idx + 1);
+                await RunOneAsync(item, cfg, o, Post, currentPrefetch, ct);
             }
+            if (prefetched != null) { try { await prefetched; } catch { } }
             Log.Info(T("Log_BatchDone", items.Count(i => i.Built), items.Count));
         }
 
-        private static async Task RunOneAsync(BatchItem item, AppConfig cfg, BatchOptions o, Action<Action> post, CancellationToken ct)
+        private static async Task RunOneAsync(BatchItem item, AppConfig cfg, BatchOptions o, Action<Action> post, Task<string> prefetchedDownload, CancellationToken ct)
         {
             if (item.App?.IsStore == true) { await PublishStoreAsync(item, cfg, o, ct); return; }
             if (item.Installer == null && item.App?.LinksGone == true) { item.Finish(BatchState.Skipped, T("Batch_LinkGone")); return; }
@@ -321,11 +344,19 @@ namespace J365.IntunePSApp.Core
             try
             {
                 item.Update(BatchState.Downloading, T("Batch_Downloading"), 0, measured: false);
-                var download = new Progress<(long Done, long? Total)>(p =>
+                string file;
+                if (prefetchedDownload != null)
                 {
-                    if (item.State == BatchState.Downloading && p.Total is long total && total > 0) item.Update(BatchState.Downloading, T("Batch_Downloading"), p.Done * 100d / total);
-                });
-                string file = await CatalogService.DownloadInstallerAsync(item.App, item.Installer, download, ct);
+                    file = await prefetchedDownload;
+                }
+                else
+                {
+                    var download = new Progress<(long Done, long? Total)>(p =>
+                    {
+                        if (item.State == BatchState.Downloading && p.Total is long total && total > 0) item.Update(BatchState.Downloading, T("Batch_Downloading"), p.Done * 100d / total);
+                    });
+                    file = await CatalogService.DownloadInstallerAsync(item.App, item.Installer, download, ct);
+                }
                 item.InstallerFile = file;
 
                 item.Update(BatchState.Analyzing, T("Batch_Analyzing"), 0, measured: false);
@@ -393,31 +424,15 @@ namespace J365.IntunePSApp.Core
                 if (session == null || (!certificate && string.IsNullOrEmpty(session.RefreshToken))) { item.Finish(BatchState.PublishFailed, T("Auth_ErrNotSignedIn")); return; }
                 var po = o.PublishOptions(certificate);
                 if (IntunePublisher.Check(po) is string problem) { item.Finish(BatchState.PublishFailed, T(problem)); return; }
-                string script = IntunePublisher.Prepare(intune);
-                string cancelFile = IntunePublisher.CancelFile(script);
-                var started = DateTime.UtcNow;
-                using (var p = IntunePublisher.LaunchInApp(script, po, certificate ? null : session.RefreshToken, line => post(() => OnPublishLine(item, line))))
-                {
-                    // Cancel asks the script to stop at its next safe point (it then removes an app it created, and an
-                    // existing app is never left half updated). Only a script that does not stop within 90 s is killed.
-                    using (ct.Register(() =>
-                    {
-                        try { File.WriteAllText(cancelFile, "cancel"); } catch { }
-                        _ = Task.Delay(TimeSpan.FromSeconds(90)).ContinueWith(_ => { try { if (!p.HasExited) p.Kill(true); } catch { } });
-                    }))
-                        await p.WaitForExitAsync();
-                }
-                try { if (File.Exists(cancelFile)) File.Delete(cancelFile); } catch { }
-                // A result older than this run belongs to an earlier publication.
-                var r = IntunePublisher.ReadResult(intune);
-                if (r != null && File.GetLastWriteTimeUtc(IntunePublisher.ResultFile(intune)) < started.AddSeconds(-5)) r = null;
+                var r = await IntunePublisher.RunInAppAsync(intune, po, certificate ? null : session.RefreshToken, line => post(() => OnPublishLine(item, line)), ct);
                 item.Publication = r;
                 PublishTexts.NoteAnswer(r);
                 if (r?.IsPublished == true)
                 {
                     string text = PublishTexts.Summary(r);
                     if (item.Warnings.Count > 0) text += " " + string.Join(" ", item.Warnings);
-                    item.Finish(BatchState.Published, text);
+                    bool partial = r.SupersedenceFailed || r.Assignment?.StartsWith("failed", StringComparison.OrdinalIgnoreCase) == true;
+                    item.Finish(partial ? BatchState.Warning : BatchState.Published, text);
                 }
                 else item.Finish(BatchState.PublishFailed, r != null ? PublishTexts.Summary(r) : ct.IsCancellationRequested ? T("Ed_PublishCancelled") : T("Batch_PublishNoResult"));
             }
@@ -488,6 +503,47 @@ namespace J365.IntunePSApp.Core
                 sb.Append(Cell(i.App?.Name)).Append('\t').Append(Cell(i.App?.Version)).Append('\t').Append(Cell(i.StateLabel)).Append('\t')
                   .Append(Cell(i.PackageFolder)).Append('\t').Append(Cell(i.Message)).Append("\r\n");
             return sb.ToString();
+        }
+
+        /// <summary>The batch as RFC 4180 CSV text (ready for Excel or tickets).</summary>
+        public static string CsvReport(IEnumerable<BatchItem> items)
+        {
+            static string Csv(string text)
+            {
+                string s = Regex.Replace(text ?? "", @"[\r\n]+", " ").Trim();
+                return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+            }
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Join(",", (T("Batch_ReportHeader") ?? "").Split('\t').Select(Csv)));
+            foreach (var i in items ?? Enumerable.Empty<BatchItem>())
+                sb.Append(Csv(i.App?.Name)).Append(',').Append(Csv(i.App?.Version)).Append(',').Append(Csv(i.StateLabel)).Append(',')
+                  .Append(Csv(i.PackageFolder)).Append(',').Append(Csv(i.Message)).Append("\r\n");
+            return sb.ToString();
+        }
+
+        /// <summary>Saves a reusable batch kit (.j365batch.json) with the application IDs and shared options.</summary>
+        public static void SaveManifest(string path, IEnumerable<BatchItem> items, BatchOptions o, string kitName = null)
+        {
+            var manifest = new BatchManifest
+            {
+                Name = (kitName ?? Path.GetFileNameWithoutExtension(path) ?? "").Trim(),
+                Apps = (items ?? Enumerable.Empty<BatchItem>()).Select(i => i.App?.Id).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                CompanyName = o?.CompanyName ?? "",
+                Owner = o?.Owner ?? "",
+                DeployMode = DeployModes.Normalize(o?.DeployMode),
+                ExistingVersions = o?.ExistingVersions,
+                ForceReinstall = o?.ForceReinstall == true
+            };
+            Json.Save(path, manifest);
+        }
+
+        /// <summary>Loads a reusable batch kit (.j365batch.json).</summary>
+        public static BatchManifest LoadManifest(string path)
+        {
+            var m = System.Text.Json.JsonSerializer.Deserialize<BatchManifest>(File.ReadAllText(path, Encoding.UTF8), Json.Options)
+                    ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+            m.Apps ??= new List<string>();
+            return m;
         }
     }
 }

@@ -34,7 +34,7 @@ public sealed class LinkChecker : IDisposable
             ? new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = true, MaxAutomaticRedirections = 10, AutomaticDecompression = DecompressionMethods.None, PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
             : new HttpClient(handler);
         _http.Timeout = timeout ?? TimeSpan.FromSeconds(25);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0 (+https://github.com/sesantanajr/J365-IntunePSApp)");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0.7 (+https://github.com/sesantanajr/J365-IntunePSApp)");
         _all = new SemaphoreSlim(parallel);
         _perHost = perHost;
     }
@@ -65,27 +65,33 @@ public sealed class LinkChecker : IDisposable
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             return (State.Unknown, "address");
         var host = _hosts.GetOrAdd(uri.Host, _ => new SemaphoreSlim(_perHost));
-        await _all.WaitAsync();
+        (State State, string Detail) second;
+        // Acquire the per-host slot before the global pool slot so popular hosts (github.com, CDN mirrors) never
+        // occupy all 48 global slots while waiting on their 8-request per-host limit.
         await host.WaitAsync();
+        await _all.WaitAsync();
         try
         {
             var first = await AskAsync(uri, HttpMethod.Head);
             if (first.State == State.Ok) return first;
-            // A refused or failed HEAD, and a 404 to HEAD, are asked again with a GET of one byte: the file decides.
-            var second = await AskAsync(uri, HttpMethod.Get);
-            if (second.State == State.Gone && second.Detail == "dns")
-            {
-                // A host name that does not resolve is asked once more a little later: one failed lookup is not proof.
-                await Task.Delay(TimeSpan.FromSeconds(3));
-                second = await AskAsync(uri, HttpMethod.Get);
-            }
-            return second;
+            // A refused or failed HEAD, and a 404 to HEAD, are asked again with a headers-only GET: the file decides.
+            second = await AskAsync(uri, HttpMethod.Get);
         }
         finally
         {
-            host.Release();
             _all.Release();
+            host.Release();
         }
+        if (second.State == State.Gone && second.Detail == "dns")
+        {
+            // A host name that does not resolve is asked once more a little later without holding concurrency slots.
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            await host.WaitAsync();
+            await _all.WaitAsync();
+            try { second = await AskAsync(uri, HttpMethod.Get); }
+            finally { _all.Release(); host.Release(); }
+        }
+        return second;
     }
 
     private async Task<(State State, string Detail)> AskAsync(Uri uri, HttpMethod method)
@@ -93,7 +99,6 @@ public sealed class LinkChecker : IDisposable
         try
         {
             using var request = new HttpRequestMessage(method, uri);
-            if (method == HttpMethod.Get) request.Headers.Range = new RangeHeaderValue(0, 0);
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             return Classify((int)response.StatusCode);
         }

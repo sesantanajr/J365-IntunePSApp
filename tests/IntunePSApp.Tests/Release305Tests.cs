@@ -70,14 +70,14 @@ public class Release305Tests
     }
 
     [Fact]
-    public void A_batch_skips_an_application_without_a_working_link_with_the_reason()
+    public async Task A_batch_skips_an_application_without_a_working_link_with_the_reason()
     {
         var app = App(Exe("https://contoso.example/a.exe", gone: "404"));
         var items = BatchPackager.Plan(new[] { app }, new AppConfig());
         Assert.Null(items[0].Installer);
         Assert.Equal(T("Batch_LinkGone"), items[0].InstallerLabel);
         // Nothing is downloaded: the reason is known before.
-        BatchPackager.RunAsync(items, new BatchOptions { Publish = false }, CancellationToken.None).GetAwaiter().GetResult();
+        await BatchPackager.RunAsync(items, new BatchOptions { Publish = false }, CancellationToken.None);
         Assert.Equal(BatchState.Skipped, items[0].State);
         Assert.Equal(T("Batch_LinkGone"), items[0].Message);
     }

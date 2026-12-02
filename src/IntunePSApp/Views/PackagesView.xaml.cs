@@ -23,7 +23,9 @@ namespace J365.IntunePSApp.Views
             Unloaded += (s, e) => _refreshCts?.Cancel();
         }
 
-        public async void Refresh()
+        public void Refresh() => _ = RefreshAsync();
+
+        public async Task RefreshAsync()
         {
             _refreshCts?.Cancel();
             var source = new CancellationTokenSource();
@@ -114,6 +116,79 @@ namespace J365.IntunePSApp.Views
         {
             var i = Item(sender);
             if (i?.IsPublished == true) AppStatusWindow.Open(Window.GetWindow(this), i.Publication, i.Title);
+        }
+
+        private async void Publish_Click(object sender, RoutedEventArgs e)
+        {
+            var i = Item(sender);
+            if (i == null || !i.CanPublish) return;
+            var owner = Window.GetWindow(this);
+            if (IntuneConnection.NeedsSetup && !ConnectWindow.Run(owner)) return;
+            string intune = Path.Combine(i.Folder, PackageLayout.IntuneDir);
+            string script;
+            try { script = IntunePublisher.Prepare(intune); }
+            catch (Exception ex) { Ui.Error(ex.Message); return; }
+
+            string displayName = null, appVersion = i.AppVersion, notes = null;
+            try
+            {
+                var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(intune, PackageLayout.MetadataFile)));
+                displayName = node?["displayName"]?.GetValue<string>();
+                appVersion = node?["appVersion"]?.GetValue<string>() ?? i.AppVersion;
+                notes = node?["notes"]?.GetValue<string>();
+            }
+            catch { }
+
+            var dialog = new PublishDialog(script, i.Title, displayName, i.AppName, appVersion, ScriptGenerator.MarkNoteIn(notes)) { Owner = owner };
+            if (dialog.ShowDialog() != true) return;
+
+            var main = MainWindow.Current;
+            if (dialog.InAppOptions != null)
+            {
+                TokenSet session;
+                try { session = await IntuneConnection.RenewAsync(CancellationToken.None); }
+                catch (Exception ex) { Ui.Error(T("Auth_Failed", ex.Message)); return; }
+                bool cert = IntuneConnection.UsesCertificate;
+                if (session == null || (!cert && string.IsNullOrEmpty(session.RefreshToken))) { Ui.Warn(T("Auth_ErrNotSignedIn")); return; }
+                if (cert) dialog.InAppOptions.CertificateThumbprint = IntuneConnection.CertificateThumbprint;
+                if (await Task.Run(() => PowerShellPolicy.IsRestricted)) { Ui.Warn(T("Err_PowerShellRestricted")); return; }
+
+                string title = T("Publish_InAppTitle", i.Title);
+                var ct = main.ShowBusy(title, T("Publish_StepSignIn"));
+                main.SetStatus(title, true);
+                PublishResult result = null;
+                try
+                {
+                    result = await IntunePublisher.RunInAppAsync(intune, dialog.InAppOptions, cert ? null : session.RefreshToken, line =>
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            var pct = System.Text.RegularExpressions.Regex.Match(line, @"^\s*(\d{1,3})\s*%\s*$");
+                            if (pct.Success) { main.BusyPercent(int.Parse(pct.Groups[1].Value)); return; }
+                            string t = line.Trim();
+                            if (t.StartsWith("OK", StringComparison.Ordinal)) return;
+                            if (t.StartsWith("> ", StringComparison.Ordinal)) { main.BusyStatus(PublishTexts.StepText(t.Substring(2)), indeterminate: !t.StartsWith("> Uploading", StringComparison.Ordinal)); return; }
+                            main.BusyStatus(t, indeterminate: false);
+                        }));
+                    }, ct);
+                }
+                catch (Exception ex) { main.HideBusy(); main.SetStatus(null); Ui.Error(ex.Message); return; }
+                finally { main.HideBusy(); main.SetStatus(null); }
+
+                PublishTexts.NoteAnswer(result);
+                if (result != null) main.Toast(PublishTexts.Summary(result), result.IsPublished ? "ok" : result.Status == "cancelled" ? "warn" : "error");
+                else if (ct.IsCancellationRequested) main.Toast(T("Publish_InAppCancelled"), "warn");
+                await RefreshAsync();
+                main.Home?.Refresh();
+                return;
+            }
+            if (dialog.Started != null)
+            {
+                main.Toast(T("Ed_PublishStarted"), "info");
+                using (var proc = dialog.Started) { try { await proc.WaitForExitAsync(); } catch { } }
+                await RefreshAsync();
+                main.Home?.Refresh();
+            }
         }
 
         private void Instructions_Click(object sender, RoutedEventArgs e)

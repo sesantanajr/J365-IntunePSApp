@@ -37,8 +37,11 @@ namespace J365.IntunePSApp.Views
         {
             InitializeComponent();
             _debounce.Tick += async (s, e) => { _debounce.Stop(); await RunSearchAsync(); };
+            SizeChanged += (s, e) => TypeFilterBar.Visibility = ActualWidth > 0 && ActualWidth < 860 ? Visibility.Collapsed : Visibility.Visible;
             CatalogApp.QueuedChanged += OnQueuedChanged;
         }
+
+        private string ActiveTypeFilter => FltCurated?.IsChecked == true ? "curated" : FltMsi?.IsChecked == true ? "msi" : FltExe?.IsChecked == true ? "exe" : "all";
 
         // ------------------------------------------------------------------ batch
 
@@ -101,10 +104,42 @@ namespace J365.IntunePSApp.Views
 
         private async void Batch_Click(object sender, RoutedEventArgs e)
         {
-            if (_queue.Count == 0) return;
+            await OpenBatchAsync(_queue.ToList(), null);
+        }
+
+        public async Task LoadBatchKitFileAsync(string kitPath)
+        {
+            try
+            {
+                var manifest = BatchPackager.LoadManifest(kitPath);
+                var apps = new List<CatalogApp>();
+                foreach (var id in manifest.Apps)
+                {
+                    var app = CatalogService.Instance.ById(id);
+                    if (app == null && StoreCatalog.IsStoreId(id))
+                        try { app = await StoreCatalog.FindAsync(id, ConfigStore.Current.PreferredLocale, CancellationToken.None); } catch { }
+                    if (app != null && !apps.Any(x => string.Equals(x.Id, app.Id, StringComparison.OrdinalIgnoreCase))) apps.Add(app);
+                }
+                if (apps.Count == 0) { MainWindow.Current?.Toast(T("Batch_KitEmpty"), "warn"); return; }
+                foreach (var a in _queue.ToList()) a.IsQueued = false;
+                foreach (var a in apps) if (a.CanDeploy) a.IsQueued = true;
+                await OpenBatchAsync(apps, manifest);
+            }
+            catch (Exception ex) { Ui.Warn(ex.Message); }
+        }
+
+        private async void LoadKit_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Filter = T("Filter_BatchKit") + "|*.j365batch.json;*.json" };
+            if (dlg.ShowDialog(Window.GetWindow(this)) == true) await LoadBatchKitFileAsync(dlg.FileName);
+        }
+
+        private async Task OpenBatchAsync(List<CatalogApp> apps, BatchManifest preset)
+        {
+            if (apps == null || apps.Count == 0) return;
             var main = MainWindow.Current;
             if (main.Editor?.IsBuilding == true) { main.Toast(T("Ed_BusyBuilding"), "warn"); return; }
-            var w = new BatchWindow(_queue.ToList());
+            var w = new BatchWindow(apps, preset);
             Ui.SetOwner(w);
             w.ShowDialog();
             // What was generated leaves the selection; what was skipped or failed stays ticked, to be opened in the editor.
@@ -175,11 +210,12 @@ namespace J365.IntunePSApp.Views
             _searchedApps = CatalogService.Instance.Apps;
             string q = Search.Text;
             bool only = OnlySupported.IsChecked == true;
+            string typeFilter = ActiveTypeFilter;
             var (list, hidden) = await Task.Run(() =>
             {
-                var found = CatalogService.Instance.Search(q, only, MaxResults);
+                var found = CatalogService.Instance.Search(q, only, MaxResults, typeFilter);
                 // What "Only supported" hides (MSIX, ZIP, portable) is said: an application that seems missing can be found.
-                int all = only && !string.IsNullOrWhiteSpace(q) ? CatalogService.Instance.Search(q, false, MaxResults).Count : found.Count;
+                int all = only && !string.IsNullOrWhiteSpace(q) ? CatalogService.Instance.Search(q, false, MaxResults, typeFilter).Count : found.Count;
                 return (found, Math.Max(0, all - found.Count));
             });
             if (v != _searchVersion) return;
@@ -192,7 +228,7 @@ namespace J365.IntunePSApp.Views
             _storeState = null;
             UpdateResultInfo();
             if (list.Count > 0 && Results.SelectedIndex < 0) Results.SelectedIndex = 0;
-            await SearchStoreAsync(q, v);
+            if (typeFilter is "all" or "") await SearchStoreAsync(q, v);
         }
 
         /// <summary>
@@ -202,6 +238,8 @@ namespace J365.IntunePSApp.Views
         private async Task SearchStoreAsync(string q, int v)
         {
             _storeCts?.Cancel();
+            _storeCts?.Dispose();
+            _storeCts = null;
             if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2) return;
             var cts = _storeCts = new CancellationTokenSource();
             _storeState = "searching";
@@ -249,6 +287,20 @@ namespace J365.IntunePSApp.Views
             for (var d = source; d != null && d != row; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
                 if (d is CheckBox || d is System.Windows.Controls.Primitives.ButtonBase) return;
             if (Results.SelectedItem is CatalogApp) Package_Click(sender, e);
+        }
+
+        private void Results_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (Results.SelectedItem is not CatalogApp app) return;
+            if (e.Key == Key.Enter) { Package_Click(sender, e); e.Handled = true; }
+            else if (e.Key == Key.Space && app.CanDeploy) { app.IsQueued = !app.IsQueued; e.Handled = true; }
+        }
+
+        private void CopyId_Click(object sender, MouseButtonEventArgs e)
+        {
+            if (_current == null || string.IsNullOrEmpty(_current.Id)) return;
+            Ui.CopyText(_current.Id);
+            MainWindow.Current?.Toast(T("Common_Copied") + ": " + _current.Id, "ok");
         }
 
         public void Select(CatalogApp app)

@@ -18,13 +18,26 @@
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
       <Grid>
         <TextBox x:Name="Search" FontSize="15" Padding="42,10,12,10" VerticalContentAlignment="Center" TextChanged="Search_TextChanged"/>
         <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Foreground="{DynamicResource Muted}" Margin="15,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-        <TextBlock x:Name="SearchHint" Text="{l:T Catalog_SearchHint}" Foreground="{DynamicResource Faint}" FontSize="15" Margin="44,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+        <TextBlock x:Name="SearchHint" Text="{l:T Catalog_SearchHint}" Foreground="{DynamicResource Faint}" FontSize="15" Margin="44,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
       </Grid>
-      <CheckBox x:Name="OnlySupported" Grid.Column="1" Style="{StaticResource Switch}" Content="{l:T Catalog_OnlySupported}" ToolTip="{l:T Catalog_OnlySupportedTip}" IsChecked="True" Margin="18,0,0,0" VerticalAlignment="Center" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
+      <Border x:Name="TypeFilterBar" Grid.Column="1" Style="{StaticResource SegmentTrack}" Margin="12,0,0,0" VerticalAlignment="Center" Padding="3">
+        <StackPanel Orientation="Horizontal">
+          <RadioButton x:Name="FltAll" Style="{StaticResource SegmentItem}" GroupName="catType" Tag="all" Content="{l:T Catalog_FilterAll}" Padding="10,5" IsChecked="True" Checked="Filter_Changed"/>
+          <RadioButton x:Name="FltCurated" Style="{StaticResource SegmentItem}" GroupName="catType" Tag="curated" Content="{l:T Catalog_Curated}" Padding="10,5" Checked="Filter_Changed"/>
+          <RadioButton x:Name="FltMsi" Style="{StaticResource SegmentItem}" GroupName="catType" Tag="msi" Content="MSI" Padding="10,5" Checked="Filter_Changed"/>
+          <RadioButton x:Name="FltExe" Style="{StaticResource SegmentItem}" GroupName="catType" Tag="exe" Content="EXE" Padding="10,5" Checked="Filter_Changed"/>
+        </StackPanel>
+      </Border>
+      <Button Grid.Column="2" Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" VerticalAlignment="Center" Click="LoadKit_Click" ToolTip="{l:T Catalog_LoadKitTip}">
+        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8E5;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,7,0"/><TextBlock Text="{l:T Catalog_LoadKit}"/></StackPanel>
+      </Button>
+      <CheckBox x:Name="OnlySupported" Grid.Column="3" Style="{StaticResource Switch}" Content="{l:T Catalog_OnlySupported}" ToolTip="{l:T Catalog_OnlySupportedTip}" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" Checked="Filter_Changed" Unchecked="Filter_Changed"/>
     </Grid>
 
     <!-- Database not downloaded -->
@@ -77,7 +90,7 @@
         </Border>
         <ListBox x:Name="Results" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource AppListItem}"
                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 SelectionChanged="Results_SelectionChanged" MouseDoubleClick="Results_MouseDoubleClick">
+                 SelectionChanged="Results_SelectionChanged" MouseDoubleClick="Results_MouseDoubleClick" KeyDown="Results_KeyDown">
           <ListBox.ItemTemplate>
             <DataTemplate>
               <Grid>
@@ -131,7 +144,7 @@
               </Grid>
               <WrapPanel Margin="0,14,0,0">
                 <Border Style="{StaticResource Chip}"><TextBlock x:Name="DVersion" Foreground="{DynamicResource Brand}" FontSize="12" FontWeight="SemiBold"/></Border>
-                <Border Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}"><TextBlock x:Name="DId" Foreground="{DynamicResource Ink2}" FontSize="12" FontFamily="{StaticResource MonoFont}"/></Border>
+                <Border Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}" Cursor="Hand" ToolTip="{l:T Catalog_CopyIdTip}" MouseLeftButtonUp="CopyId_Click"><TextBlock x:Name="DId" Foreground="{DynamicResource Ink2}" FontSize="12" FontFamily="{StaticResource MonoFont}"/></Border>
                 <Border x:Name="DLicenseChip" Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}"><TextBlock x:Name="DLicense" Foreground="{DynamicResource Ink2}" FontSize="12"/></Border>
                 <Border x:Name="DCuratedChip" Style="{StaticResource Chip}" Background="{DynamicResource SuccessSoft}"><TextBlock Text="{l:T Catalog_Curated}" Foreground="{DynamicResource Success}" FontSize="12" FontWeight="SemiBold"/></Border>
                 <Border x:Name="DStoreChip" Style="{StaticResource Chip}" Background="{DynamicResource BrandSoft}" Visibility="Collapsed"><TextBlock Text="{l:T Type_Store}" Foreground="{DynamicResource BrandText}" FontSize="12" FontWeight="SemiBold"/></Border>
@@ -142,11 +155,17 @@
               <ListView x:Name="DInstallers" BorderBrush="{DynamicResource Line}" BorderThickness="1" MaxHeight="230" SelectionMode="Single" SelectionChanged="DInstallers_SelectionChanged">
                 <ListView.View>
                   <GridView>
-                    <GridViewColumn Header="{l:T Catalog_ColArch}" Width="98" DisplayMemberBinding="{Binding ArchLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColArch}" Width="76" DisplayMemberBinding="{Binding ArchLabel}"/>
                     <GridViewColumn Header="{l:T Catalog_ColType}" Width="92" DisplayMemberBinding="{Binding TypeLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColScope}" Width="86" DisplayMemberBinding="{Binding ScopeLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColLanguage}" Width="106" DisplayMemberBinding="{Binding LocaleLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColSilent}" Width="132" DisplayMemberBinding="{Binding SilentLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColScope}" Width="84" DisplayMemberBinding="{Binding ScopeLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColLanguage}" Width="96" DisplayMemberBinding="{Binding LocaleLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColSilent}" Width="185">
+                      <GridViewColumn.CellTemplate>
+                        <DataTemplate>
+                          <TextBlock Text="{Binding SilentLabel}" ToolTip="{Binding SilentLabel}" TextTrimming="CharacterEllipsis"/>
+                        </DataTemplate>
+                      </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
                   </GridView>
                 </ListView.View>
               </ListView>

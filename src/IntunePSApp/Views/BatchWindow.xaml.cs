@@ -38,7 +38,7 @@ namespace J365.IntunePSApp.Views
         /// <summary>A skipped or failed application the user chose to finish in the editor (the window closed for it).</summary>
         public BatchItem OpenInEditor { get; private set; }
 
-        public BatchWindow(IEnumerable<CatalogApp> apps)
+        public BatchWindow(IEnumerable<CatalogApp> apps, BatchManifest preset = null)
         {
             InitializeComponent();
             var cfg = ConfigStore.Current;
@@ -47,10 +47,20 @@ namespace J365.IntunePSApp.Views
             _storeOnly = _items.Count > 0 && _items.All(i => i.App?.IsStore == true);
 
             var o = BatchOptions.FromConfig(cfg);
+            if (preset != null)
+            {
+                if (!string.IsNullOrWhiteSpace(preset.CompanyName)) o.CompanyName = preset.CompanyName;
+                if (!string.IsNullOrWhiteSpace(preset.Owner)) o.Owner = preset.Owner;
+                if (DeployModes.IsKnown(preset.DeployMode)) o.DeployMode = DeployModes.Normalize(preset.DeployMode);
+                if (Core.ExistingVersions.Normalize(preset.ExistingVersions) is string ev) o.ExistingVersions = ev;
+                o.ForceReinstall = preset.ForceReinstall;
+            }
             TxtCompany.Text = o.CompanyName;
-            TxtOwner.Text = "";
+            TxtOwner.Text = o.Owner ?? "";
+            Ui.BindGroupPresets(TxtGroup);
             SelectTag(CmbMode, o.DeployMode);
-            SelectTag(CmbExisting, Core.ExistingVersions.Of(cfg));
+            SelectTag(CmbExisting, o.ExistingVersions ?? Core.ExistingVersions.Of(cfg));
+            ChkReinstall.IsChecked = o.ForceReinstall;
             SelectTag(CmbIfExists, o.IfExists);
             SelectTag(CmbAssign, "none|AllUsers");
             if (_storeOnly)
@@ -148,7 +158,7 @@ namespace J365.IntunePSApp.Views
 
         private void UpdateButtons()
         {
-            int pending = _items.Count(i => !i.Succeeded && i.Installer != null);
+            int pending = _items.Count(i => !i.Succeeded && i.State != BatchState.Skipped && i.Installer != null);
             bool publish = ChkPublish.IsChecked == true;
             BtnStart.Content = _running ? T("Batch_Running")
                 : _items.Any(i => i.IsFinished) && pending > 0 ? Loc.Count("Batch_Retry", pending)
@@ -157,8 +167,9 @@ namespace J365.IntunePSApp.Views
             BtnStart.IsEnabled = !_running && !_preparing && pending > 0;
             BtnClose.Content = _running ? T("Common_Cancel") : T("Common_Close");
             SettingsCard.IsEnabled = !_running;
+            BtnSaveKit.IsEnabled = !_running && _items.Count > 0;
             BtnOpenFolder.Visibility = _items.Any(i => i.Built) && !_running ? Visibility.Visible : Visibility.Collapsed;
-            BtnReport.Visibility = _items.Any(i => i.IsFinished) && !_running ? Visibility.Visible : Visibility.Collapsed;
+            BtnReport.Visibility = BtnExportCsv.Visibility = _items.Any(i => i.IsFinished) && !_running ? Visibility.Visible : Visibility.Collapsed;
             if (!_items.Any(i => i.IsFinished))
             {
                 Summary.Text = Loc.Count("Batch_SummaryReady", _items.Count(i => i.Installer != null));
@@ -184,7 +195,7 @@ namespace J365.IntunePSApp.Views
                 IfExists = TagOf(CmbIfExists),
                 AssignIntent = assign[0],
                 AssignTo = assign.Length > 1 ? assign[1] : "AllUsers",
-                GroupId = TxtGroup.Text.Trim(),
+                GroupId = Ui.ExtractGroupId(TxtGroup.Text),
             };
         }
 
@@ -236,6 +247,8 @@ namespace J365.IntunePSApp.Views
                 }
                 // Closed while signing in or confirming: nothing starts without the window.
                 if (!ready || _closed) return;
+                if (o.AssignIntent != "none" && o.AssignTo == "Group" && IntunePublisher.IsGuid(o.GroupId))
+                    IntunePublisher.RememberGroup(o.GroupId);
             }
             if (ChkSaveDefaults.IsChecked == true)
             {
@@ -281,9 +294,19 @@ namespace J365.IntunePSApp.Views
         /// <summary>The bar of the taskbar and the summary follow the whole batch.</summary>
         private void Item_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(BatchItem.Percent)) return;
+            if (e.PropertyName != nameof(BatchItem.Percent) && e.PropertyName != nameof(BatchItem.State)) return;
             if (sender is BatchItem current && current.IsRunning) Items.ScrollIntoView(current);
-            double done = _items.Sum(i => i.IsFinished ? 100 : i.State is BatchState.Building or BatchState.Publishing ? 50 + i.Percent / 2 : i.IsRunning ? i.Percent / 2 : 0);
+            bool publish = ChkPublish.IsChecked == true;
+            double done = _items.Sum(i =>
+            {
+                if (i.State == BatchState.Waiting) return 0;
+                if (!publish) return i.IsFinished ? 100 : i.State == BatchState.Building ? 50 + i.Percent / 2d : i.IsRunning ? i.Percent / 2d : 0;
+                if (i.State is BatchState.Published or BatchState.PublishFailed or BatchState.Skipped or BatchState.Failed or BatchState.Cancelled) return 100;
+                if (i.State == BatchState.Publishing) return 70 + i.Percent * 0.3;
+                if (i.State is BatchState.Done or BatchState.Warning) return 70;
+                if (i.State == BatchState.Building) return 35 + i.Percent * 0.35;
+                return i.Percent * 0.35;
+            });
             MainWindow.Current?.SetTaskbarProgress(_items.Count == 0 ? 0 : done / (_items.Count * 100d));
             UpdateButtons();
         }
@@ -317,7 +340,51 @@ namespace J365.IntunePSApp.Views
         private void CopyReport_Click(object sender, RoutedEventArgs e)
         {
             Ui.CopyText(BatchPackager.Report(_items));
-            MainWindow.Current?.Toast(T("Batch_ReportCopied"), "ok");
+            Ui.FlashButtonText(BtnReport, T("Common_Copied"));
+        }
+
+        private void ExportCsv_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = $"j365-batch-report-{DateTime.Now:yyyyMMdd-HHmm}.csv"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                System.IO.File.WriteAllText(dlg.FileName, BatchPackager.CsvReport(_items), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                Ui.FlashButtonText(BtnExportCsv, T("Common_Saved"));
+            }
+            catch (Exception ex) { Ui.Error(ex.Message); }
+        }
+
+        private void SaveKit_Click(object sender, RoutedEventArgs e)
+        {
+            if (_items.Count == 0) return;
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = T("Filter_BatchKit") + "|*.j365batch.json",
+                FileName = $"kit-{DateTime.Now:yyyyMMdd}.j365batch.json"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                BatchPackager.SaveManifest(dlg.FileName, _items, Options(), System.IO.Path.GetFileNameWithoutExtension(dlg.FileName));
+                Ui.FlashButtonText(BtnSaveKit, T("Common_Saved"));
+            }
+            catch (Exception ex) { Ui.Error(ex.Message); }
+        }
+
+        private void RemoveItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (_running || (sender as FrameworkElement)?.Tag is not BatchItem item || item.State != BatchState.Waiting) return;
+            if (item.App != null) item.App.IsQueued = false;
+            _items.Remove(item);
+            Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);
+            UpdateHints();
+            UpdateButtons();
+            if (_items.Count == 0) Close();
         }
 
         private void OpenPackages_Click(object sender, RoutedEventArgs e)

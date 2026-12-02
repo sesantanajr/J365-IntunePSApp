@@ -143,6 +143,13 @@ namespace J365.IntunePSApp
                 e.Handled = true;
                 return;
             }
+            // Ctrl+1..5: quick page switch from anywhere.
+            if (Keyboard.Modifiers == ModifierKeys.Control && !IsModalOverlayOpen && e.Key is >= Key.D1 and <= Key.D5)
+            {
+                Navigate((e.Key - Key.D1) switch { 1 => "catalog", 2 => "editor", 3 => "packages", 4 => "settings", _ => "home" });
+                e.Handled = true;
+                return;
+            }
             if ((Keyboard.Modifiers == ModifierKeys.Control || (e.Key == Key.S && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))) && !IsModalOverlayOpen && PageHost.Content == Editor
                 && (e.Key == Key.S || e.Key == Key.O || e.Key == Key.N))
             {
@@ -154,6 +161,52 @@ namespace J365.IntunePSApp
         }
 
         private bool IsModalOverlayOpen => BusyOverlay.Visibility == Visibility.Visible || SetupOverlay.Visibility == Visibility.Visible;
+
+        private void UpdateModalState()
+        {
+            bool open = IsModalOverlayOpen;
+            SidebarPanel.IsEnabled = !open;
+            ContentRoot.IsEnabled = !open;
+        }
+
+        private void Window_DragOver(object sender, DragEventArgs e)
+        {
+            if (IsModalOverlayOpen || !e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects = DragDropEffects.None; return; }
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0 && IsSupportedWindowDrop(files[0]))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+            }
+        }
+
+        private async void Window_Drop(object sender, DragEventArgs e)
+        {
+            if (IsModalOverlayOpen || Editor?.IsBuilding == true) return;
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+            string f = files[0];
+            if (!IsSupportedWindowDrop(f)) return;
+            e.Handled = true;
+            await OpenDroppedFileAsync(f);
+        }
+
+        private static bool IsSupportedWindowDrop(string file)
+            => !string.IsNullOrEmpty(file) && File.Exists(file)
+               && (file.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)
+                || file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                || file.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+
+        private async Task OpenDroppedFileAsync(string file)
+        {
+            if (file.EndsWith(".j365batch.json", StringComparison.OrdinalIgnoreCase))
+            {
+                Navigate("catalog");
+                await Catalog.LoadBatchKitFileAsync(file);
+                return;
+            }
+            Navigate("editor");
+            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) Editor.LoadProject(file);
+            else await Editor.AnalyzeFileAsync(file);
+        }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
@@ -172,12 +225,7 @@ namespace J365.IntunePSApp
             else if (!App.HasArg("--no-update")) _ = BackgroundChecksAsync();
 
             string open = App.Args.FirstOrDefault(a => !a.StartsWith("-") && File.Exists(a));
-            if (open != null)
-            {
-                Navigate("editor");
-                if (open.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) Editor.LoadProject(open);
-                else await Editor.AnalyzeFileAsync(open);
-            }
+            if (open != null) await OpenDroppedFileAsync(open);
         }
 
         /// <summary>Quiet housekeeping after start: database, optional tools and new versions. Never interrupts the user.</summary>
@@ -424,6 +472,7 @@ namespace J365.IntunePSApp
             SetBusyPercent(null);
             BusyCancel.Visibility = cancellable ? Visibility.Visible : Visibility.Collapsed;
             BusyOverlay.Visibility = Visibility.Visible;
+            UpdateModalState();
             return _busyCts.Token;
         }
 
@@ -445,7 +494,7 @@ namespace J365.IntunePSApp
             }
         }
 
-        public void HideBusy() => BusyOverlay.Visibility = Visibility.Collapsed;
+        public void HideBusy() { BusyOverlay.Visibility = Visibility.Collapsed; UpdateModalState(); }
 
         /// <summary>Text under the title of the busy overlay; <paramref name="indeterminate"/> restarts the moving bar.</summary>
         public void BusyStatus(string text, bool indeterminate = true)
@@ -503,6 +552,7 @@ namespace J365.IntunePSApp
             if (_setupRunning) return;
             _setupClosed = new TaskCompletionSource<bool>();
             SetupOverlay.Visibility = Visibility.Visible;
+            UpdateModalState();
             await RunSetupAsync(refresh);
             await _setupClosed.Task;
         }
@@ -541,6 +591,7 @@ namespace J365.IntunePSApp
         public void CloseSetup()
         {
             SetupOverlay.Visibility = Visibility.Collapsed;
+            UpdateModalState();
             _setupClosed?.TrySetResult(true);
             if (PageHost.Content is IRefreshable r) r.Refresh();
             if (!App.HasArg("--no-update"))
@@ -835,7 +886,7 @@ namespace J365.IntunePSApp
             SearchBox.Visibility = ActualWidth - SidebarColumn.Width.Value < 760 ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        public static BitmapImage LoadBitmap(string path)
+        public static BitmapImage LoadBitmap(string path, int decodeWidth = 0)
         {
             try
             {
@@ -844,6 +895,7 @@ namespace J365.IntunePSApp
                 bi.BeginInit();
                 bi.CacheOption = BitmapCacheOption.OnLoad;
                 bi.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                if (decodeWidth > 0) bi.DecodePixelWidth = decodeWidth;
                 bi.UriSource = new Uri(path);
                 bi.EndInit();
                 bi.Freeze();

@@ -87,6 +87,12 @@ namespace J365.IntunePSApp
         {
             Log.Error(T("Log_UiError", e.Exception));
             e.Handled = true;
+            if (HasArg("--snapshot"))
+            {
+                try { if (Arg("--snapshot") is string dir && Directory.Exists(dir)) File.WriteAllText(Path.Combine(dir, "error.txt"), e.Exception.ToString()); } catch { }
+                Shutdown(1);
+                return;
+            }
             // An error that comes back while its message is open (layout, binding, rendering) is logged, not shown again:
             // one dialog per occurrence would pile up until the process ends.
             if (_showingError) return;
@@ -246,7 +252,19 @@ namespace J365.IntunePSApp
         /// </summary>
         private static int CliBatch()
         {
-            var ids = (Arg("--batch") ?? "").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            string rawArg = (Arg("--batch") ?? "").Trim();
+            BatchManifest manifest = null;
+            string[] ids;
+            string kitCandidate = rawArg.StartsWith("@", StringComparison.Ordinal) ? rawArg.Substring(1).Trim() : rawArg;
+            if (!string.IsNullOrEmpty(kitCandidate) && kitCandidate.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && File.Exists(kitCandidate))
+            {
+                manifest = BatchPackager.LoadManifest(kitCandidate);
+                ids = manifest.Apps.ToArray();
+            }
+            else
+            {
+                ids = rawArg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
             if (ids.Length == 0 || !CatalogService.Instance.IsLoaded) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
             var apps = new List<CatalogApp>();
             foreach (var id in ids)
@@ -262,6 +280,14 @@ namespace J365.IntunePSApp
                 apps.Add(app);
             }
             var o = BatchOptions.FromConfig(ConfigStore.Current);
+            if (manifest != null)
+            {
+                if (!string.IsNullOrWhiteSpace(manifest.CompanyName)) o.CompanyName = manifest.CompanyName;
+                if (!string.IsNullOrWhiteSpace(manifest.Owner)) o.Owner = manifest.Owner;
+                if (DeployModes.IsKnown(manifest.DeployMode)) o.DeployMode = DeployModes.Normalize(manifest.DeployMode);
+                if (ExistingVersions.Normalize(manifest.ExistingVersions) is string mev) o.ExistingVersions = mev;
+                o.ForceReinstall = manifest.ForceReinstall;
+            }
             if (Arg("--company") is string company) o.CompanyName = company;
             if (Arg("--mode") is string mode)
             {
@@ -274,7 +300,7 @@ namespace J365.IntunePSApp
             // --existing RemoveAll: every package removes any version already installed (older, the same or newer) and installs again.
             if (Arg("--existing") is string existing && (o.ExistingVersions = ExistingVersions.Normalize(existing)) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
             // --reinstall: also where the application is already installed (by an earlier package too), once per device.
-            o.ForceReinstall = HasArg("--reinstall");
+            if (HasArg("--reinstall")) o.ForceReinstall = true;
             if (Arg("--out") is string output) o.OutputRoot = output;
             o.NativePackager = HasArg("--native");
             // --publish: each package goes to Intune with the connection of this computer (the certificate connects without
@@ -288,7 +314,7 @@ namespace J365.IntunePSApp
             if (Arg("--group") is string group) o.GroupId = group;
             if (o.Publish)
             {
-                if (IntuneConnection.NeedsSetup) { Console.WriteLine(T("Batch_PublishNotConnected")); return 2; }
+                if (IntuneConnection.NeedsSetup || !IntuneConnection.IsSignedIn) { Console.WriteLine(T("Batch_PublishNotConnected")); return 2; }
                 if (IntuneSubscription.Blocks) { Console.WriteLine(T("Ed_PublishCalloutNoPlan", IntuneConnection.Account, IntuneConnection.TenantLabel)); return 2; }
                 if (IntunePublisher.Check(o.PublishOptions(IntuneConnection.UsesCertificate)) is string problem) { Console.WriteLine(T(problem)); return 2; }
             }

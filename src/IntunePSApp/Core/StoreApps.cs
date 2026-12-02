@@ -96,7 +96,7 @@ namespace J365.IntunePSApp.Core
             // An id the search does not return: its manifest decides (the authoritative answer of the Store).
             if (byId && list.Count == 0)
             {
-                try { list.Add(await FindAsync(q, "en-US", ct)); }
+                try { list.Add(await FindAsync(q, ConfigStore.Current.PreferredLocale, ct)); }
                 catch (IOException) { }
             }
             if (Searches.Count > 200) Searches.Clear();
@@ -154,17 +154,20 @@ namespace J365.IntunePSApp.Core
         {
             id = (id ?? "").Trim().ToUpperInvariant();
             if (!IsStoreId(id)) throw new IOException(T("Store_ErrNotFound", id));
-            if (Details.TryGetValue(id, out var known)) return known;
             string market = Market(locale);
+            string cacheKey = $"{id}|{market}|{(locale ?? "").ToLowerInvariant()}";
+            if (Details.TryGetValue(cacheKey, out var known)) return known;
             var app = ParseManifest(await GetStringAsync($"{ApiUrl}/packageManifests/{Uri.EscapeDataString(id)}?Market={market}", ct))
                       ?? throw new IOException(T("Store_ErrNotFound", id));
+            bool displayOk = false;
             try
             {
                 string languages = Uri.EscapeDataString($"{(string.IsNullOrEmpty(locale) ? "en-US" : locale)},en-US,neutral");
                 ApplyDisplay(app, await GetStringAsync($"{DisplayCatalogUrl}?bigIds={id}&market={market}&languages={languages}", ct));
+                displayOk = true;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) { Log.Warn(T("Log_StoreDisplayFailed", id, ex.Message)); }
-            Details[id] = app;
+            if (displayOk) Details[cacheKey] = app;
             return app;
         }
 
@@ -174,7 +177,9 @@ namespace J365.IntunePSApp.Core
             JsonNode data;
             try { data = JsonNode.Parse(string.IsNullOrWhiteSpace(json) ? "{}" : json)?["Data"]; } catch { return null; }
             string id = Str(data, "PackageIdentifier");
-            var version = (data?["Versions"] as JsonArray)?.FirstOrDefault();
+            var version = (data?["Versions"] as JsonArray)?
+                .OrderByDescending(v => Str(v, "PackageVersion"), Comparer<string>.Create(VersionUtil.Compare))
+                .FirstOrDefault();
             if (!IsStoreId(id) || version == null) return null;
             var locale = version["DefaultLocale"];
             var app = new StoreApp
@@ -208,8 +213,10 @@ namespace J365.IntunePSApp.Core
             if (app.Publisher.Length == 0) app.Publisher = Str(properties, "PublisherName");
             var images = (properties["Images"] as JsonArray ?? new JsonArray())
                 .Select(im => (Purpose: Str(im, "ImagePurpose"), Width: Int(im, "Width"), Height: Int(im, "Height"), Uri: Str(im, "Uri")))
-                .Where(im => im.Uri.Length > 0 && im.Width > 0 && im.Width == im.Height && im.Width <= 300)
-                .OrderBy(im => im.Purpose == "Logo" ? 0 : im.Purpose == "Tile" ? 1 : 2).ThenByDescending(im => im.Width)
+                .Where(im => im.Uri.Length > 0 && im.Width > 0 && im.Width == im.Height && im.Width <= 1080)
+                .OrderBy(im => im.Purpose == "Logo" ? 0 : im.Purpose == "Tile" ? 1 : 2)
+                .ThenBy(im => im.Width <= 300 ? 0 : 1)
+                .ThenByDescending(im => im.Width <= 300 ? im.Width : -im.Width)
                 .ToList();
             if (images.Count > 0) app.LogoUrl = images[0].Uri.StartsWith("//", StringComparison.Ordinal) ? "https:" + images[0].Uri : images[0].Uri;
         }
@@ -223,13 +230,16 @@ namespace J365.IntunePSApp.Core
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(30));
-                using var resp = await Http.Client.GetAsync(app.LogoUrl, cts.Token);
+                using var req = new HttpRequestMessage(HttpMethod.Get, app.LogoUrl);
+                req.Headers.Accept.ParseAdd("image/png, image/jpeg;q=0.9");
+                using var resp = await Http.Client.SendAsync(req, cts.Token);
                 if (!resp.IsSuccessStatusCode) return (null, null);
                 var data = await resp.Content.ReadAsByteArrayAsync(cts.Token);
                 if (data.Length == 0 || data.Length > 4 * 1024 * 1024) return (null, null);
                 string type = data.Length > 3 && data[0] == 0x89 && data[1] == 0x50 ? "image/png"
                     : data.Length > 2 && data[0] == 0xFF && data[1] == 0xD8 ? "image/jpeg" : null;
                 if (type == null) return (null, null);
+                if (Logos.Count > 100) Logos.Clear();
                 Logos[app.LogoUrl] = (data, type);
                 return (data, type);
             }
@@ -369,6 +379,7 @@ namespace J365.IntunePSApp.Core
 
                 step?.Invoke(T("Publish_StepCreating"));
                 string id;
+                var createStarted = DateTimeOffset.UtcNow.AddMinutes(-2);
                 try
                 {
                     // Never sent twice: a second POST after a lost answer made a duplicate app (the script does the same).
@@ -377,8 +388,8 @@ namespace J365.IntunePSApp.Core
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested && (ex is HttpRequestException || (ex is GraphException ge && ge.Status >= 500)))
                 {
-                    // Intune may have created it before the answer was lost: the app of this product id is looked for.
-                    id = await FindAsync(g, app.Id, ct);
+                    // Intune may have created it before the answer was lost: only an app other than an earlier one is taken.
+                    id = await FindAsync(g, app.Id, ct, excludeId: existing, createdSince: existing != null ? createStarted : null);
                     if (id == null) throw;
                 }
                 IntuneConnection.NoteIntune(refused: false);
@@ -430,15 +441,20 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>The id of a Store app of Intune with this product id, or null.</summary>
-        private static async Task<string> FindAsync(Graph g, string packageIdentifier, CancellationToken ct)
+        private static async Task<string> FindAsync(Graph g, string packageIdentifier, CancellationToken ct, string excludeId = null, DateTimeOffset? createdSince = null)
         {
             string path = "/beta/deviceAppManagement/mobileApps?$filter=" + Uri.EscapeDataString("isof('microsoft.graph.winGetApp')") + "&$top=999";
-            for (int page = 0; path != null && page < 20; page++)
+            for (int page = 0; path != null && page < 100; page++)
             {
                 var data = await g.GetAsync(path, ct);
                 foreach (var a in data?["value"] as JsonArray ?? new JsonArray())
-                    if (string.Equals(a?["packageIdentifier"]?.GetValue<string>(), packageIdentifier, StringComparison.OrdinalIgnoreCase))
-                        return a?["id"]?.GetValue<string>();
+                {
+                    if (!string.Equals(a?["packageIdentifier"]?.GetValue<string>(), packageIdentifier, StringComparison.OrdinalIgnoreCase)) continue;
+                    string candidate = a?["id"]?.GetValue<string>();
+                    if (!string.IsNullOrEmpty(excludeId) && string.Equals(candidate, excludeId, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (createdSince is DateTimeOffset since && DateTimeOffset.TryParse(a?["createdDateTime"]?.GetValue<string>(), out var dt) && dt < since) continue;
+                    return candidate;
+                }
                 string next = data?["@odata.nextLink"]?.GetValue<string>();
                 path = next != null && next.StartsWith(EntraAuth.GraphUrl, StringComparison.OrdinalIgnoreCase) ? next.Substring(EntraAuth.GraphUrl.Length) : null;
             }

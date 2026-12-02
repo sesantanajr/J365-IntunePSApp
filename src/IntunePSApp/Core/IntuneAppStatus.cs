@@ -95,9 +95,17 @@ namespace J365.IntunePSApp.Core
         public static async Task<AppDeployment> GetAsync(string appId, CancellationToken ct)
         {
             var t = await IntuneConnection.RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-            var status = await ReadAsync(new Graph(t.AccessToken), appId, ct);
-            IntuneConnection.NoteIntune(refused: false);
-            return status;
+            try
+            {
+                var status = await ReadAsync(new Graph(t.AccessToken), appId, ct);
+                IntuneConnection.NoteIntune(refused: false);
+                return status;
+            }
+            catch (GraphException ex) when (IntuneDiagnosis.IsRefusal(ex))
+            {
+                IntuneConnection.NoteIntune(refused: true);
+                throw;
+            }
         }
 
         internal static async Task<AppDeployment> ReadAsync(Graph g, string appId, CancellationToken ct)
@@ -115,14 +123,14 @@ namespace J365.IntunePSApp.Core
             // Assignments and supersedence: a part that cannot be read stays empty, the rest is still shown.
             try
             {
-                foreach (var a in (await g.GetAsync($"/beta/deviceAppManagement/mobileApps/{id}/assignments", ct))?["value"] as JsonArray ?? new JsonArray())
+                foreach (var a in await GetAllValuesAsync(g, $"/beta/deviceAppManagement/mobileApps/{id}/assignments", ct))
                     d.Assignments.Add(AssignmentLabel(a));
                 d.AssignmentsRead = true;
             }
             catch (GraphException) { }
             try
             {
-                foreach (var r in (await g.GetAsync($"/beta/deviceAppManagement/mobileApps/{id}/relationships", ct))?["value"] as JsonArray ?? new JsonArray())
+                foreach (var r in await GetAllValuesAsync(g, $"/beta/deviceAppManagement/mobileApps/{id}/relationships", ct))
                     if (RelationOf(r) is AppRelation relation) d.Relations.Add(relation);
             }
             catch (GraphException) { }
@@ -131,16 +139,31 @@ namespace J365.IntunePSApp.Core
             return d;
         }
 
+        private static async Task<List<JsonNode>> GetAllValuesAsync(Graph g, string initialPath, CancellationToken ct)
+        {
+            var all = new List<JsonNode>();
+            string path = initialPath;
+            for (int page = 0; path != null && page < 50; page++)
+            {
+                var node = await g.GetAsync(path, ct);
+                foreach (var item in node?["value"] as JsonArray ?? new JsonArray()) all.Add(item);
+                string next = Text(node?["@odata.nextLink"]);
+                path = next.Length > 0 && next.StartsWith(EntraAuth.GraphUrl, StringComparison.OrdinalIgnoreCase) ? next.Substring(EntraAuth.GraphUrl.Length) : null;
+            }
+            return all;
+        }
+
         /// <summary>"Required for all users", "Available for group 1a2b...".</summary>
         internal static string AssignmentLabel(JsonNode a)
         {
             string intent = Text(a?["intent"]);
             var target = a?["target"];
             string type = Text(target?["@odata.type"]), group = Text(target?["groupId"]);
+            string groupLabel = ResolveGroupLabel(group);
             string who = type.EndsWith("allLicensedUsersAssignmentTarget", StringComparison.OrdinalIgnoreCase) ? T("AppStatus_AllUsers")
                 : type.EndsWith("allDevicesAssignmentTarget", StringComparison.OrdinalIgnoreCase) ? T("AppStatus_AllDevices")
-                : type.EndsWith("exclusionGroupAssignmentTarget", StringComparison.OrdinalIgnoreCase) ? T("AppStatus_ExcludedGroup", group)
-                : T("AppStatus_Group", group);
+                : type.EndsWith("exclusionGroupAssignmentTarget", StringComparison.OrdinalIgnoreCase) ? T("AppStatus_ExcludedGroup", groupLabel)
+                : T("AppStatus_Group", groupLabel);
             string what = intent.ToLowerInvariant() switch
             {
                 "required" => T("AppStatus_IntentRequired"),
@@ -149,6 +172,13 @@ namespace J365.IntunePSApp.Core
                 _ => intent
             };
             return T("AppStatus_Assignment", what, who);
+        }
+
+        private static string ResolveGroupLabel(string groupId)
+        {
+            if (string.IsNullOrWhiteSpace(groupId)) return "";
+            var saved = ConfigStore.Current.SavedGroups?.FirstOrDefault(g => string.Equals(g?.Id, groupId.Trim(), StringComparison.OrdinalIgnoreCase));
+            return saved != null && !string.IsNullOrWhiteSpace(saved.Name) ? $"{saved.Name} ({groupId})" : groupId;
         }
 
         /// <summary>A supersedence of the app; null for anything else (a dependency).</summary>
@@ -219,13 +249,13 @@ namespace J365.IntunePSApp.Core
                     ["orderBy"] = new JsonArray()
                 };
                 var report = await g.SendAsync(HttpMethod.Post, "/beta/deviceManagement/reports/" + function, body, ct);
-                var rows = ParseReport(report, out int total);
-                d.Total = Math.Max(d.Total, total);
+                var rows = ParseReport(report, out int total, out bool hasTotal);
+                if (hasTotal) d.Total = Math.Max(d.Total, total);
                 // A service that ignores "skip" sends the first page again: what was seen ends the reading.
                 int added = 0;
                 foreach (var row in rows)
                     if (seen.Add(row.Key)) { d.Devices.Add(row.Status); added++; }
-                if (rows.Count < PageSize || added == 0 || d.Devices.Count >= d.Total) break;
+                if (rows.Count < PageSize || added == 0 || (hasTotal && d.Devices.Count >= d.Total)) break;
                 skip += rows.Count;
             }
             if (d.Devices.Count > MaxDevices) d.Devices.RemoveRange(MaxDevices, d.Devices.Count - MaxDevices);
@@ -288,14 +318,20 @@ namespace J365.IntunePSApp.Core
         /// objects (an exported report). <paramref name="total"/> is TotalRowCount when the report says it.
         /// </summary>
         internal static List<(string Key, DeviceInstallStatus Status)> ParseReport(JsonNode report, out int total)
+            => ParseReport(report, out total, out _);
+
+        internal static List<(string Key, DeviceInstallStatus Status)> ParseReport(JsonNode report, out int total, out bool hasTotal)
         {
             var list = new List<(string, DeviceInstallStatus)>();
             total = 0;
+            hasTotal = false;
             if (report == null) return list;
             var obj = report as JsonObject;
-            if (obj?["Schema"] is JsonArray schema && obj["Values"] is JsonArray values)
+            static JsonNode Prop(JsonObject o, string name)
+                => o?.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
+            if (Prop(obj, "Schema") is JsonArray schema && Prop(obj, "Values") is JsonArray values)
             {
-                var names = schema.Select(c => c is JsonObject column ? Text(column["Column"]) : Text(c)).ToList();
+                var names = schema.Select(c => c is JsonObject column ? Text(Prop(column, "Column")) : Text(c)).ToList();
                 foreach (var row in values.OfType<JsonArray>())
                 {
                     var map = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
@@ -305,11 +341,16 @@ namespace J365.IntunePSApp.Core
             }
             else
             {
-                var objects = report as JsonArray ?? obj?["values"] as JsonArray ?? obj?["value"] as JsonArray ?? obj?["Values"] as JsonArray;
+                var objects = report as JsonArray ?? Prop(obj, "values") as JsonArray ?? Prop(obj, "value") as JsonArray;
                 foreach (var o in objects?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
                     list.Add(RowOf(o.ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase)));
             }
-            total = int.TryParse(Text(obj?["TotalRowCount"]), out int count) ? count : list.Count;
+            if (int.TryParse(Text(Prop(obj, "TotalRowCount")), out int count))
+            {
+                total = count;
+                hasTotal = true;
+            }
+            else total = list.Count;
             return list;
         }
 
@@ -387,12 +428,17 @@ namespace J365.IntunePSApp.Core
             switch (code)
             {
                 case 0x87D1041C: return T("AppStatus_Err87D1041C");
+                case 0x87D30067: case 0x87D1041E: return T("AppStatus_Err87D30067");
                 case 0x80070642: return T("AppStatus_Err1602");
                 case 0x80070652: return T("AppStatus_Err1618");
                 case 0x80070643: return T("AppStatus_Err1603");
-                // PSAppDeployToolkit: any error of the script (60001); the codes of this application since 3.0.6 (69001,
-                // 69002), as Intune may show a code above 65535: masked like a Windows error, or as it is.
+                case 0x80070666: return T("AppStatus_Err1638");
+                case 0x80070BC2: return T("AppStatus_Err3010");
+                // PSAppDeployToolkit: any error of the script (60001), fast retry / blocked execution (60008, 60012); the codes of
+                // this application since 3.0.6 (69001, 69002), as Intune may show a code above 65535: masked like a Windows error, or as it is.
                 case 0x8007EA61: return T("AppStatus_Err60001");
+                case 0x8007EA68: return T("AppStatus_Err60008");
+                case 0x8007EA6C: return T("AppStatus_Err60012");
                 case 0x80070D89: case 0x00010D89: case 0x80080D89: return T("AppStatus_Err69001");
                 case 0x80070D8A: case 0x00010D8A: case 0x80080D8A: return T("AppStatus_Err69002");
                 // "File not found" is also what Intune shows when a setup ends with the code 2.
@@ -405,6 +451,31 @@ namespace J365.IntunePSApp.Core
                 return T("AppStatus_ErrWindows", win32, new Win32Exception(win32).Message);
             }
             return "";
+        }
+
+        /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
+        public static string FormatCsv(AppDeployment deployment, Func<InstallOutcome, string> outcomeLabel = null)
+            => FormatCsv(deployment?.Devices, d => outcomeLabel != null ? outcomeLabel(d.Outcome) : d.Outcome.ToString());
+
+        /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
+        public static string FormatCsv(IEnumerable<DeviceInstallStatus> devices, Func<DeviceInstallStatus, string> outcomeLabel)
+        {
+            static string Csv(string v)
+            {
+                string s = Regex.Replace(v ?? "", @"[\r\n]+", " ").Trim();
+                return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+            }
+            var sb = new StringBuilder();
+            var headers = new[] { T("AppStatus_ColDevice"), T("AppStatus_ColUser"), T("AppStatus_ColState"), T("Ed_Version"), T("AppStatus_ColError"), T("AppStatus_ColDetail"), T("AppStatus_ColChanged") };
+            sb.Append(string.Join(",", headers.Select(Csv))).Append("\r\n");
+            foreach (var d in devices ?? Enumerable.Empty<DeviceInstallStatus>())
+            {
+                string changed = d.Changed?.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                string detail = string.Join(" - ", new[] { d.Detail, ErrorHint(d.ErrorCode) }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                sb.Append(Csv(d.Device)).Append(',').Append(Csv(d.User)).Append(',').Append(Csv(outcomeLabel != null ? outcomeLabel(d) : d.State))
+                  .Append(',').Append(Csv(d.AppVersion)).Append(',').Append(Csv(d.ErrorCode)).Append(',').Append(Csv(detail)).Append(',').Append(Csv(changed)).Append("\r\n");
+            }
+            return sb.ToString();
         }
 
         private static string Text(JsonNode node)

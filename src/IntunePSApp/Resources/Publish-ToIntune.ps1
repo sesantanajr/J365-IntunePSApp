@@ -188,10 +188,23 @@ function Stop-Script([int]$Code)
     exit $Code
 }
 
-# A version as a key that sorts as versions do ("26.06" after "25.01", "10.2" after "9.9"); no number sorts first.
+# A version as a key that sorts as versions do ("26.06" after "25.01", "10.2" after "9.9", "1.0" after "1.0-beta1"); no number sorts first.
 function Get-VersionKey([string]$Version)
 {
-    return ((@([regex]::Matches([string]$Version, '\d+')) | Select-Object -First 6 | ForEach-Object { $_.Value.PadLeft(10, '0') }) -join '.')
+    $v = ([string]$Version).Trim()
+    if (-not ($v -match '\d')) { return '' }
+    $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$')
+    if ($m.Success) { $v = $m.Groups[1].Value }
+    $parts = @($v -split '\.')
+    $out = for ($i = 0; $i -lt 6; $i++)
+    {
+        $part = if ($i -lt $parts.Count) { $parts[$i] } else { '0' }
+        $pm = [regex]::Match($part, '^(\d+)(.*)$')
+        $num = if ($pm.Success) { $pm.Groups[1].Value.PadLeft(10, '0') } else { '0000000000' }
+        $suf = if ($pm.Success) { $pm.Groups[2].Value } else { $part }
+        if ($suf.Length -eq 0) { $num + '~' } else { $num + '!' + $suf.ToLowerInvariant() }
+    }
+    return ($out -join '.')
 }
 
 # "7-Zip" (25.01), or "7-Zip 25.01" when the name already carries the version (apps made before 2.5).
@@ -202,7 +215,7 @@ function Find-AppsWithMark([string]$Line)
     $found = @()
     $base = $GraphUrl.TrimEnd('/') + '/beta'
     $path = '/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString("isof('microsoft.graph.win32LobApp')") + '&$top=999'
-    for ($page = 0; $path -and $page -lt 20; $page++)
+    for ($page = 0; $path -and $page -lt 100; $page++)
     {
         $data = Invoke-Graph -Method 'GET' -Path $path
         $found += @($data.value | Where-Object { @(([string]$_.notes) -split "`n" | ForEach-Object { $_.Trim() }) -contains $Line })
@@ -357,15 +370,33 @@ function Connect-WithBrowser
         Write-Note 'A browser window opens for the sign-in. This script waits up to 5 minutes.'
         Start-Process $authorize
 
-        $pending = $listener.BeginGetContext($null, $null)
-        if (-not $pending.AsyncWaitHandle.WaitOne(300000)) { throw 'The sign-in was not completed within 5 minutes (was the browser window closed?).' }
-        $context = $listener.EndGetContext($pending)
-        $answer = $context.Request.QueryString
-        $page = '<html><body style="font-family:Segoe UI,sans-serif;margin:48px"><h2>J365 IntunePSApp</h2><p>The sign-in was received. You can close this tab and return to the PowerShell window.</p></body></html>'
-        $pageBytes = [System.Text.Encoding]::UTF8.GetBytes($page)
-        $context.Response.ContentType = 'text/html; charset=utf-8'
-        $context.Response.OutputStream.Write($pageBytes, 0, $pageBytes.Length)
-        $context.Response.Close()
+        $deadline = (Get-Date).AddMinutes(5)
+        $answer = $null
+        while ((Get-Date) -lt $deadline)
+        {
+            $pending = $listener.BeginGetContext($null, $null)
+            while (-not $pending.AsyncWaitHandle.WaitOne(1000))
+            {
+                Assert-NotCancelled
+                if ((Get-Date) -ge $deadline) { throw 'The sign-in was not completed within 5 minutes (was the browser window closed?).' }
+            }
+            $context = $listener.EndGetContext($pending)
+            $qs = $context.Request.QueryString
+            if (-not $qs['code'] -and -not $qs['error'])
+            {
+                $context.Response.StatusCode = 204
+                $context.Response.Close()
+                continue
+            }
+            $answer = $qs
+            $page = '<html><body style="font-family:Segoe UI,sans-serif;margin:48px"><h2>J365 IntunePSApp</h2><p>The sign-in was received. You can close this tab and return to the PowerShell window.</p></body></html>'
+            $pageBytes = [System.Text.Encoding]::UTF8.GetBytes($page)
+            $context.Response.ContentType = 'text/html; charset=utf-8'
+            $context.Response.OutputStream.Write($pageBytes, 0, $pageBytes.Length)
+            $context.Response.Close()
+            break
+        }
+        if (-not $answer) { throw 'The sign-in was not completed within 5 minutes (was the browser window closed?).' }
     }
     finally { $listener.Stop(); $listener.Close() }
 
@@ -400,7 +431,7 @@ function Connect-WithDeviceCode
     $deadline = (Get-Date).AddSeconds([int]$data.expires_in)
     while ((Get-Date) -lt $deadline)
     {
-        Start-Sleep -Seconds $interval
+        Wait-Seconds $interval
         $token = Invoke-TokenRequest @{ grant_type = 'urn:ietf:params:oauth:grant-type:device_code'; client_id = $ClientId; device_code = $data.device_code } -AllowPending
         if ($token.access_token) { Set-Token $token; return }
         if ($token.error -eq 'slow_down') { $interval += 5 }
@@ -418,40 +449,59 @@ function Connect-WithCertificate
     $certificate = $null
     $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', 'CurrentUser')
     $store.Open('ReadOnly')
-    try { $certificate = @($store.Certificates.Find('FindByThumbprint', $thumbprint, $false)) | Where-Object { $_.HasPrivateKey } | Select-Object -First 1 }
-    finally { $store.Close() }
-    if (-not $certificate -or -not $certificate.HasPrivateKey) { throw ('The certificate ' + $thumbprint + ' was not found with its private key for this Windows user (Cert:\CurrentUser\My). Connect again with the certificate in J365 IntunePSApp.') }
-    if ($certificate.NotAfter -le (Get-Date)) { throw ('The certificate ' + $thumbprint + ' expired on ' + $certificate.NotAfter.ToString('yyyy-MM-dd') + '. Connect again with the certificate in J365 IntunePSApp.') }
-    $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
-    if (-not $rsa) { throw 'The key of the certificate cannot sign (an RSA key is required).' }
-    $sha256 = [System.Security.Cryptography.SHA256]::Create()
-    $x5tS256 = ConvertTo-Base64Url ($sha256.ComputeHash($certificate.RawData))
-    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $audience = $LoginUrl.TrimEnd('/') + '/' + $TenantId + '/oauth2/v2.0/token'
-    $payload = '{"aud":"' + $audience + '","iss":"' + $ClientId + '","sub":"' + $ClientId + '","jti":"' + [guid]::NewGuid().ToString() + '","nbf":' + ($now - 60) + ',"iat":' + $now + ',"exp":' + ($now + 600) + '}'
-    $encodedPayload = ConvertTo-Base64Url ([System.Text.Encoding]::UTF8.GetBytes($payload))
-    $assertion = $null
     try
     {
-        # PS256 with the SHA-256 thumbprint, as Microsoft asks. Entra ID checks it with a salt as long as the hash: the
-        # signature is checked here first, and a key that signs PSS another way (some TPMs) uses RS256.
-        $header = ConvertTo-Base64Url ([System.Text.Encoding]::UTF8.GetBytes('{"alg":"PS256","typ":"JWT","x5t#S256":"' + $x5tS256 + '"}'))
-        $unsigned = $header + '.' + $encodedPayload
-        $data = [System.Text.Encoding]::ASCII.GetBytes($unsigned)
-        $signature = $rsa.SignData($data, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pss)
-        $public = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($certificate)
-        if ($public.VerifyData($data, $signature, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pss)) { $assertion = $unsigned + '.' + (ConvertTo-Base64Url $signature) }
+        foreach ($candidate in @($store.Certificates.Find('FindByThumbprint', $thumbprint, $false)))
+        {
+            if (-not $certificate -and $candidate.HasPrivateKey) { $certificate = $candidate }
+            else { $candidate.Dispose() }
+        }
     }
-    catch { }
-    if (-not $assertion)
+    finally { $store.Close() }
+    if (-not $certificate -or -not $certificate.HasPrivateKey) { throw ('The certificate ' + $thumbprint + ' was not found with its private key for this Windows user (Cert:\CurrentUser\My). Connect again with the certificate in J365 IntunePSApp.') }
+    try
     {
-        # RS256, which Entra ID also accepts.
-        $x5t = ConvertTo-Base64Url ($certificate.GetCertHash())
-        $header = ConvertTo-Base64Url ([System.Text.Encoding]::UTF8.GetBytes('{"alg":"RS256","typ":"JWT","x5t":"' + $x5t + '","x5t#S256":"' + $x5tS256 + '"}'))
-        $unsigned = $header + '.' + $encodedPayload
-        $signature = $rsa.SignData([System.Text.Encoding]::ASCII.GetBytes($unsigned), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
-        $assertion = $unsigned + '.' + (ConvertTo-Base64Url $signature)
+        if ($certificate.NotAfter -le (Get-Date)) { throw ('The certificate ' + $thumbprint + ' expired on ' + $certificate.NotAfter.ToString('yyyy-MM-dd') + '. Connect again with the certificate in J365 IntunePSApp.') }
+        $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
+        if (-not $rsa) { throw 'The key of the certificate cannot sign (an RSA key is required).' }
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        try
+        {
+            $x5tS256 = ConvertTo-Base64Url ($sha256.ComputeHash($certificate.RawData))
+            $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+            $audience = $LoginUrl.TrimEnd('/') + '/' + $TenantId + '/oauth2/v2.0/token'
+            $payloadObj = [ordered]@{ aud = $audience; iss = $ClientId; sub = $ClientId; jti = [guid]::NewGuid().ToString(); nbf = ($now - 60); iat = $now; exp = ($now + 600) }
+            $encodedPayload = ConvertTo-Base64Url ([System.Text.Encoding]::UTF8.GetBytes(($payloadObj | ConvertTo-Json -Compress)))
+            $assertion = $null
+            try
+            {
+                # PS256 with the SHA-256 thumbprint, as Microsoft asks. Entra ID checks it with a salt as long as the hash: the
+                # signature is checked here first, and a key that signs PSS another way (some TPMs) uses RS256.
+                $header = ConvertTo-Base64Url ([System.Text.Encoding]::UTF8.GetBytes('{"alg":"PS256","typ":"JWT","x5t#S256":"' + $x5tS256 + '"}'))
+                $unsigned = $header + '.' + $encodedPayload
+                $data = [System.Text.Encoding]::ASCII.GetBytes($unsigned)
+                $signature = $rsa.SignData($data, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pss)
+                $public = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($certificate)
+                try
+                {
+                    if ($public.VerifyData($data, $signature, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pss)) { $assertion = $unsigned + '.' + (ConvertTo-Base64Url $signature) }
+                }
+                finally { if ($public) { $public.Dispose() } }
+            }
+            catch { }
+            if (-not $assertion)
+            {
+                # RS256, which Entra ID also accepts.
+                $x5t = ConvertTo-Base64Url ($certificate.GetCertHash())
+                $header = ConvertTo-Base64Url ([System.Text.Encoding]::UTF8.GetBytes('{"alg":"RS256","typ":"JWT","x5t":"' + $x5t + '","x5t#S256":"' + $x5tS256 + '"}'))
+                $unsigned = $header + '.' + $encodedPayload
+                $signature = $rsa.SignData([System.Text.Encoding]::ASCII.GetBytes($unsigned), [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+                $assertion = $unsigned + '.' + (ConvertTo-Base64Url $signature)
+            }
+        }
+        finally { $sha256.Dispose(); $rsa.Dispose() }
     }
+    finally { $certificate.Dispose() }
     Set-Token (Invoke-TokenRequest @{
         grant_type = 'client_credentials'; client_id = $ClientId; scope = ($GraphUrl.TrimEnd('/') + '/.default')
         client_assertion_type = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer'; client_assertion = $assertion
@@ -500,8 +550,8 @@ function Invoke-Graph
             if ([string]::IsNullOrWhiteSpace($answer.Text)) { return $null }
             return ($answer.Text | ConvertFrom-Json)
         }
-        # Throttling and temporary service errors are retried, as Microsoft Graph asks (a read also after a 500 or 502).
-        $retry = ($answer.Status -eq 429) -or (-not $NoRetry -and ($answer.Status -eq 503 -or $answer.Status -eq 504)) -or ($Method -eq 'GET' -and ($answer.Status -eq 500 -or $answer.Status -eq 502))
+        # Throttling and temporary service errors are retried, as Microsoft Graph asks (a read also after a 500).
+        $retry = ($answer.Status -eq 429) -or (-not $NoRetry -and ($answer.Status -eq 502 -or $answer.Status -eq 503 -or $answer.Status -eq 504)) -or ($Method -eq 'GET' -and $answer.Status -eq 500)
         if ($retry -and $attempt -lt 6)
         {
             $wait = $answer.RetryAfter
@@ -582,6 +632,7 @@ function Update-UploadAddress([switch]$Force)
     if (-not $Force -and ((Get-Date) - $script:SasIssued).TotalMinutes -lt 7) { return }
     $null = Invoke-Graph -Method 'POST' -Path ($script:FilePath + '/renewUpload') -Body @{}
     $renewed = Wait-FileState -FilePath $script:FilePath -Stage 'azureStorageUriRenewal' -Minutes 10
+    if ([string]::IsNullOrWhiteSpace([string]$renewed.azureStorageUri)) { throw 'Intune did not return an upload address (azureStorageUri).' }
     $script:SasUri = [string]$renewed.azureStorageUri
     $script:SasIssued = Get-Date
 }
@@ -599,7 +650,10 @@ function Invoke-Storage([string]$Query, [byte[]]$Data, [string]$ContentType, [ha
         $final = $false
         try
         {
-            $answer = Invoke-Http -Method 'PUT' -Url ($script:SasUri + $Query) -Headers $Headers -Body $Data -ContentType $ContentType -TimeoutSeconds 600
+            if ([string]::IsNullOrWhiteSpace($script:SasUri)) { throw 'Intune did not return an upload address (azureStorageUri).' }
+            $sep = if ($script:SasUri.Contains('?')) { '&' } else { '?' }
+            $storageUrl = $script:SasUri + $sep + $Query.TrimStart('&', '?')
+            $answer = Invoke-Http -Method 'PUT' -Url $storageUrl -Headers $Headers -Body $Data -ContentType $ContentType -TimeoutSeconds 600
             if ($answer.Status -eq 201) { return }
             $failure = 'HTTP ' + $answer.Status
             $wait = $answer.RetryAfter
@@ -702,6 +756,7 @@ try
         'W10_1607' = '1607'; 'W10_1703' = '1703'; 'W10_1709' = '1709'; 'W10_1803' = '1803'; 'W10_1809' = '1809'; 'W10_1903' = '1903'
         'W10_1909' = '1909'; 'W10_2004' = '2004'; 'W10_20H2' = '2H20'; 'W10_21H1' = '21H1'; 'W10_21H2' = 'Windows10_21H2'
         'W10_22H2' = 'Windows10_22H2'; 'W11_21H2' = 'Windows11_21H2'; 'W11_22H2' = 'Windows11_22H2'; 'W11_23H2' = 'Windows11_23H2'
+        'W11_24H2' = 'Windows11_24H2'; 'W11_25H2' = 'Windows11_25H2'
     }
     $minimumRelease = $releases[[string]$app.minimumSupportedWindowsRelease]
     if (-not $minimumRelease) { throw ('Unknown minimum Windows release in intune-app.json: "' + $app.minimumSupportedWindowsRelease + '".') }
@@ -728,6 +783,19 @@ try
     $iconLabel = '(none)'
     if ($icon) { $iconLabel = [string]$app.icon }
 
+    $extraReturnCodes = @()
+    if ($app.PSObject.Properties['extraSuccessCodes'] -and $app.extraSuccessCodes)
+    {
+        foreach ($rawCode in @($app.extraSuccessCodes))
+        {
+            $parsedCode = 0
+            if ([int]::TryParse([string]$rawCode, [ref]$parsedCode) -and @(0, 1707, 3010, 1641, 1618) -notcontains $parsedCode -and $extraReturnCodes -notcontains $parsedCode)
+            {
+                $extraReturnCodes += $parsedCode
+            }
+        }
+    }
+
     Write-Host ('  App             : ' + $app.displayName)
     Write-Host ('  Publisher       : ' + $publisher)
     Write-Host ('  Package         : ' + $app.intuneWinFile + '  (' + [math]::Round($encryptedSize / 1MB, 1) + ' MB)')
@@ -738,6 +806,7 @@ try
     Write-Host ('  Minimum Windows : ' + $app.minimumSupportedWindowsRelease)
     Write-Host ('  Detection       : ' + $app.detectionScript)
     Write-Host ('  Icon            : ' + $iconLabel)
+    if ($extraReturnCodes.Count -gt 0) { Write-Host ('  Return codes    : default + ' + ($extraReturnCodes -join ', ') + ' (success)') }
     Write-Host ('  Assignment      : ' + $assignmentLabel)
     if ($IfExists -eq 'Supersede') { Write-Host ('  Supersedes      : the earlier version (' + $SupersedenceType.ToLower() + ')') }
     if ($AssignIntent -ne 'none') { Write-Host ('  Notifications   : ' + $notifications) }
@@ -850,11 +919,22 @@ try
         }
         if ($choice -eq 'Supersede')
         {
-            # The newest of them (by version, then by date): the versions before it are in its own chain, or stay as they are.
-            # The date as a date: PowerShell 7 reads it as one, and its text would not sort by time.
+            # The newest earlier version (by version, then by date): if the same or a newer version already exists in
+            # Intune (for example when a batch is run again), update that newest app instead of chaining duplicate versions.
             $created = { try { ([datetime]$_.createdDateTime).ToUniversalTime() } catch { [datetime]::MinValue } }
-            $supersede = $existing | Sort-Object -Property @{ Expression = { Get-VersionKey ([string]$_.displayVersion) }; Descending = $true }, @{ Expression = $created; Descending = $true } | Select-Object -First 1
-            Write-Ok ('A new app will supersede ' + (Get-AppLabel $supersede) + ' (' + $SupersedenceType.ToLower() + ')')
+            $sortedExisting = @($existing | Sort-Object -Property @{ Expression = { Get-VersionKey ([string]$_.displayVersion) }; Descending = $true }, @{ Expression = $created; Descending = $true })
+            $thisKey = Get-VersionKey ([string]$app.appVersion)
+            $earlierExisting = if ($thisKey) { @($sortedExisting | Where-Object { (Get-VersionKey ([string]$_.displayVersion)) -lt $thisKey }) } else { $sortedExisting }
+            if ($earlierExisting.Count -gt 0)
+            {
+                $supersede = $earlierExisting[0]
+                Write-Ok ('A new app will supersede ' + (Get-AppLabel $supersede) + ' (' + $SupersedenceType.ToLower() + ')')
+            }
+            else
+            {
+                $targetId = [string]$sortedExisting[0].id
+                Write-Note ('Version ' + [string]$sortedExisting[0].displayVersion + ' already exists in Intune (no earlier version to supersede): updating it instead of creating a duplicate.')
+            }
         }
     }
     else
@@ -908,7 +988,7 @@ try
         returnCodes                    = @(
             @{ returnCode = 0; type = 'success' }, @{ returnCode = 1707; type = 'success' }, @{ returnCode = 3010; type = 'softReboot' },
             @{ returnCode = 1641; type = 'hardReboot' }, @{ returnCode = 1618; type = 'retry' }
-        )
+        ) + @($extraReturnCodes | ForEach-Object { @{ returnCode = $_; type = 'success' } })
     }
     if ([string]$app.informationUrl -match '^https?://') { $body['informationUrl'] = [string]$app.informationUrl }
     # Optional fields are omitted for old packages, preserving existing tenant metadata on update.
@@ -1061,8 +1141,13 @@ try
         {
             if ($_.Exception.Message -notmatch 'HTTP 400' -or $_.Exception.Message -notmatch '(?i)runAsAccount|installExperience') { throw }
             # Intune keeps the install context (system or user) of an existing app: everything else is changed.
-            $body.Remove('installExperience')
-            $null = Invoke-Graph -Method 'PATCH' -Path ('/deviceAppManagement/mobileApps/' + $targetId) -Body $body
+            $body['installExperience'] = [ordered]@{ deviceRestartBehavior = $restart; maxRunTimeInMinutes = $maximumMinutes }
+            try { $null = Invoke-Graph -Method 'PATCH' -Path ('/deviceAppManagement/mobileApps/' + $targetId) -Body $body }
+            catch
+            {
+                $body.Remove('installExperience')
+                $null = Invoke-Graph -Method 'PATCH' -Path ('/deviceAppManagement/mobileApps/' + $targetId) -Body $body
+            }
             Write-Note 'Intune keeps the install context (system or user) of the existing app; everything else was updated.'
         }
     }

@@ -5,7 +5,8 @@
         Title="J365 IntunePSApp" Width="1360" Height="880" MinWidth="900" MinHeight="580"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource PageBg}"
         FontFamily="{StaticResource UiFont}" FontSize="13.5" UseLayoutRounding="True"
-        TextOptions.TextFormattingMode="Display" Icon="Assets/app.ico">
+        TextOptions.TextFormattingMode="Display" Icon="Assets/app.ico"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
   <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
   </WindowChrome.WindowChrome>
@@ -189,13 +190,17 @@
       <ContentControl x:Name="PageHost" Grid.Row="1" Focusable="False"/>
 
       <Border Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Background="{DynamicResource StatusBarBg}">
-        <DockPanel Margin="22,0">
-          <TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{DynamicResource Success}" Margin="0,0,8,0"/>
-            <TextBlock x:Name="StatusLeft" Foreground="{DynamicResource Muted}" FontSize="12"/>
-          </StackPanel>
-        </DockPanel>
+        <Grid Margin="22,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <DockPanel VerticalAlignment="Center" Margin="0,0,16,0">
+            <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource Success}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StatusLeft" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock x:Name="StatusRight" Grid.Column="1" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+        </Grid>
       </Border>
     </Grid>
 
@@ -231,7 +236,7 @@
 
     <!-- ===================== First run: automatic setup ===================== -->
     <Grid x:Name="SetupOverlay" Grid.ColumnSpan="2" Background="{DynamicResource OverlayStrong}" Visibility="Collapsed">
-      <Border Width="680" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="18" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Effect="{DynamicResource PopShadow}">
+      <Border Width="680" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="18" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Effect="{DynamicResource PopShadow}" ClipToBounds="True">
         <StackPanel>
           <Border CornerRadius="17,17,0,0" Background="{DynamicResource HeroBrush}" Padding="30,26" ClipToBounds="True">
             <DockPanel>
@@ -263,16 +268,16 @@
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" VerticalAlignment="Top" Margin="0,1,14,0">
-                      <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" Foreground="{Binding Color}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding Glyph}" Style="{StaticResource SetupStateIcon}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Grid.Column="1">
                       <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"/>
                       <TextBlock Text="{Binding Description}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12.5"/>
-                      <TextBlock Text="{Binding Detail}" Foreground="{Binding Color}" FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                      <TextBlock Text="{Binding Detail}" Style="{StaticResource SetupStateText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
                       <ProgressBar Height="4" Margin="0,7,0,0" Minimum="0" Maximum="100" Value="{Binding Progress, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
                                    Visibility="{Binding IsWorking, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="2" Text="{Binding StateLabel}" Foreground="{Binding Color}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Top" Margin="14,2,0,0"/>
+                    <TextBlock Grid.Column="2" Text="{Binding StateLabel}" Style="{StaticResource SetupStateText}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Top" Margin="14,2,0,0"/>
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

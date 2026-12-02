@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -7,9 +8,11 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Shapes;
 using J365.IntunePSApp.Core;
 using J365.IntunePSApp.Localization;
+using Microsoft.Win32;
 using static J365.IntunePSApp.Localization.Loc;
 
 namespace J365.IntunePSApp.Views
@@ -20,15 +23,17 @@ namespace J365.IntunePSApp.Views
     /// </summary>
     public class AppStatusWindow : DialogWindow
     {
-        /// <summary>Devices listed in the window (the copied report has every device read).</summary>
+        /// <summary>Devices listed in the window (the copied/exported report has every device read).</summary>
         private const int ShownDevices = 300;
 
         private readonly string _appId, _title, _tenant;
-        private readonly StackPanel _body;
+        private readonly StackPanel _body, _deviceHost;
         private readonly TextBlock _subtitle;
-        private readonly Button _refresh, _copy;
+        private readonly Button _refresh, _copy, _exportCsv;
         private CancellationTokenSource _cts;
         private AppDeployment _status;
+        private InstallOutcome? _outcomeFilter;
+        private string _searchQuery = "";
 
         public AppStatusWindow(string appId, string title, string tenant = null, AppDeployment sample = null)
         {
@@ -36,8 +41,8 @@ namespace J365.IntunePSApp.Views
             _title = title;
             _tenant = tenant;
             Title = T("AppStatus_Title");
-            Width = 920;
-            Height = 700;
+            Width = 940;
+            Height = 720;
             MinWidth = 640;
             MinHeight = 420;
 
@@ -54,6 +59,10 @@ namespace J365.IntunePSApp.Views
             _copy.IsEnabled = false;
             DockPanel.SetDock(_copy, Dock.Left);
             bar.Children.Add(_copy);
+            _exportCsv = MakeButton(T("AppStatus_ExportCsv"), "GhostButton", (s, e) => ExportCsv(), 4);
+            _exportCsv.IsEnabled = false;
+            DockPanel.SetDock(_exportCsv, Dock.Left);
+            bar.Children.Add(_exportCsv);
             var open = MakeButton(T("Ed_PublishOpen"), "GhostButton", (s, e) => MainWindow.OpenUrl(IntuneAppStatus.PortalUrl(_appId)), 4);
             DockPanel.SetDock(open, Dock.Left);
             bar.Children.Add(open);
@@ -67,9 +76,10 @@ namespace J365.IntunePSApp.Views
             dock.Children.Add(bar);
 
             _body = new StackPanel();
+            _deviceHost = new StackPanel();
             dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _body, Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(0, 0, 6, 0) });
             Content = dock;
-            Closed += (s, e) => _cts?.Cancel();
+            Closed += (s, e) => { _cts?.Cancel(); _cts?.Dispose(); _cts = null; };
 
             if (sample != null)
             {
@@ -90,6 +100,7 @@ namespace J365.IntunePSApp.Views
         private async Task LoadAsync()
         {
             _cts?.Cancel();
+            _cts?.Dispose();
             var cts = new CancellationTokenSource();
             _cts = cts;
             _refresh.IsEnabled = false;
@@ -131,9 +142,11 @@ namespace J365.IntunePSApp.Views
         private void ShowMessage(string text, string background, string action, Action click)
         {
             _body.Children.Clear();
-            _copy.IsEnabled = false;
+            _copy.IsEnabled = _exportCsv.IsEnabled = false;
             var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Brush("Ink2") });
+            var tb = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, "Ink2");
+            panel.Children.Add(tb);
             if (action != null)
             {
                 var button = MakeButton(action, "SecondaryButton", (s, e) => click(), 0);
@@ -151,6 +164,7 @@ namespace J365.IntunePSApp.Views
             var d = _status;
             _body.Children.Clear();
             _copy.IsEnabled = true;
+            _exportCsv.IsEnabled = d.Devices.Count > 0;
             var culture = Loc.Instance.Culture;
             string version = string.IsNullOrEmpty(d.Version) ? "" : T("AppStatus_Version", d.Version) + "  ·  ";
             string tenant = IntuneConnection.TenantLabel;
@@ -190,10 +204,65 @@ namespace J365.IntunePSApp.Views
 
             if (d.Devices.Count > 0)
             {
-                _body.Children.Add(Label(T("AppStatus_Devices")));
-                _body.Children.Add(DeviceTable(Ordered(d.Devices).Take(ShownDevices).ToList()));
-                if (d.Devices.Count > ShownDevices) _body.Children.Add(Hint(T("AppStatus_MoreDevices", d.Devices.Count - ShownDevices)));
+                var devHeader = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
+                var searchWrap = new Grid { Width = 280, HorizontalAlignment = HorizontalAlignment.Right };
+                var searchBox = new TextBox { Text = _searchQuery, Padding = new Thickness(32, 6, 10, 6), VerticalContentAlignment = VerticalAlignment.Center };
+                var searchIcon = new TextBlock { Text = "\uE721", Style = S("Icon"), FontSize = 12.5, Margin = new Thickness(10, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+                searchIcon.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                var searchHint = new TextBlock { Text = T("AppStatus_SearchHint"), Margin = new Thickness(34, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Visible : Visibility.Collapsed, TextTrimming = TextTrimming.CharacterEllipsis };
+                searchHint.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+                searchBox.TextChanged += (s, e) =>
+                {
+                    _searchQuery = searchBox.Text ?? "";
+                    searchHint.Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
+                    RenderDevices();
+                };
+                searchWrap.Children.Add(searchBox);
+                searchWrap.Children.Add(searchIcon);
+                searchWrap.Children.Add(searchHint);
+                DockPanel.SetDock(searchWrap, Dock.Right);
+                devHeader.Children.Add(searchWrap);
+                var devTitle = new TextBlock { Text = T("AppStatus_Devices"), Style = S("Label"), Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+                devHeader.Children.Add(devTitle);
+                _body.Children.Add(devHeader);
+                _body.Children.Add(_deviceHost);
+                RenderDevices();
             }
+        }
+
+        private void RenderDevices()
+        {
+            _deviceHost.Children.Clear();
+            if (_status == null || _status.Devices.Count == 0) return;
+            IEnumerable<DeviceInstallStatus> filtered = Ordered(_status.Devices);
+            if (_outcomeFilter.HasValue) filtered = filtered.Where(d => d.Outcome == _outcomeFilter.Value);
+            string q = (_searchQuery ?? "").Trim();
+            if (q.Length > 0)
+            {
+                filtered = filtered.Where(d =>
+                    (d.Device ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (d.User ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (d.ErrorCode ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    (d.Detail ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    OutcomeLabel(d.Outcome).Contains(q, StringComparison.OrdinalIgnoreCase));
+            }
+            var list = filtered.ToList();
+            if (_outcomeFilter.HasValue)
+            {
+                var filterRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+                filterRow.Children.Add(new TextBlock { Text = T("AppStatus_FilteredBy", OutcomeLabel(_outcomeFilter.Value), list.Count), Style = S("Hint"), Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center });
+                var clear = MakeButton(T("Packages_ClearFilters"), "LinkButton", (s, e) => { _outcomeFilter = null; Render(); }, 10);
+                clear.VerticalAlignment = VerticalAlignment.Center;
+                filterRow.Children.Add(clear);
+                _deviceHost.Children.Add(filterRow);
+            }
+            if (list.Count == 0)
+            {
+                _deviceHost.Children.Add(Hint(T("Packages_NoResults")));
+                return;
+            }
+            _deviceHost.Children.Add(DeviceTable(list.Take(ShownDevices).ToList()));
+            if (list.Count > ShownDevices) _deviceHost.Children.Add(Hint(T("AppStatus_MoreDevices", list.Count - ShownDevices)));
         }
 
         /// <summary>The devices that need attention first: failed, pending, not installed; then the most recent.</summary>
@@ -209,13 +278,29 @@ namespace J365.IntunePSApp.Views
 
         private Border Tile(InstallOutcome outcome, string soft, string strong)
         {
+            bool active = _outcomeFilter == outcome;
             var panel = new StackPanel();
             var number = new TextBlock { Text = _status.ReportRead ? _status.Count(outcome).ToString("N0", Loc.Instance.Culture) : "-", FontSize = 26, FontWeight = FontWeights.SemiBold };
             number.SetResourceReference(TextBlock.ForegroundProperty, strong);
             panel.Children.Add(number);
             panel.Children.Add(new TextBlock { Text = OutcomeLabel(outcome), Style = S("MutedText"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis });
-            var tile = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 8, 8), Child = panel };
+            var tile = new Border
+            {
+                CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 8, 8),
+                BorderThickness = new Thickness(active ? 2 : 1), Child = panel,
+                Cursor = _status.Devices.Count > 0 ? Cursors.Hand : Cursors.Arrow,
+                ToolTip = _status.Devices.Count > 0 ? T("AppStatus_FilterTip", OutcomeLabel(outcome)) : null
+            };
             tile.SetResourceReference(Border.BackgroundProperty, soft);
+            tile.SetResourceReference(Border.BorderBrushProperty, active ? strong : "Line");
+            if (_status.Devices.Count > 0)
+            {
+                tile.MouseLeftButtonUp += (s, e) =>
+                {
+                    _outcomeFilter = _outcomeFilter == outcome ? null : outcome;
+                    Render();
+                };
+            }
             return tile;
         }
 
@@ -239,19 +324,24 @@ namespace J365.IntunePSApp.Views
 
         private Border Note(string text, string background)
         {
-            var box = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 10),
-                Child = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Brush("Ink2") } };
+            var tb = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, "Ink2");
+            var box = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 10), Child = tb };
             box.SetResourceReference(Border.BackgroundProperty, background);
             return box;
         }
 
-        private TextBlock Bullet(string text) => new TextBlock { Text = "•  " + text, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Brush("Ink2"), Margin = new Thickness(0, 2, 0, 2) };
+        private TextBlock Bullet(string text)
+        {
+            var tb = new TextBlock { Text = "•  " + text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 2) };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, "Ink2");
+            return tb;
+        }
 
         /// <summary>Device, user, state (with its detail), error (with what it usually means) and the last change.</summary>
         private FrameworkElement DeviceTable(List<DeviceInstallStatus> devices)
         {
             var grid = new Grid();
-            // The last change gets room for a date and a time with AM/PM on one line.
             foreach (double width in new[] { 1.5, 1.9, 1.3, 2.5, 1.6 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
             void Cell(UIElement element, int row, int column)
             {
@@ -280,14 +370,18 @@ namespace J365.IntunePSApp.Views
                 var dot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
                 dot.SetResourceReference(Shape.FillProperty, OutcomeBrush(x.Outcome));
                 label.Children.Add(dot);
-                label.Children.Add(new TextBlock { Text = x.Outcome == InstallOutcome.Unknown && x.State.Length > 0 ? x.State : OutcomeLabel(x.Outcome), Foreground = Ui.Brush("Ink"), TextWrapping = TextWrapping.Wrap });
+                var stateText = new TextBlock { Text = x.Outcome == InstallOutcome.Unknown && x.State.Length > 0 ? x.State : OutcomeLabel(x.Outcome), TextWrapping = TextWrapping.Wrap };
+                stateText.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+                label.Children.Add(stateText);
                 state.Children.Add(label);
                 if (x.Detail.Length > 0) state.Children.Add(new TextBlock { Text = x.Detail, Style = S("Hint"), Margin = new Thickness(14, 2, 0, 0) });
                 Cell(state, row, 2);
                 var error = new StackPanel { Margin = new Thickness(0, 6, 10, 6) };
                 if (x.ErrorCode.Length > 0)
                 {
-                    error.Children.Add(new TextBlock { Text = x.ErrorCode, FontFamily = Ui.Font("MonoFont"), FontSize = 12.5, Foreground = Ui.Brush("Ink") });
+                    var codeText = new TextBlock { Text = x.ErrorCode, FontFamily = Ui.Font("MonoFont"), FontSize = 12.5 };
+                    codeText.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+                    error.Children.Add(codeText);
                     if (IntuneAppStatus.ErrorHint(x.ErrorCode) is { Length: > 0 } hint) error.Children.Add(new TextBlock { Text = hint, Style = S("Hint"), Margin = new Thickness(0, 2, 0, 0) });
                 }
                 Cell(error, row, 3);
@@ -297,18 +391,40 @@ namespace J365.IntunePSApp.Views
             return grid;
         }
 
-        private TextBlock Text(string text, bool semibold = false) => new TextBlock
+        private TextBlock Text(string text, bool semibold = false)
         {
-            Text = text ?? "", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 10, 6), Foreground = Ui.Brush(semibold ? "Ink" : "Ink2"),
-            FontWeight = semibold ? FontWeights.SemiBold : FontWeights.Normal
-        };
+            var tb = new TextBlock
+            {
+                Text = text ?? "", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 10, 6),
+                FontWeight = semibold ? FontWeights.SemiBold : FontWeights.Normal
+            };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, semibold ? "Ink" : "Ink2");
+            return tb;
+        }
 
         /// <summary>The status as text (tab-separated rows), to paste in a ticket or a spreadsheet.</summary>
         private void CopyReport()
         {
             if (_status == null) return;
             Ui.CopyText(ReportText(_status, _title));
-            MainWindow.Current?.Toast(T("Common_Copied"), "ok");
+            Ui.FlashButtonText(_copy, T("Common_Copied"));
+        }
+
+        private void ExportCsv()
+        {
+            if (_status == null) return;
+            var dlg = new SaveFileDialog
+            {
+                Filter = "CSV (*.csv)|*.csv",
+                FileName = $"intune-status-{Names.Safe(_title)}-{DateTime.Now:yyyyMMdd-HHmm}.csv"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                File.WriteAllText(dlg.FileName, IntuneAppStatus.FormatCsv(_status, OutcomeLabel), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                Ui.FlashButtonText(_exportCsv, T("Common_Saved"));
+            }
+            catch (Exception ex) { Ui.Error(ex.Message); }
         }
 
         internal static string ReportText(AppDeployment d, string title)
@@ -358,7 +474,7 @@ namespace J365.IntunePSApp.Views
                 => d.Devices.Add(new DeviceInstallStatus { Device = device, User = user, Outcome = outcome, Changed = now.AddMinutes(-minutesAgo), ErrorCode = error, Detail = detail, AppVersion = "26.06" });
             Add("CTS-LT-0142", "ana.souza@contoso.com", InstallOutcome.Failed, 35, "0x87D1041C");
             Add("CTS-LT-0187", "bruno.lima@contoso.com", InstallOutcome.Failed, 52, "0x80070642");
-            Add("CTS-LT-0203", "carla.mendes@contoso.com", InstallOutcome.Pending, 8, "", Loc.Instance.IsPortuguese ? "Baixando o conteúdo" : "Downloading content");
+            Add("CTS-LT-0203", "carla.mendes@contoso.com", InstallOutcome.Pending, 8, "", T("AppStatus_SampleDownloading"));
             Add("CTS-DT-0031", "diego.rocha@contoso.com", InstallOutcome.Installed, 14);
             Add("CTS-LT-0099", "elisa.prado@contoso.com", InstallOutcome.Installed, 21);
             Add("CTS-LT-0110", "felipe.costa@contoso.com", InstallOutcome.Installed, 26);

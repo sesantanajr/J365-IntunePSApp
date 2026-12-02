@@ -33,13 +33,68 @@ namespace J365.IntunePSApp.Views
 
         /// <summary>Yes/No question. Returns true when the primary button was chosen.</summary>
         public static bool Confirm(string text, string yes = null, string no = null, bool danger = false)
-            => Show(text, danger ? MessageKind.Warning : MessageKind.Question, yes ?? T("Common_Yes"), no ?? T("Common_No"));
+            => Show(text, danger ? MessageKind.Warning : MessageKind.Question, yes ?? T("Common_Yes"), no ?? T("Common_No"), danger);
 
-        private static bool Show(string text, MessageKind kind, string primary = null, string secondary = null)
+        private static bool Show(string text, MessageKind kind, string primary = null, string secondary = null, bool danger = false)
         {
-            var d = new MessageDialog(text, kind, primary ?? T("Common_Ok"), secondary);
+            var d = new MessageDialog(text, kind, primary ?? T("Common_Ok"), secondary, danger);
             SetOwner(d);
             return d.ShowDialog() == true;
+        }
+
+        public static void SelectTag(ComboBox c, string tag)
+        {
+            if (c == null) return;
+            foreach (ComboBoxItem it in c.Items)
+                if (string.Equals(it.Tag as string ?? "", tag ?? "", StringComparison.OrdinalIgnoreCase)) { c.SelectedItem = it; return; }
+            if (c.Items.Count > 0) c.SelectedIndex = 0;
+        }
+
+        public static string TagOf(ComboBox c) => (c?.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+
+        public static void RefreshSelection(params ComboBox[] combos)
+        {
+            foreach (var c in combos)
+            {
+                if (c == null || c.SelectedIndex < 0) continue;
+                int i = c.SelectedIndex;
+                c.SelectedIndex = -1;
+                c.SelectedIndex = i;
+            }
+        }
+
+        public static void FlashButtonText(Button button, string feedback)
+        {
+            if (button == null) return;
+            object original = button.Content;
+            button.Content = "✓  " + feedback;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) };
+            timer.Tick += (s, e) => { timer.Stop(); button.Content = original; };
+            timer.Start();
+        }
+
+        public static void BindGroupPresets(ComboBox combo)
+        {
+            if (combo == null) return;
+            string current = combo.Text;
+            combo.Items.Clear();
+            foreach (var p in ConfigStore.Current.SavedGroups ?? new List<EntraGroupPreset>())
+                if (!string.IsNullOrWhiteSpace(p.Id))
+                    combo.Items.Add(new ComboBoxItem { Tag = p.Id, Content = p.Display });
+            combo.Text = current ?? "";
+        }
+
+        public static string ExtractGroupId(string raw)
+        {
+            string s = (raw ?? "").Trim();
+            if (Guid.TryParse(s, out var direct) && direct != Guid.Empty) return direct.ToString("D");
+            int open = s.LastIndexOf('('), close = s.LastIndexOf(')');
+            if (open >= 0 && close > open + 1)
+            {
+                string inside = s.Substring(open + 1, close - open - 1).Trim();
+                if (Guid.TryParse(inside, out var parsed) && parsed != Guid.Empty) return parsed.ToString("D");
+            }
+            return s;
         }
 
         public static void SetOwner(Window dialog)
@@ -86,8 +141,16 @@ namespace J365.IntunePSApp.Views
     /// </summary>
     public sealed class PackageIconConverter : System.Windows.Data.IValueConverter
     {
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Path, long Ticks), ImageSource> Cache = new();
+
         public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
-            => value is string path ? MainWindow.LoadBitmap(path) : null;
+        {
+            if (value is not string path || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            long ticks = 0;
+            try { ticks = File.GetLastWriteTimeUtc(path).Ticks; } catch { }
+            if (Cache.Count > 256) Cache.Clear();
+            return Cache.GetOrAdd((path, ticks), k => MainWindow.LoadBitmap(k.Path, 96));
+        }
 
         public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => throw new NotSupportedException();
     }
@@ -160,7 +223,7 @@ namespace J365.IntunePSApp.Views
 
     public class MessageDialog : DialogWindow
     {
-        public MessageDialog(string text, MessageKind kind, string primary, string secondary)
+        public MessageDialog(string text, MessageKind kind, string primary, string secondary, bool danger = false)
         {
             Title = AppInfo.Name;
             Width = 500;
@@ -170,7 +233,7 @@ namespace J365.IntunePSApp.Views
 
             var (glyph, color, soft) = kind switch
             {
-                MessageKind.Warning => ("", "Warning", "WarningSoft"),
+                MessageKind.Warning => ("", danger ? "Danger" : "Warning", danger ? "DangerSoft" : "WarningSoft"),
                 MessageKind.Error => ("", "Danger", "DangerSoft"),
                 MessageKind.Question => ("", "BrandText", "BrandSoft"),
                 _ => ("", "BrandText", "BrandSoft")
@@ -180,22 +243,26 @@ namespace J365.IntunePSApp.Views
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
             if (!string.IsNullOrEmpty(secondary)) bar.Children.Add(MakeButton(secondary, "SecondaryButton", (s, e) => DialogResult = false));
-            var ok = MakeButton(primary, "PrimaryButton", (s, e) => DialogResult = true);
-            ok.IsDefault = true;
+            var ok = MakeButton(primary, danger ? "DangerButton" : "PrimaryButton", (s, e) => DialogResult = true);
+            ok.IsDefault = !danger;
             bar.Children.Add(ok);
             root.Children.Add(bar);
 
-            var icon = new Border { Width = 46, Height = 46, CornerRadius = new CornerRadius(14), Background = Ui.Brush(soft), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 16, 0) };
-            icon.Child = new TextBlock { Text = glyph, FontFamily = Ui.Font("IconFont"), FontSize = 20, Foreground = Ui.Brush(color), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var icon = new Border { Width = 46, Height = 46, CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 16, 0) };
+            icon.SetResourceReference(Border.BackgroundProperty, soft);
+            var iconGlyph = new TextBlock { Text = glyph, FontFamily = Ui.Font("IconFont"), FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            iconGlyph.SetResourceReference(TextBlock.ForegroundProperty, color);
+            icon.Child = iconGlyph;
             DockPanel.SetDock(icon, Dock.Left);
             root.Children.Add(icon);
 
             var body = new TextBox
             {
                 Text = text ?? "", IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent, TextWrapping = TextWrapping.Wrap,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Foreground = Ui.Brush("Ink"), Padding = new Thickness(0), MinHeight = 44,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0), MinHeight = 44,
                 VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = null, IsTabStop = false
             };
+            body.SetResourceReference(Control.ForegroundProperty, "Ink");
             root.Children.Add(body);
             Content = root;
             PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) DialogResult = false; };
@@ -211,7 +278,7 @@ namespace J365.IntunePSApp.Views
             var dock = new DockPanel { Margin = new Thickness(18) };
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
-            bar.Children.Add(MakeButton(T("Dlg_CopyAll"), "SecondaryButton", (s, e) => Ui.CopyText(text)));
+            bar.Children.Add(MakeButton(T("Dlg_CopyAll"), "SecondaryButton", (s, e) => { Ui.CopyText(text); Ui.FlashButtonText((Button)s, T("Common_Copied")); }));
             bar.Children.Add(Cancel(MakeButton(T("Common_Close"), "PrimaryButton", (s, e) => Close())));
             var tb = new TextBox
             {
@@ -271,7 +338,7 @@ namespace J365.IntunePSApp.Views
     public class ActionEditorWindow : DialogWindow
     {
         /// <summary>Fields whose value is the name of an extra file of the package.</summary>
-        private static readonly HashSet<string> PackageFileFields = new HashSet<string> { "InstallDependency.Source", "CopyFile.Source", "CopyToUserProfiles.Source", "ImportRegFile.Source" };
+        private static readonly HashSet<string> PackageFileFields = new HashSet<string> { "InstallDependency.Source", "CopyFile.Source", "CopyToUserProfiles.Source", "ImportRegFile.Source", "ExtractArchive.Source" };
 
         private readonly ListBox _types;
         private readonly StackPanel _form;
@@ -298,6 +365,19 @@ namespace J365.IntunePSApp.Views
             root.RowDefinitions.Add(new RowDefinition());
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
+            var left = new DockPanel();
+            var searchHost = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            var searchBox = new TextBox { Padding = new Thickness(34, 7, 10, 7), VerticalContentAlignment = VerticalAlignment.Center };
+            var searchIcon = new TextBlock { Text = "\uE721", Style = S("Icon"), FontSize = 13, Margin = new Thickness(11, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+            searchIcon.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            var searchHint = new TextBlock { Text = T("ActionDlg_SearchHint"), Margin = new Thickness(36, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis };
+            searchHint.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+            searchHost.Children.Add(searchBox);
+            searchHost.Children.Add(searchIcon);
+            searchHost.Children.Add(searchHint);
+            DockPanel.SetDock(searchHost, Dock.Top);
+            left.Children.Add(searchHost);
+
             _types = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, ItemContainerStyle = S("AppListItem") };
             ScrollViewer.SetHorizontalScrollBarVisibility(_types, ScrollBarVisibility.Disabled);
             foreach (var d in ActionCatalog.All)
@@ -305,18 +385,39 @@ namespace J365.IntunePSApp.Views
                 var g = new Grid();
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 g.ColumnDefinitions.Add(new ColumnDefinition());
-                var ico = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Background = Ui.Brush("BrandSoft") };
-                ico.Child = new TextBlock { Text = d.Glyph, FontFamily = Ui.Font("IconFont"), Foreground = Ui.Brush("Brand"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var ico = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(8) };
+                ico.SetResourceReference(Border.BackgroundProperty, "BrandSoft");
+                var glyph = new TextBlock { Text = d.Glyph, FontFamily = Ui.Font("IconFont"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                glyph.SetResourceReference(TextBlock.ForegroundProperty, "Brand");
+                ico.Child = glyph;
                 var txt = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
                 txt.Children.Add(new TextBlock { Text = d.Label, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-                txt.Children.Add(new TextBlock { Text = d.CategoryLabel, FontSize = 11.5, Foreground = Ui.Brush("Muted") });
+                var cat = new TextBlock { Text = d.CategoryLabel, FontSize = 11.5 };
+                cat.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                txt.Children.Add(cat);
                 Grid.SetColumn(txt, 1);
                 g.Children.Add(ico);
                 g.Children.Add(txt);
                 _types.Items.Add(new ListBoxItem { Content = g, Tag = d });
             }
+            searchBox.TextChanged += (s, e) =>
+            {
+                string q = (searchBox.Text ?? "").Trim();
+                searchHint.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                foreach (ListBoxItem li in _types.Items)
+                {
+                    var d = (ActionDef)li.Tag;
+                    bool match = q.Length == 0
+                        || d.Label.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || d.Description.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || d.CategoryLabel.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || d.Type.Contains(q, StringComparison.OrdinalIgnoreCase);
+                    li.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+                }
+            };
             _types.SelectionChanged += (s, e) => { if (_types.SelectedItem is ListBoxItem li) BuildForm((ActionDef)li.Tag, null); };
-            root.Children.Add(_types);
+            left.Children.Add(_types);
+            root.Children.Add(left);
 
             var card = new Border { Style = S("Card") };
             Grid.SetColumn(card, 2);
@@ -453,8 +554,8 @@ namespace J365.IntunePSApp.Views
     /// </summary>
     public class PublishDialog : DialogWindow
     {
-        private readonly TextBox _group, _command;
-        private readonly ComboBox _ifExists, _assign, _supersedeMode;
+        private readonly ComboBox _group, _ifExists, _assign, _supersedeMode;
+        private readonly TextBox _groupName, _command;
         private readonly StackPanel _groupPanel, _connection, _advanced, _matches, _supersedePanel;
         private readonly TextBlock _status, _existsNote;
         private readonly Button _publish, _toggleAdvanced;
@@ -486,9 +587,8 @@ namespace J365.IntunePSApp.Views
             Width = 720;
             SizeToContent = SizeToContent.Height;
             ResizeMode = ResizeMode.NoResize;
-            var cfg = ConfigStore.Current;
 
-            var root = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+            var root = new StackPanel { Margin = new Thickness(24, 20, 24, 12) };
             root.Children.Add(new TextBlock { Text = T("Publish_Heading", appTitle), Style = S("H2"), TextWrapping = TextWrapping.Wrap });
             root.Children.Add(new TextBlock { Text = T("Publish_IntroInApp"), Style = S("MutedText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 2) });
 
@@ -503,7 +603,8 @@ namespace J365.IntunePSApp.Views
                 _ifExists.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _ifExists.SelectedIndex = 0;
             root.Children.Add(_ifExists);
-            _existsNote = new TextBlock { Style = S("Hint"), Foreground = Ui.Brush("Warning"), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            _existsNote = new TextBlock { Style = S("Hint"), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            _existsNote.SetResourceReference(TextBlock.ForegroundProperty, "Warning");
             root.Children.Add(_existsNote);
             _matches = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
             root.Children.Add(_matches);
@@ -531,9 +632,24 @@ namespace J365.IntunePSApp.Views
             root.Children.Add(_assign);
             root.Children.Add(Hint(T("Publish_AssignHint")));
             _groupPanel = new StackPanel { Visibility = Visibility.Collapsed };
-            _groupPanel.Children.Add(Label(T("Publish_Group")));
-            _group = new TextBox { FontFamily = Ui.Font("MonoFont") };
-            _groupPanel.Children.Add(_group);
+            var groupGrid = new Grid();
+            groupGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+            groupGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            groupGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+            var grpLeft = new StackPanel();
+            grpLeft.Children.Add(Label(T("Publish_Group")));
+            _group = new ComboBox { IsEditable = true, FontFamily = Ui.Font("MonoFont") };
+            Ui.BindGroupPresets(_group);
+            grpLeft.Children.Add(_group);
+            var grpRight = new StackPanel();
+            grpRight.Children.Add(Label(T("Publish_GroupName")));
+            _groupName = new TextBox();
+            grpRight.Children.Add(_groupName);
+            Grid.SetColumn(grpRight, 2);
+            groupGrid.Children.Add(grpLeft);
+            groupGrid.Children.Add(grpRight);
+            _groupPanel.Children.Add(groupGrid);
+            _groupPanel.Children.Add(Hint(T("Publish_GroupNameHint")));
             root.Children.Add(_groupPanel);
 
             // Advanced: the script in its own PowerShell window, or its command to copy (automation), with the connection of
@@ -548,11 +664,14 @@ namespace J365.IntunePSApp.Views
             _advanced.Children.Add(_command);
             var advancedBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             advancedBar.Children.Add(MakeButton(T("Publish_RunWindow"), "SecondaryButton", (s, e) => RunInWindow(), 0));
-            advancedBar.Children.Add(MakeButton(T("Publish_CopyCommand"), "SecondaryButton", (s, e) => { if (Check() is PublishOptions o) Ui.CopyText(IntunePublisher.CommandLine(_script, o)); }));
+            advancedBar.Children.Add(MakeButton(T("Publish_CopyCommand"), "SecondaryButton", (s, e) => { if (Check() is PublishOptions o) { Ui.CopyText(IntunePublisher.CommandLine(_script, o)); Ui.FlashButtonText((Button)s, T("Common_Copied")); } }));
             _advanced.Children.Add(advancedBar);
             root.Children.Add(_advanced);
 
-            var bar = new DockPanel { Margin = new Thickness(0, 22, 0, 0), LastChildFill = false };
+            // Sticky footer outside ScrollViewer: buttons stay visible even when related apps or advanced options expand.
+            var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(24, 14, 24, 18) };
+            footer.SetResourceReference(Border.BorderBrushProperty, "Line");
+            var bar = new DockPanel { LastChildFill = false };
             var guide = MakeButton(T("Publish_Guide"), "GhostButton", (s, e) => Ui.OpenPath(AppInfo.PublishDocsUrl), 0);
             DockPanel.SetDock(guide, Dock.Left);
             bar.Children.Add(guide);
@@ -565,15 +684,28 @@ namespace J365.IntunePSApp.Views
             var cancel = Cancel(MakeButton(T("Common_Cancel"), "SecondaryButton", (s, e) => { _cts?.Cancel(); DialogResult = false; }));
             DockPanel.SetDock(cancel, Dock.Right);
             bar.Children.Add(cancel);
-            root.Children.Add(bar);
-            // Small screens: the form scrolls instead of leaving the buttons out of reach.
-            Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root };
+            footer.Child = bar;
+            DockPanel.SetDock(footer, Dock.Bottom);
 
-            _group.TextChanged += (s, e) => UpdateCommand();
+            var shell = new DockPanel();
+            shell.Children.Add(footer);
+            shell.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root });
+            Content = shell;
+
+            _group.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent, new TextChangedEventHandler((s, e) => UpdateCommand()));
+            _group.SelectionChanged += (s, e) =>
+            {
+                if (_group.SelectedItem is ComboBoxItem ci && ci.Tag is string id)
+                {
+                    var preset = (ConfigStore.Current.SavedGroups ?? new List<EntraGroupPreset>()).FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (preset != null && !string.IsNullOrWhiteSpace(preset.Name)) _groupName.Text = preset.Name;
+                }
+                UpdateCommand();
+            };
             _ifExists.SelectionChanged += (s, e) => { _existsNote.Visibility = Visibility.Collapsed; _matches.Visibility = Visibility.Collapsed; UpdateCommand(); };
             _assign.SelectionChanged += (s, e) => UpdateCommand();
             _supersedeMode.SelectionChanged += (s, e) => UpdateCommand();
-            Closed += (s, e) => _cts?.Cancel();
+            Closed += (s, e) => { _cts?.Cancel(); _cts?.Dispose(); _cts = null; };
             UpdateCommand();
             RenderConnection();
         }
@@ -594,16 +726,17 @@ namespace J365.IntunePSApp.Views
             bool signedIn = IntuneConnection.IsSignedIn;
             var box = new Border
             {
-                Background = Ui.Brush(signedIn ? "SuccessSoft" : "BrandSoft"),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(16, 12, 14, 12),
                 Margin = new Thickness(0, 14, 0, 0)
             };
+            box.SetResourceReference(Border.BackgroundProperty, signedIn ? "SuccessSoft" : "BrandSoft");
             var dock = new DockPanel();
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             DockPanel.SetDock(buttons, Dock.Right);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var icon = new TextBlock { Text = signedIn ? "" : "", Style = S("Icon"), FontSize = 18, Foreground = Ui.Brush(signedIn ? "Success" : "Brand"), Margin = new Thickness(0, 2, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+            var icon = new TextBlock { Text = signedIn ? "" : "", Style = S("Icon"), FontSize = 18, Margin = new Thickness(0, 2, 12, 0), VerticalAlignment = VerticalAlignment.Top };
+            icon.SetResourceReference(TextBlock.ForegroundProperty, signedIn ? "Success" : "Brand");
             DockPanel.SetDock(icon, Dock.Left);
             if (IntuneConnection.IsConfigured && IntuneConnection.NeedsSetup)
             {
@@ -675,13 +808,16 @@ namespace J365.IntunePSApp.Views
             if (noPlan) actions.Children.Add(MakeButton(T(IntuneSubscription.FixLabelKey), "SecondaryButton", (s, e) => MainWindow.OpenUrl(IntuneSubscription.FixUrl), 0));
             actions.Children.Add(MakeButton(noPlan ? T("Settings_IntuneCheckPlanAgain") : T("Settings_IntuneCheckPlan"), "SecondaryButton", async (s, e) => await CheckPlanAsync(), noPlan ? 8 : 0));
             if (actions.Children.Count > 0) panel.Children.Add(actions);
-            return new Border { Background = Ui.Brush("WarningSoft"), CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 14, 12), Margin = new Thickness(0, 8, 0, 0), Child = panel };
+            var refusalBorder = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 12, 14, 12), Margin = new Thickness(0, 8, 0, 0), Child = panel };
+            refusalBorder.SetResourceReference(Border.BackgroundProperty, "WarningSoft");
+            return refusalBorder;
         }
 
         /// <summary>"Check the subscription" from the dialog: an administrator signs in in the browser, the result is shown here.</summary>
         private async Task CheckPlanAsync()
         {
             if (_busy) return;
+            _cts?.Dispose();
             _cts = new CancellationTokenSource();
             SetBusy(true, T("Settings_IntuneCheckingPlan"));
             try { await IntuneConnectUi.CheckPlanAsync(_cts.Token); }
@@ -704,6 +840,7 @@ namespace J365.IntunePSApp.Views
         private async Task ConnectAsync(bool setup)
         {
             if (_busy) return;
+            _cts?.Dispose();
             _cts = new CancellationTokenSource();
             // A refusal belongs to the connection that met it: another account, the certificate or a new connection is
             // asked again by the next lookup.
@@ -738,10 +875,16 @@ namespace J365.IntunePSApp.Views
                 SupersedenceType = TagOf(_supersedeMode) == "Replace" ? "Replace" : "Update",
                 AssignIntent = assign[0],
                 AssignTo = assign.Length > 1 ? assign[1] : "AllUsers",
-                GroupId = _group.Text.Trim(),
+                GroupId = Ui.ExtractGroupId(_group.Text),
                 // The command copied or run in a window connects the same way as the application.
                 CertificateThumbprint = IntuneConnection.UsesCertificate ? IntuneConnection.CertificateThumbprint : ""
             };
+        }
+
+        private void RememberSelectedGroup(PublishOptions o)
+        {
+            if (o != null && o.AssignIntent != "none" && o.AssignTo == "Group" && IntunePublisher.IsGuid(o.GroupId))
+                IntunePublisher.RememberGroup(o.GroupId, _groupName?.Text);
         }
 
         /// <summary>The app chosen in the list of apps with this name ("new", "supersede:id" or the id to update), or null.</summary>
@@ -848,6 +991,7 @@ namespace J365.IntunePSApp.Views
             }
             var o = Check();
             if (o == null) return;
+            _cts?.Dispose();
             _cts = new CancellationTokenSource();
             if (o.IfExists == "Ask" && _matches.Visibility == Visibility.Visible)
             {
@@ -897,6 +1041,7 @@ namespace J365.IntunePSApp.Views
             }
             bool broad = o.AssignIntent == "required" && o.AssignTo != "Group";
             if (broad && !Ui.Confirm(T("Publish_ConfirmBroad"), danger: true)) return;
+            RememberSelectedGroup(o);
             InAppOptions = o;
             DialogResult = true;
         }
@@ -908,6 +1053,7 @@ namespace J365.IntunePSApp.Views
             if (o == null) return;
             bool broad = o.AssignIntent == "required" && o.AssignTo != "Group";
             if (broad && !Ui.Confirm(T("Publish_ConfirmBroad"), danger: true)) return;
+            RememberSelectedGroup(o);
             try
             {
                 Started = IntunePublisher.Launch(_script, o);

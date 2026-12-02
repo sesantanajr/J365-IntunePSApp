@@ -98,8 +98,12 @@ namespace J365.IntunePSApp.Core
 
         private static async Task<DateTime?> RemoteGeneratedAsync(string url, CancellationToken ct)
         {
-            if (string.IsNullOrEmpty(url) || !url.EndsWith(CatalogFileName, StringComparison.OrdinalIgnoreCase)) return null;
-            string json = await Http.TryGetStringAsync(url[..^CatalogFileName.Length] + MetaFileName, 20, ct);
+            if (string.IsNullOrEmpty(url)) return null;
+            int q = url.IndexOfAny(new[] { '?', '#' });
+            string pathPart = q >= 0 ? url[..q] : url;
+            string tail = q >= 0 ? url[q..] : "";
+            if (!pathPart.EndsWith(CatalogFileName, StringComparison.OrdinalIgnoreCase)) return null;
+            string json = await Http.TryGetStringAsync(pathPart[..^CatalogFileName.Length] + MetaFileName + tail, 20, ct);
             if (json == null) return null;
             try
             {
@@ -131,6 +135,7 @@ namespace J365.IntunePSApp.Core
             if (data.Schema > SupportedSchema) throw new InvalidDataException(T("Err_CatalogNewer"));
             var byHash = new Dictionary<string, (CatalogApp, CatalogInstaller)>(StringComparer.OrdinalIgnoreCase);
             var byCode = new Dictionary<string, (CatalogApp, CatalogInstaller)>(StringComparer.OrdinalIgnoreCase);
+            var codeRanks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var byId = new Dictionary<string, CatalogApp>(StringComparer.OrdinalIgnoreCase);
             var apps = new List<CatalogApp>(data.Apps.Count);
             foreach (var a in data.Apps)
@@ -141,7 +146,9 @@ namespace J365.IntunePSApp.Core
                 if (_curated.TryGetValue(a.Id, out var cur)) a.Extra = Merge(a.Extra, cur);
                 a.NameLower = a.Name.ToLowerInvariant();
                 a.NameWords = new HashSet<string>(Regex.Split(a.NameLower, @"[^\p{L}\p{N}\+#]+").Where(w => w.Length > 0));
-                a.SearchText = string.Join(" ", new[] { a.Name, a.Id, a.Publisher, a.Moniker, a.Tags == null ? null : string.Join(" ", a.Tags) }.Where(s => !string.IsNullOrEmpty(s))).ToLowerInvariant();
+                string collapsedName = Regex.Replace(a.NameLower, @"[\-\._]", "");
+                string splitId = Regex.Replace(a.Id.ToLowerInvariant(), @"[\-\._]+", " ");
+                a.SearchText = string.Join(" ", new[] { a.Name, collapsedName, a.Id, splitId, a.Publisher, a.Moniker, a.Tags == null ? null : string.Join(" ", a.Tags) }.Where(s => !string.IsNullOrEmpty(s))).ToLowerInvariant();
                 byId[a.Id] = a;
                 apps.Add(a);
                 foreach (var i in a.Installers)
@@ -149,8 +156,18 @@ namespace J365.IntunePSApp.Core
                     // Manifests often list one file under several rows (x64 and arm64, user and machine scope):
                     // the row that fits a managed x64 fleet is the one a hash lookup answers with.
                     if (!string.IsNullOrEmpty(i.Sha256) && (!byHash.TryGetValue(i.Sha256, out var known) || HashRank(i) < HashRank(known.Item2))) byHash[i.Sha256] = (a, i);
-                    if (IsGuid(i.ProductCode)) byCode[i.ProductCode] = (a, i);
-                    if (i.Arp != null) foreach (var e in i.Arp) if (IsGuid(e.ProductCode)) byCode[e.ProductCode] = (a, i);
+                    if (TryNormalizeGuid(i.ProductCode, out string pc))
+                    {
+                        int rank = HashRank(i);
+                        if (!codeRanks.TryGetValue(pc, out int prev) || rank < prev) { byCode[pc] = (a, i); codeRanks[pc] = rank; }
+                    }
+                    if (i.Arp != null)
+                        foreach (var e in i.Arp)
+                            if (TryNormalizeGuid(e.ProductCode, out string arpPc))
+                            {
+                                int rank = 4 + HashRank(i);
+                                if (!codeRanks.TryGetValue(arpPc, out int prev) || rank < prev) { byCode[arpPc] = (a, i); codeRanks[arpPc] = rank; }
+                            }
                 }
             }
             Apps = apps;
@@ -159,7 +176,16 @@ namespace J365.IntunePSApp.Core
             Commit = data.Commit;
         }
 
-        private static bool IsGuid(string s) => !string.IsNullOrEmpty(s) && s.StartsWith("{");
+        private static bool TryNormalizeGuid(string s, out string guid)
+        {
+            if (!string.IsNullOrWhiteSpace(s) && Guid.TryParseExact(s.Trim(), "B", out var g) && g != Guid.Empty)
+            {
+                guid = g.ToString("B").ToUpperInvariant();
+                return true;
+            }
+            guid = null;
+            return false;
+        }
 
         /// <summary>Newest format of the database this version understands (CatalogFile.Schema).</summary>
         public const int SupportedSchema = 2;
@@ -170,14 +196,20 @@ namespace J365.IntunePSApp.Core
         private static int HashRank(CatalogInstaller i) => (i.Scope == "user" ? 2 : 0) + (IsArm(i) ? 1 : 0);
 
         /// <summary>The downloaded catalog wins; the curation embedded in the app fills whatever is missing.</summary>
-        private static CuratedEntry Merge(CuratedEntry fromCatalog, CuratedEntry embedded)
+        internal static CuratedEntry Merge(CuratedEntry fromCatalog, CuratedEntry embedded)
         {
             if (fromCatalog == null) return embedded;
+            if (embedded == null) return fromCatalog;
             fromCatalog.NotesEn ??= embedded.NotesEn;
             fromCatalog.Notes ??= embedded.Notes;
             fromCatalog.Processes ??= embedded.Processes;
             fromCatalog.NamePattern ??= embedded.NamePattern;
             fromCatalog.UninstallArgs ??= embedded.UninstallArgs;
+            fromCatalog.InstallArgs ??= embedded.InstallArgs;
+            fromCatalog.DetectionFile ??= embedded.DetectionFile;
+            fromCatalog.CheckVersion ??= embedded.CheckVersion;
+            fromCatalog.RemovePrevious ??= embedded.RemovePrevious;
+            fromCatalog.NeverRemove ??= embedded.NeverRemove;
             return fromCatalog;
         }
 
@@ -197,7 +229,7 @@ namespace J365.IntunePSApp.Core
 
         public (CatalogApp App, CatalogInstaller Inst) FindByHash(string sha) => sha != null && _byHash.TryGetValue(sha, out var r) ? r : (null, null);
 
-        public (CatalogApp App, CatalogInstaller Inst) FindByProductCode(string pc) => pc != null && _byCode.TryGetValue(pc, out var r) ? r : (null, null);
+        public (CatalogApp App, CatalogInstaller Inst) FindByProductCode(string pc) => pc != null && _byCode.TryGetValue(pc.Trim(), out var r) ? r : (null, null);
 
         /// <summary>
         /// Dependencies declared by the winget manifest for one installer (the ones common to every installer plus
@@ -223,15 +255,21 @@ namespace J365.IntunePSApp.Core
             return DependenciesOf(app, installer);
         }
 
-        public List<CatalogApp> Search(string query, bool supportedOnly, int max = 400)
+        public List<CatalogApp> Search(string query, bool supportedOnly, int max = 400, string filter = null)
         {
             IEnumerable<CatalogApp> src = Apps;
             if (supportedOnly) src = src.Where(a => a.IsSupported);
+            string f = (filter ?? "").Trim().ToLowerInvariant();
+            if (f == "curated") src = src.Where(a => a.HasCuration);
+            else if (f == "msi") src = src.Where(a => (a.Installers ?? Enumerable.Empty<CatalogInstaller>()).Any(i => (supportedOnly ? i.CanDownload : i.IsSupported) && i.IsMsi));
+            else if (f == "exe") src = src.Where(a => (a.Installers ?? Enumerable.Empty<CatalogInstaller>()).Any(i => (supportedOnly ? i.CanDownload : i.IsSupported) && !i.IsMsi && !i.IsStore));
+
             var q = (query ?? "").Trim().ToLowerInvariant();
             if (q.Length == 0)
-                return src.Where(a => a.HasCuration).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Take(max).ToList();
+                return (f is "msi" or "exe" ? src.Where(a => a.HasCuration) : f == "curated" ? src : src.Where(a => a.HasCuration))
+                    .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Take(max).ToList();
             var tokens = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return src.Where(a => tokens.All(t => a.SearchText.Contains(t)))
+            return src.Where(a => a.SearchText != null && tokens.All(t => a.SearchText.Contains(t)))
                 .Select(a => (App: a, Score: Score(a, q, tokens)))
                 .OrderBy(x => x.Score).ThenBy(x => x.App.HasCuration ? 0 : 1).ThenBy(x => x.App.Name.Length).ThenBy(x => x.App.Name, StringComparer.OrdinalIgnoreCase)
                 .Take(max).Select(x => x.App).ToList();
@@ -245,11 +283,12 @@ namespace J365.IntunePSApp.Core
         {
             if (a.NameLower == q || string.Equals(a.Moniker, q, StringComparison.OrdinalIgnoreCase)) return 0;
             if (a.NameWords != null && tokens.All(a.NameWords.Contains)) return a.NameLower.StartsWith(q) ? 1 : 2;
-            if (a.Id.Equals(q, StringComparison.OrdinalIgnoreCase)) return 2;
-            if (a.NameLower.StartsWith(q)) return 3;
-            if (a.NameLower.Contains(q)) return 4;
-            if (a.Id.Contains(q, StringComparison.OrdinalIgnoreCase)) return 5;
-            return 6;
+            if (a.Id != null && a.Id.Equals(q, StringComparison.OrdinalIgnoreCase)) return 2;
+            if (a.NameLower != null && a.NameLower.StartsWith(q)) return 3;
+            if (a.NameWords != null && tokens.All(t => a.NameWords.Any(w => w.StartsWith(t, StringComparison.Ordinal)))) return 4;
+            if (a.NameLower != null && a.NameLower.Contains(q)) return 5;
+            if (a.Id != null && a.Id.Contains(q, StringComparison.OrdinalIgnoreCase)) return 6;
+            return 7;
         }
 
         /// <summary>
@@ -294,7 +333,7 @@ namespace J365.IntunePSApp.Core
         /// <paramref name="downloadable"/>: only installers whose link gives the file (false to recognise a file someone
         /// downloaded by hand, when the link of the database is gone).
         /// </summary>
-        public static CatalogInstaller PickInstaller(CatalogApp app, string prefArch = "x64", string prefLocale = "pt-BR", bool? preferMsi = null, bool downloadable = true)
+        public static CatalogInstaller PickInstaller(CatalogApp app, string prefArch = "x64", string prefLocale = null, bool? preferMsi = null, bool downloadable = true)
         {
             prefArch = string.IsNullOrEmpty(prefArch) ? "x64" : prefArch;
             bool armTarget = prefArch.StartsWith("arm", StringComparison.OrdinalIgnoreCase);
@@ -302,13 +341,17 @@ namespace J365.IntunePSApp.Core
             var list = (app?.Installers ?? new List<CatalogInstaller>()).Where(i => (downloadable ? i.CanDownload : i.IsSupported)
                 && (armTarget || !IsArm(i)) && !(prefArch == "x86" && i.Arch == "x64")).ToList();
             if (list.Count == 0) return null;
-            prefLocale = string.IsNullOrEmpty(prefLocale) ? "en-US" : prefLocale;
+            prefLocale = string.IsNullOrEmpty(prefLocale) ? (ConfigStore.Current?.PreferredLocale is { Length: > 0 } pl ? pl : "en-US") : prefLocale;
             string lang = prefLocale.Split('-')[0];
-            int ArchRank(CatalogInstaller i) => string.Equals(i.Arch, prefArch, StringComparison.OrdinalIgnoreCase) ? 0 : i.Arch == "neutral" || string.IsNullOrEmpty(i.Arch) ? 1 : i.Arch == "x86" ? 2 : 3;
+            int ArchRank(CatalogInstaller i) => string.Equals(i.Arch, prefArch, StringComparison.OrdinalIgnoreCase) ? 0
+                : i.Arch == "neutral" || string.IsNullOrEmpty(i.Arch) ? 1
+                : armTarget && string.Equals(i.Arch, "x64", StringComparison.OrdinalIgnoreCase) ? 2
+                : i.Arch == "x86" ? 3 : 4;
             int ScopeRank(CatalogInstaller i) => i.Scope == "machine" ? 0 : string.IsNullOrEmpty(i.Scope) ? 1 : 2;
             int LocRank(CatalogInstaller i) => string.Equals(i.Locale, prefLocale, StringComparison.OrdinalIgnoreCase) ? 0 : (i.Locale ?? "").StartsWith(lang, StringComparison.OrdinalIgnoreCase) ? 1 : string.IsNullOrEmpty(i.Locale) ? 2 : string.Equals(i.Locale, "en-US", StringComparison.OrdinalIgnoreCase) ? 3 : 4;
             int TypeRank(CatalogInstaller i) => preferMsi == false ? (i.IsMsi ? 1 : 0) : (i.IsMsi ? 0 : 1);
-            return list.OrderBy(ArchRank).ThenBy(ScopeRank).ThenBy(TypeRank).ThenBy(LocRank).First();
+            int SwitchRank(CatalogInstaller i) => i.IsMsi || !string.IsNullOrEmpty(SilentArgsFor(i)) ? 0 : 1;
+            return list.OrderBy(ArchRank).ThenBy(ScopeRank).ThenBy(TypeRank).ThenBy(SwitchRank).ThenBy(LocRank).First();
         }
 
         /// <summary>Silent switches for a catalog installer (winget defaults when the manifest does not state them).</summary>
@@ -360,8 +403,9 @@ namespace J365.IntunePSApp.Core
             {
                 string t = tokens[k];
                 if (Regex.IsMatch(t, @"^[/-](q[nbrf]?[\+\-!]*|quiet|passive|norestart|promptrestart|forcerestart)$", RegexOptions.IgnoreCase)) continue;
-                // /l*v <file> and /log <file>: the switch and its file name.
+                // /l*v <file>, /log <file> and glued /l*v"<file>": the switch and its file name.
                 if (Regex.IsMatch(t, @"^[/-](l[a-z\*\+!]*|log)$", RegexOptions.IgnoreCase)) { k++; continue; }
+                if (Regex.IsMatch(t, @"^[/-](l[a-z\*\+!]*|log)"".*""$", RegexOptions.IgnoreCase)) continue;
                 kept.Add(t);
             }
             return kept;
@@ -427,23 +471,36 @@ namespace J365.IntunePSApp.Core
                 var ua = UninstallArgsFor(inst);
                 if (!string.IsNullOrEmpty(ua)) info.UninstallExeArgs = ua;
                 if (info.Type == "EXE") info.Technology = TechnologyFor(inst) ?? (info.Technology == InstallerAnalyzer.TechUnknown ? InstallerAnalyzer.TechVendor : info.Technology);
-                if (inst.Scope == "user") info.InstallBehavior = "User";
+                if (inst.Scope == "user" || string.Equals(inst.Elevation, "elevationProhibited", StringComparison.OrdinalIgnoreCase)) info.InstallBehavior = "User";
                 // The row the user chose says the architecture. A row found by hash or product code only fills it in when
                 // the file itself did not tell: one file is often listed for x64 and for ARM64.
                 if (!string.IsNullOrEmpty(inst.Arch) && inst.Arch != "neutral" && (match == "download" || string.IsNullOrEmpty(info.AppArch))) info.AppArch = inst.Arch;
                 arpName = inst.Arp?.FirstOrDefault(e => !string.IsNullOrEmpty(e.DisplayName))?.DisplayName;
                 arpVersion = sameVersion ? arpOfMatch : null;
-                // Exit codes the manifest declares as success (besides 0).
-                if (inst.SuccessCodes != null && inst.SuccessCodes.Count > 0) info.SuccessCodes = string.Join(", ", inst.SuccessCodes.Where(c => c != 0).Distinct());
+                // Exit codes the manifest declares as success (besides 0), normalized to signed 32-bit integers for PSADT [int32[]].
+                if (inst.SuccessCodes != null && inst.SuccessCodes.Count > 0)
+                {
+                    var codes = inst.SuccessCodes
+                        .Where(c => c != 0 && c >= int.MinValue && c <= uint.MaxValue)
+                        .Select(c => c > int.MaxValue ? unchecked((int)(uint)c) : (int)c)
+                        .Distinct()
+                        .ToList();
+                    if (codes.Count > 0) info.SuccessCodes = string.Join(", ", codes);
+                }
+                if (!info.RemovePrevious.HasValue && string.Equals(inst.UpgradeBehavior, "deny", StringComparison.OrdinalIgnoreCase))
+                    info.RemovePrevious = true;
                 // A setup program that installs a Windows Installer product (Adobe Reader, InstallShield setups): the
                 // catalog gives its product code, so the package removes it by that code (msiexec /x) without switches.
                 // Bundles (burn), NSIS, Inno Setup and Squirrel register keys of their own, never an MSI: only plain "exe"
                 // rows, and only when the file itself is not one of those either.
+                string rawCode = !string.IsNullOrWhiteSpace(inst.ProductCode)
+                    ? inst.ProductCode
+                    : inst.Arp?.Select(e => e.ProductCode).FirstOrDefault(pc => !string.IsNullOrWhiteSpace(pc));
                 if (info.Type == "EXE" && string.IsNullOrEmpty(info.ProductCode) && string.Equals(inst.Type, "exe", StringComparison.OrdinalIgnoreCase)
-                    && info.Technology is not ("NSIS" or "Inno Setup" or "WiX Burn" or "Squirrel")
-                    && Guid.TryParseExact((inst.ProductCode ?? "").Trim(), "B", out var msiCode) && msiCode != Guid.Empty)
+                    && info.Technology is not ("NSIS" or "Inno Setup" or "WiX Burn" or "Squirrel" or "Install4j")
+                    && TryNormalizeGuid(rawCode, out string msiCode))
                 {
-                    info.ProductCode = msiCode.ToString("B").ToUpperInvariant();
+                    info.ProductCode = msiCode;
                     info.Notes.Add(T("Analysis_ExeMsiCode", info.ProductCode));
                 }
             }
@@ -474,6 +531,8 @@ namespace J365.IntunePSApp.Core
             name = string.Concat((name ?? "").Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
             if (string.IsNullOrWhiteSpace(name) || name.Length < 5 || !name.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
                 name = $"{Names.Safe(app.Name)}_{Names.Safe(app.Version)}_{inst.Arch}{ext}";
+            if (name.Length > 96)
+                name = name[..(96 - ext.Length)] + ext;
             // x64 and ARM64 rows (or machine and user) often share the file name: each variant gets its own folder.
             string variant = string.Join("-", new[] { inst.Arch, inst.Scope, inst.Locale }.Where(v => !string.IsNullOrWhiteSpace(v)));
             return Path.Combine(AppPaths.Downloads, Names.Safe(app.Id), Names.Safe(app.Version ?? "latest"), Names.Safe(variant.Length > 0 ? variant : "any"), name);

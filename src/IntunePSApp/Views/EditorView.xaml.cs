@@ -77,7 +77,9 @@ namespace J365.IntunePSApp.Views
         public void OnLanguageChanged()
         {
             _loading = true;
-            SettingsView.RefreshSelection(CmbArch, CmbBehavior, CmbStyle, CmbLanguage, CmbExisting);
+            foreach (ComboBoxItem item in CmbMinOs.Items)
+                if (item.Tag is string code) item.Content = PackageBuilder.MinimumOsLabel(code);
+            SettingsView.RefreshSelection(CmbArch, CmbBehavior, CmbStyle, CmbLanguage, CmbExisting, CmbMinOs);
             _loading = false;
             BuildSwatches();
             BuildQuickActions();
@@ -523,15 +525,40 @@ namespace J365.IntunePSApp.Views
             e.Handled = true;
         }
 
+        private void Root_DragLeave(object sender, DragEventArgs e)
+            => DropRect.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Faint");
+
         private async void Root_Drop(object sender, DragEventArgs e)
         {
             DropRect.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Faint");
+            e.Handled = true;
             if (IsBuilding) return;
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
             {
                 string f = files[0];
-                if (f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) LoadProject(f);
-                else { GoStep(0); await AnalyzeFileAsync(f); }
+                if (f.EndsWith(".j365batch.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    MainWindow.Current.Navigate("catalog");
+                    await MainWindow.Current.Catalog.LoadBatchKitFileAsync(f);
+                    return;
+                }
+                if (f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) { LoadProject(f); return; }
+                // Step 4 (Actions & Extra files): dropping files or folders adds them directly as extra files.
+                if (_step == 3 && (files.Length > 1 || Directory.Exists(f) || !(f.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))))
+                {
+                    foreach (var path in files)
+                        if ((File.Exists(path) || Directory.Exists(path)) && !_extraFiles.Contains(path, StringComparer.OrdinalIgnoreCase))
+                            _extraFiles.Add(path);
+                    return;
+                }
+                // Step 7 (Branding): dropping an image sets the company logo.
+                if (_step == 6 && Regex.IsMatch(Path.GetExtension(f), @"^\.(png|jpg|jpeg|bmp|gif|ico)$", RegexOptions.IgnoreCase))
+                {
+                    TxtLogo.Text = f;
+                    return;
+                }
+                GoStep(0);
+                await AnalyzeFileAsync(f);
             }
         }
 
@@ -1170,6 +1197,17 @@ namespace J365.IntunePSApp.Views
         private void ActionEdit_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is PackageAction a) OpenActionEditor(a); }
         private void ActionDelete_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is PackageAction a) _actions.Remove(a); }
 
+        private void ActionCard_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (e.ClickCount != 2) return;
+            if (e.OriginalSource is DependencyObject src)
+            {
+                for (var d = src; d != null && d != sender; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                    if (d is System.Windows.Controls.Primitives.ButtonBase) return;
+            }
+            if ((sender as FrameworkElement)?.Tag is PackageAction a) { e.Handled = true; OpenActionEditor(a); }
+        }
+
         private void ActionUp_Click(object sender, RoutedEventArgs e)
         {
             if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); if (i > 0) _actions.Move(i, i - 1); }
@@ -1419,7 +1457,7 @@ namespace J365.IntunePSApp.Views
             if (!string.IsNullOrEmpty(r.PsadtVersion)) parts.Add($"{AppInfo.PsadtName} {r.PsadtVersion}");
             ResultFile.Text = string.Join("  ·  ", parts);
             ResultHash.Text = string.IsNullOrEmpty(r.Sha256) ? "" : "SHA256 " + r.Sha256;
-            ResultHash.Visibility = string.IsNullOrEmpty(r.Sha256) ? Visibility.Collapsed : Visibility.Visible;
+            ResultHash.Visibility = BtnCopyHash.Visibility = string.IsNullOrEmpty(r.Sha256) ? Visibility.Collapsed : Visibility.Visible;
             ResultInstall.Text = r.InstallCommand;
             ResultUninstall.Text = r.UninstallCommand;
             ResultCard.Visibility = Visibility.Visible;
@@ -1456,8 +1494,10 @@ namespace J365.IntunePSApp.Views
 
         private void Copy_Click(object sender, RoutedEventArgs e)
         {
-            Ui.CopyText((sender as FrameworkElement)?.Tag as string == "install" ? ResultInstall.Text : ResultUninstall.Text);
-            MainWindow.Current.Toast(T("Ed_CommandCopied"), "ok");
+            string tag = (sender as FrameworkElement)?.Tag as string;
+            string value = tag == "hash" ? (_last?.Sha256 ?? "") : tag == "install" ? ResultInstall.Text : ResultUninstall.Text;
+            Ui.CopyText(value);
+            MainWindow.Current.Toast(T(tag == "hash" ? "Common_Copied" : "Ed_CommandCopied"), "ok");
         }
 
         private void OpenFolder_Click(object sender, RoutedEventArgs e)
@@ -1481,7 +1521,7 @@ namespace J365.IntunePSApp.Views
             if (!Ui.Confirm(type == "Install" ? T("Ed_TestConfirmInstall") : T("Ed_TestConfirmUninstall"), danger: true)) return;
             try
             {
-                PackageBuilder.RunLocalTest(_last.PsadtFolder, type);
+                PackageBuilder.RunLocalTest(_last.PsadtFolder, type, Collect().InstallBehavior == "User");
                 MainWindow.Current.Toast(T("Ed_TestStarted"), "info");
             }
             catch (InvalidOperationException ex) { Ui.Warn(ex.Message); }
@@ -1723,21 +1763,11 @@ namespace J365.IntunePSApp.Views
             string title = T("Publish_InAppTitle", HeaderTitle.Text);
             var ct = main.ShowBusy(title, T("Publish_StepSignIn"));
             main.SetStatus(title, true);
-            var started = DateTime.UtcNow;
+            PublishResult result;
             try
             {
-                using var p = IntunePublisher.LaunchInApp(script, o, certificate ? null : session.RefreshToken, line => Dispatcher.BeginInvoke(new Action(() => ShowPublishLine(line))));
-                // Cancel asks the script to stop at its next safe point (it then removes an app it created, and an
-                // existing app is never left half updated). Only a script that does not stop within 90 s is killed.
-                string cancelFile = IntunePublisher.CancelFile(script);
-                using (ct.Register(() =>
-                {
-                    try { File.WriteAllText(cancelFile, "cancel"); } catch { }
-                    _ = Task.Delay(TimeSpan.FromSeconds(90)).ContinueWith(_ => { try { if (!p.HasExited) p.Kill(true); } catch { } });
-                    Dispatcher.BeginInvoke(new Action(() => ShowPublishLine("> " + T("Publish_Cancelling"))));
-                }))
-                    await p.WaitForExitAsync();
-                try { if (File.Exists(cancelFile)) File.Delete(cancelFile); } catch { }
+                result = await IntunePublisher.RunInAppAsync(intune, o, certificate ? null : session.RefreshToken,
+                    line => Dispatcher.BeginInvoke(new Action(() => ShowPublishLine(line))), ct);
             }
             catch (Exception ex)
             {
@@ -1754,8 +1784,6 @@ namespace J365.IntunePSApp.Views
             _publishRunning = false;
             _publishInApp = false;
             if (_publishFolder != intune) return;
-            var result = IntunePublisher.ReadResult(intune);
-            if (result != null && File.GetLastWriteTimeUtc(IntunePublisher.ResultFile(intune)) < started.AddSeconds(-5)) result = null;
             _publishResult = result;
             NoteIntuneAnswer(result);
             RefreshPublishStatus();
@@ -1875,6 +1903,7 @@ namespace J365.IntunePSApp.Views
             {
                 var s = PackageBuilder.LoadProject(path);
                 _info = null;
+                TryDelete(_installerIcon);
                 _installerIcon = null;
                 ResetSandboxStatus();
                 LoadSettings(s);
@@ -1945,6 +1974,7 @@ namespace J365.IntunePSApp.Views
             if (!ConfirmDiscard()) return;
             _last = null;
             _info = null;
+            TryDelete(_installerIcon);
             _installerIcon = null;
             ResetSandboxStatus();
             AnalysisCard.Visibility = Visibility.Collapsed;

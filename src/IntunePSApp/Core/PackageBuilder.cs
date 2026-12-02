@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -94,12 +95,14 @@ namespace J365.IntunePSApp.Core
         public bool AllowAvailableUninstall { get; set; } = true;
         public string Architecture { get; set; }
         public string MinimumSupportedWindowsRelease { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<int> ExtraSuccessCodes { get; set; }
     }
 
     /// <summary>Orchestrates a build: PSADT template + installer + actions + branding + detection + .intunewin + instructions.</summary>
     public static class PackageBuilder
     {
-        public static readonly string[] MinimumOsOptions = { "W10_1607", "W10_1809", "W10_1909", "W10_2004", "W10_21H2", "W10_22H2", "W11_21H2", "W11_22H2", "W11_23H2" };
+        public static readonly string[] MinimumOsOptions = { "W10_1607", "W10_1809", "W10_1909", "W10_2004", "W10_21H2", "W10_22H2", "W11_21H2", "W11_22H2", "W11_23H2", "W11_24H2" };
 
         private static readonly JsonSerializerOptions MetadataJson = new JsonSerializerOptions(Json.Options) { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -273,6 +276,7 @@ namespace J365.IntunePSApp.Core
             {
                 case "InstallDependency":
                 case "CopyFile":
+                case "ExtractArchive":
                 case "CopyToUserProfiles":
                 case "ImportRegFile":
                     if (!string.IsNullOrWhiteSpace(a.P("Source"))) yield return a.P("Source").Trim();
@@ -516,6 +520,7 @@ namespace J365.IntunePSApp.Core
         private static void WriteCompanions(PackageSettings s, BuildResult r)
         {
             string desc = !string.IsNullOrWhiteSpace(s.Description) ? s.Description : $"{s.AppName} {s.AppVersion}".Trim();
+            var extraCodes = ScriptGenerator.SuccessCodes(s).Where(c => c is not (0 or 1707 or 3010 or 1641 or 1618)).ToList();
             var meta = new IntuneAppMetadata
             {
                 Generator = $"{AppInfo.Name} {AppInfo.Version}",
@@ -542,6 +547,7 @@ namespace J365.IntunePSApp.Core
                 Notifications = IntuneNotifications(s),
                 Architecture = IntuneArchitecture(s),
                 MinimumSupportedWindowsRelease = string.IsNullOrEmpty(s.MinimumOs) ? MinimumOsOptions[0] : s.MinimumOs,
+                ExtraSuccessCodes = extraCodes.Count > 0 ? extraCodes : null,
             };
             r.MetadataFile = Path.Combine(r.IntuneFolder, PackageLayout.MetadataFile);
             File.WriteAllText(r.MetadataFile, JsonSerializer.Serialize(meta, MetadataJson), TextFiles.Utf8NoBom);
@@ -709,6 +715,8 @@ namespace J365.IntunePSApp.Core
                 string meta = Path.Combine(intune, PackageLayout.MetadataFile);
                 string publish = Path.Combine(intune, PackageLayout.PublishScript);
                 string txt = Path.Combine(intune, PackageLayout.InstructionsTxt);
+                IntuneAppMetadata savedMeta = null;
+                if (File.Exists(meta)) { try { savedMeta = JsonSerializer.Deserialize<IntuneAppMetadata>(File.ReadAllText(meta, Encoding.UTF8), Json.Options); } catch { } }
                 return new BuildResult
                 {
                     PackageFolder = dir,
@@ -716,6 +724,8 @@ namespace J365.IntunePSApp.Core
                     IntuneFolder = intune,
                     IntuneWinFile = iw,
                     IntuneWinSize = new FileInfo(iw).Length,
+                    Sha256 = savedMeta?.IntuneWinSha256,
+                    PsadtVersion = savedMeta?.PsadtVersion,
                     DetectionScript = PackageLayout.FindDetection(dir),
                     AppIcon = PackageLayout.FindIcon(dir),
                     InstallCommand = cmds.Install,
@@ -754,16 +764,16 @@ namespace J365.IntunePSApp.Core
             finally { try { File.Delete(tmp); } catch { } }
         }
 
-        /// <summary>Runs the package on this computer, elevated and with the dialogs visible.</summary>
-        public static void RunLocalTest(string psadtFolder, string deploymentType)
+        /// <summary>Runs the package on this computer (elevated for system context, standard user for per-user packages) with the dialogs visible.</summary>
+        public static void RunLocalTest(string psadtFolder, string deploymentType, bool userContext = false)
         {
             PowerShellPolicy.EnsureFullLanguage();
             var psi = new ProcessStartInfo(Path.Combine(psadtFolder, "Invoke-AppDeployToolkit.exe"), $"-DeploymentType {deploymentType} -DeployMode Interactive")
             {
                 UseShellExecute = true,
-                Verb = "runas",
                 WorkingDirectory = psadtFolder
             };
+            if (!userContext) psi.Verb = "runas";
             Process.Start(psi);
         }
     }

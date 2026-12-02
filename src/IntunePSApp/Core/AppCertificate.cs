@@ -171,10 +171,12 @@ namespace J365.IntunePSApp.Core
                 using (c)
                 {
                     if (c.GetNameInfo(X509NameType.SimpleName, false) != CommonName) continue;
+                    RSA rsa = null;
                     CngKey key = null;
-                    try { key = (c.GetRSAPrivateKey() as RSACng)?.Key; } catch (CryptographicException) { }
+                    try { rsa = c.GetRSAPrivateKey(); key = (rsa as RSACng)?.Key; } catch (CryptographicException) { }
                     store.Remove(c);
                     try { key?.Delete(); } catch (CryptographicException) { }
+                    finally { rsa?.Dispose(); }
                 }
             }
         }

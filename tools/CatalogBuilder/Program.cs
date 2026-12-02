@@ -50,7 +50,7 @@ public static class Program
 
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
         {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/2.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0.7");
             Stream input = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 ? await http.GetStreamAsync(source)
                 : File.OpenRead(source);
@@ -119,12 +119,15 @@ public static class Program
         var deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
         var apps = new List<CatalogApp>(versions.Count);
         int errors = 0;
-        foreach (var vd in versions.Values.Select(l => l[0]))
+        foreach (var kv in versions)
         {
+            var vd = kv.Value[0];
             try
             {
                 var app = BuildApp(vd, deserializer);
                 if (app == null) continue;
+                if (!string.Equals(app.Id, kv.Key, StringComparison.OrdinalIgnoreCase) && !versions.ContainsKey(app.Id))
+                    versions[app.Id] = kv.Value;
                 if (curated.TryGetValue(app.Id, out var x)) app.Extra = x;
                 apps.Add(app);
             }
@@ -399,6 +402,7 @@ public static class Program
                 Sha256 = GetS("InstallerSha256")?.ToUpperInvariant(),
                 ProductCode = GetS("ProductCode"),
                 Elevation = GetS("ElevationRequirement"),
+                UpgradeBehavior = GetS("UpgradeBehavior")?.ToLowerInvariant(),
             };
             if (inst.Type == "msstore" || string.IsNullOrEmpty(inst.Url)) continue;
 
@@ -526,6 +530,7 @@ public class CatalogInstaller
     [JsonPropertyName("swp")] public string SilentWithProgress { get; set; }
     [JsonPropertyName("cu")] public string Custom { get; set; }
     [JsonPropertyName("el")] public string Elevation { get; set; }
+    [JsonPropertyName("ub")] public string UpgradeBehavior { get; set; }
     [JsonPropertyName("sc")] public List<long> SuccessCodes { get; set; }
     [JsonPropertyName("dep")] public List<string> Dependencies { get; set; }
     [JsonPropertyName("arp")] public List<ArpEntry> Arp { get; set; }

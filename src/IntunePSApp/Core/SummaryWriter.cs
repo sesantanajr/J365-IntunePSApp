@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using J365.IntunePSApp.Localization;
@@ -49,7 +50,10 @@ namespace J365.IntunePSApp.Core
             rows.Add((g3, T("Sum_F_AllowUninstall"), T("Common_Yes")));
             rows.Add((g3, T("Sum_F_InstallBehavior"), s.InstallBehavior == "User" ? T("Sum_V_User") : T("Sum_V_System")));
             rows.Add((g3, T("Sum_F_RestartBehavior"), PackageBuilder.RestartBehavior(s) == "suppress" ? T("Sum_V_RestartSuppress") : T("Sum_V_RestartBehavior")));
-            rows.Add((g3, T("Sum_F_ReturnCodes"), T("Sum_V_ReturnCodes")));
+            var extraCodes = ScriptGenerator.SuccessCodes(s).Where(c => c is not (0 or 1707 or 3010 or 1641 or 1618)).ToList();
+            string returnCodesText = T("Sum_V_ReturnCodes");
+            if (extraCodes.Count > 0) returnCodesText += " · " + T("Sum_V_ExtraReturnCodes", string.Join(", ", extraCodes));
+            rows.Add((g3, T("Sum_F_ReturnCodes"), returnCodesText));
             rows.Add((g4, T("Sum_F_Architecture"), arch));
             rows.Add((g4, T("Sum_F_MinOs"), PackageBuilder.MinimumOsLabel(s.MinimumOs)));
             rows.Add((g5, T("Sum_F_RulesFormat"), T("Sum_V_RulesFormat")));

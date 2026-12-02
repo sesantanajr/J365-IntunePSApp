@@ -50,6 +50,7 @@
   <SolidColorBrush x:Key="WarningLine" Color="#4E3A1B"/>
   <SolidColorBrush x:Key="WarningText" Color="#F6C672"/>
   <SolidColorBrush x:Key="Danger" Color="#FF6B7A"/>
+  <SolidColorBrush x:Key="DangerFill" Color="#D93848"/>
   <SolidColorBrush x:Key="DangerSoft" Color="#311519"/>
   <SolidColorBrush x:Key="DangerLine" Color="#5B2731"/>
   <SolidColorBrush x:Key="DangerText" Color="#FF98A3"/>

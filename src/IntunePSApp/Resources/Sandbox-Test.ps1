@@ -276,7 +276,11 @@ function global:Invoke-J365Package([string]$CommandLine, [switch]$AsUser)
             3010 { $meaning = 'success, restart required' }
             1641 { $meaning = 'success, restart started by the installer' }
             1618 { $meaning = 'another installation is in progress (Intune retries later)' }
-            1602 { $meaning = 'deferred or cancelled by the user (Intune retries later)' }
+            1602 { $meaning = 'cancelled by the user (Intune retries later)' }
+            60001 { $meaning = 'FAILED: unhandled error in Invoke-AppDeployToolkit.ps1 (type Show-Log for details)' }
+            69001 { $meaning = 'FAILED: an installed copy could not be removed before installing (exit code 69001)' }
+            69002 { $meaning = 'FAILED: the application is still installed after the uninstallation (exit code 69002)' }
+            default { if ($global:J365Test.ExtraCodes -contains $code) { $meaning = 'success (extra success code of this package)' } }
         }
     }
     $color = 'Green'
@@ -338,7 +342,8 @@ function global:Test-Install([switch]$AsUser)
     Write-Host 'Detection after installing (expected: detected)' -ForegroundColor Cyan
     Test-Detection
     Write-Host ''
-    $passed = $global:J365Test.Detected -and (@(0, 1707, 3010, 1641) -contains $global:J365Test.ExitCode)
+    $validCodes = @(0, 1707, 3010, 1641) + @($global:J365Test.ExtraCodes)
+    $passed = $global:J365Test.Detected -and ($validCodes -contains $global:J365Test.ExitCode)
     if ($passed)
     {
         Write-Host 'RESULT: the package installs and Intune will detect it.' -ForegroundColor Green
@@ -389,8 +394,12 @@ try
     $source = Join-Path $PackageRoot 'Package'
     if (-not (Test-Path -LiteralPath (Join-Path $source 'Invoke-AppDeployToolkit.exe'))) { throw ('The package folder was not found: ' + $source) }
 
+    $extraCodes = @()
+    if ($app.PSObject.Properties['extraSuccessCodes'] -and $app.extraSuccessCodes) { $extraCodes = @($app.extraSuccessCodes | ForEach-Object { [int]$_ }) }
+
     $global:J365Test = @{
         App                 = $app
+        ExtraCodes          = $extraCodes
         PackageDir          = Join-Path $WorkRoot 'Package'
         Detection           = Join-Path $PackageRoot ('Intune\' + $app.detectionScript)
         ResultsRoot         = $ResultsRoot

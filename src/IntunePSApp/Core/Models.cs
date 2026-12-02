@@ -322,6 +322,9 @@ namespace J365.IntunePSApp.Core
         public int CertificateMonths { get; set; } = AppCertificate.DefaultMonths;
         /// <summary>Opens the publication to Intune as soon as a package is generated.</summary>
         public bool PublishAfterBuild { get; set; }
+        /// <summary>Saved Entra ID group targets (friendly label + object ID) for quick reuse when publishing.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<EntraGroupPreset> SavedGroups { get; set; }
 
         public PackageSettings NewPackage()
         {
@@ -509,6 +512,7 @@ namespace J365.IntunePSApp.Core
         [JsonPropertyName("cu")] public string Custom { get; set; }
         [JsonPropertyName("el")] public string Elevation { get; set; }
         [JsonPropertyName("sc")] public List<long> SuccessCodes { get; set; }
+        [JsonPropertyName("ub")] public string UpgradeBehavior { get; set; }
         [JsonPropertyName("dep")] public List<string> Dependencies { get; set; }
         [JsonPropertyName("arp")] public List<ArpEntry> Arp { get; set; }
         /// <summary>Why the link no longer gives the file ("404", "410", "dns"), from the daily check of the database; null when it does.</summary>
@@ -627,6 +631,8 @@ namespace J365.IntunePSApp.Core
         /// <summary>The last publication of the package to Intune that went through (Intune\publish-result.json), or null.</summary>
         public PublishResult Publication { get; set; }
         public bool IsPublished => Publication?.IsPublished == true && Guid.TryParse(Publication.AppId, out _);
+        public bool CanPublish => !string.IsNullOrEmpty(IntuneWin) && System.IO.File.Exists(IntuneWin)
+            && !string.IsNullOrEmpty(Folder) && System.IO.File.Exists(System.IO.Path.Combine(Folder, PackageLayout.IntuneDir, PackageLayout.MetadataFile));
 
         public string Title => $"{AppName} {AppVersion}".Trim();
         public string DateLabel => Date.ToString("g", Loc.Instance.Culture);
@@ -646,5 +652,28 @@ namespace J365.IntunePSApp.Core
         public string Subtitle => App == null ? T("Deps_NotInCatalog") : $"{App.Publisher}  ·  v{App.Version}  ·  {Id}";
         public bool CanInclude => App != null && App.IsSupported && !Included;
         public string StatusLabel => Included ? T("Deps_Included") : App == null || !App.IsSupported ? T("Deps_Manual") : "";
+    }
+
+    /// <summary>An Entra ID group target remembered locally by name and GUID for publishing assignments.</summary>
+    public sealed class EntraGroupPreset
+    {
+        public string Name { get; set; } = "";
+        public string Id { get; set; } = "";
+
+        [JsonIgnore]
+        public string Display => string.IsNullOrWhiteSpace(Name) ? Id : $"{Name} ({Id})";
+    }
+
+    /// <summary>Reusable batch kit (.j365batch.json): application IDs and shared options.</summary>
+    public sealed class BatchManifest
+    {
+        public int Schema { get; set; } = 1;
+        public string Name { get; set; } = "";
+        public List<string> Apps { get; set; } = new List<string>();
+        public string CompanyName { get; set; } = "";
+        public string Owner { get; set; } = "";
+        public string DeployMode { get; set; } = DeployModes.Notify;
+        public string ExistingVersions { get; set; }
+        public bool ForceReinstall { get; set; }
     }
 }
