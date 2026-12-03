@@ -32,7 +32,7 @@ jobs:
     # every installer link whether it still gives the file (about 17,000 links, 6 minutes in November 2026).
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v4
         with:
