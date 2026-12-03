@@ -45,11 +45,9 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 | `Native.cs`, `ImageTools.cs` | P/Invoke (MSI, WinVerifyTrust, icons) and image work: the icon of an installer, of the program an `.msi` installs (read from its cabinet with `expand.exe`) or of the copy installed on the computer. Generic setup icons (Inno Setup, WiX Burn, NSIS stock icons; `Resources/GenericSetupIcons.txt`) are recognised by a 16x16 thumbnail and never used. |
 | `BatchPackager.cs` | Batch packaging of several applications of the database with shared settings, N+1 background installer prefetching, CSV export and `.j365batch.json` deployment kits. |
 | `IntuneAppStatus.cs` | The install status of a published app (2.8, expanded in 3.0.7): the app, its assignments (with saved Entra group labels) and supersedence, and the device install report, read page by page from the report functions of Intune (`@odata.nextLink` included), or exported (`DeviceInstallStatusByApp`) when no function answers, with interactive filtering and CSV export. |
-| `SecurityAuditor.cs` | Defender Shield (3.0.8): built-in AV-trigger static analysis + bundled `pwsh.exe` & `PSScriptAnalyzer` deep scan, Trust & Antivirus environment diagnostics (`--doctor`), Defender exclusion command builder, and Microsoft Security Intelligence link. |
-| `PackageSigner.cs` | Authenticode package script signing (3.0.8): lists Code Signing certificates, creates local RSA-3072 CNG self-signed certs, exports `.cer` + Intune Trusted Publisher guide, signs generated `.ps1` scripts before `.intunewin` creation (`--sign`). |
-| `ArchiveHelper.cs` | Multi-format `.zip` and `.7z` extraction (`SharpCompress` with zip-slip path traversal guard) and inner executable extraction via bundled `7z.exe` for PSADT 4.2 `.7z` releases and deep icon rescue. |
-| `MsiWrapperBuilder.cs` | Portable-to-MSI Wrapper (3.0.8): generates deterministic UUIDv5 `UpgradeCode`, WiX v3 `.wxs` XML, and compiles portable `.zip`/`.7z`/`.exe`/folders into `.msi` installers using bundled WiX Toolset 3.14.1 (`candle.exe`/`light.exe`). |
-| `RemediationsService.cs` | Loads and exports the 5 bundled Enterprise Starter Kits (`assets/kits/`) and 20 Intune Proactive Remediation script pairs (`assets/remediations/`). |
+| `SecurityAuditor.cs` | Script check: rules J365-SEC001 to SEC007 over PowerShell text (the code of a *PowerShell script* action, a generated script, `--audit`) for what antivirus engines treat as malicious (`Invoke-Expression`, encoded commands, changes to Defender or App Control, downloads run as code), what fails under SYSTEM (`HKCU` outside `Invoke-ADTAllUsersRegistryAction`) and passwords in clear text. The text is only read, never run. |
+| `PackageSigner.cs` | Signing of the package scripts: lists the code-signing certificates of the Windows store, creates a self-signed one (RSA 3072, non-exportable CNG key), exports the `.cer` with a guide for Intune, and signs `Invoke-AppDeployToolkit.ps1` and the detection script before the `.intunewin` is created (`Set-AuthenticodeSignature` of Windows PowerShell, SHA-256, with a timestamp). |
+| `ArchiveHelper.cs` | `.zip` and `.7z` extraction (SharpCompress; a solid `.7z` such as the templates of PSAppDeployToolkit 4.2 in one pass) that rejects entries escaping the destination; with 7-Zip installed on the computer, the program inside NSIS, 7z, Squirrel or Burn installers, for its icon. |
 
 ## How a package is generated
 
@@ -107,8 +105,8 @@ The database is built from winget-pkgs, which does not contain the msstore sourc
 
 `SandboxService.Prepare` writes the current `Sandbox-Test.ps1` and a `.wsb` file with two mapped folders: the package, read-only, at `C:\J365Package`, and `Sandbox\Results`, writable, at `C:\J365Results`. At logon the script:
 
-1. turns off QuickEdit in its console (a click would otherwise pause it) — without modifying `CI\Policy` or calling `CiTool.exe` (removed in 3.0.8 to eliminate antivirus false positives);
-2. copies the package to `C:\J365Test`, runs the generated Pester validation suite (`Tests\Package.Tests.ps1`), runs the detection script, then the install command line of `intune-app.json`, waiting for that process only, with a time limit, while showing the elapsed time and the last entry of the PSAppDeployToolkit log;
+1. turns off QuickEdit in its console (a click would otherwise pause it); Smart App Control stays as the sandbox starts it (3.0.8 stopped changing `CI\Policy` and calling `CiTool.exe`, which antivirus engines flag), so an installer, an MSI above all, may take a few minutes there;
+2. copies the package to `C:\J365Test`, runs the detection script, then the install command line of `intune-app.json`, waiting for that process only, with a time limit, while showing the elapsed time and the last entry of the PSAppDeployToolkit log;
 3. runs the detection script again and writes `result.json` and the logs to `C:\J365Results`.
 
 The editor polls `Sandbox\Results\result.json` and shows each step (install, uninstall) on the result card. `SandboxService.State` decides what *Test in Sandbox* does before that: start, ask to close the open sandbox, offer to enable the Windows feature (`dism /Online /Enable-Feature /FeatureName:Containers-DisposableClientVM /All`, elevated), or explain that the edition has no sandbox.
@@ -157,8 +155,8 @@ Since 3.0.5 the builder also asks every installer link the application can packa
 
 | Mode | Data folder |
 |---|---|
-| Portable (default) | `IntunePSApp-Data` next to the executable (read-only offline suite lives in `runtime\` and `bundled\` beside the executable) |
-| Installed per user, MSIX / Microsoft Store, or read-only folder | `%LOCALAPPDATA%\J365\IntunePSApp` (`AppPaths.IsMsixPackaged` detected via `GetCurrentPackageFullName`) |
+| Portable (default) | `IntunePSApp-Data` next to the executable |
+| Installed per user, or read-only folder | `%LOCALAPPDATA%\J365\IntunePSApp` |
 | `J365_INTUNEPSAPP_DATA` set | That folder (used by tests and automation) |
 
 It holds `config.json`, `catalog\`, `tools\` (PSADT templates, IntuneWinAppUtil), `downloads\`, `branding\`, `logs\` and, in portable mode, `Packages\`.

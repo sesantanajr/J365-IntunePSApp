@@ -356,7 +356,7 @@ namespace J365.IntunePSApp
             // --publish: each package goes to Intune with the connection of this computer (the certificate connects without
             // anyone; a user connection needs a session opened in the application before).
             // A kit that publishes keeps doing so; --publish adds the publication to any batch.
-                if (HasArg("--publish")) o.Publish = true;
+            if (HasArg("--publish")) o.Publish = true;
             // Any case ("supersede"); an unknown choice is refused instead of becoming an update.
             if (Arg("--if-exists") is string ifExists && (o.IfExists = BatchOptions.Choice(ifExists, "Update", "Supersede", "CreateNew", "Fail")) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
             if (Arg("--supersedence") is string supersedence && (o.SupersedenceType = BatchOptions.Choice(supersedence, "Update", "Replace")) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }

@@ -8,7 +8,7 @@ A 3.0.9 mantém o que a 3.0.8 trouxe para os pacotes e para o Intune — as 23 a
 - **Saíram:** *Kits Corporativos Prontos* e *Proactive Remediations (20)* da tela inicial, o conversor de portátil para MSI, o canal de pré-lançamento do PSAppDeployToolkit, o pacote MSIX e o workflow da Microsoft Store, os testes Pester gravados em todo pacote, a nota e o nome "Defender Shield" da verificação de scripts, e as opções `--doctor` e `--sign`. Os seus kits de lote (`.j365batch.json`) continuam.
 - **O PSAppDeployToolkit 4.1.8 aparece como 4.1.8** (a 3.0.8 mostrava "4.1.8-alpha1" por ler uma linha comentada do manifesto). Só versões estáveis são baixadas.
 - **Assinatura de scripts corrigida:** o script do pacote e o script de detecção são assinados antes de o `.intunewin` ser fechado (o Intune recebia o de detecção sem assinatura), com carimbo de data/hora; a verificação de assinatura do Intune só é ligada quando você a escolhe na janela *Publicar*; o guia exportado com o `.cer` usa perfis que existem no Intune.
-- **Publicação pelo Windows PowerShell 5.1**, como na 3.0.7, e confirmação antes de uma atribuição obrigatória ou de desinstalação para todos os usuários ou dispositivos.
+- **Publicação pelo Windows PowerShell 5.1**, como na 3.0.7, e confirmação antes de uma atribuição de desinstalação para todos os usuários ou dispositivos, como já havia para a obrigatória.
 - **Correções:** regras de firewall (portas TCP/UDP, regras de saída, remoção pelo nome exato), instalação de uma fonte em uso, detecção por arquivo, parâmetros silenciosos que eram palpites, verificação de scripts sem alarmes falsos e o certificado escolhido mantido nas Configurações.
 
 ---
@@ -21,7 +21,7 @@ A 3.0.9 mantém o que a 3.0.8 trouxe para os pacotes e para o Intune — as 23 a
 - **Removed:** *Enterprise Starter Kits* and *Proactive Remediations (20)* of the home screen, the portable-to-MSI wrapper, the preview channel of PSAppDeployToolkit, the MSIX package and the Microsoft Store workflow, the Pester tests written into every package, the score and the "Defender Shield" name of the script check, and `--doctor` and `--sign`. Your own batch kits (`.j365batch.json`) stay.
 - **PSAppDeployToolkit 4.1.8 shows as 4.1.8** (3.0.8 showed "4.1.8-alpha1" from a commented line of the manifest). Only stable releases are downloaded.
 - **Script signing fixed:** the package script and the detection script are signed before the `.intunewin` is sealed (Intune received the detection script unsigned), with a timestamp; the Intune signature check is turned on only when you choose it in *Publish*; the guide exported with the `.cer` uses profiles that exist in Intune.
-- **Publication with Windows PowerShell 5.1**, as in 3.0.7, and a confirmation before a required or uninstall assignment to all users or devices.
+- **Publication with Windows PowerShell 5.1**, as in 3.0.7, and a confirmation before an uninstall assignment to all users or devices, as for a required one.
 - **Fixes:** firewall rules (TCP/UDP ports, outbound rules, removal by exact name), installing a font in use, file detection, silent switches that were guesses, a script check without false alarms, and the chosen certificate kept in Settings.
 
 ### Download

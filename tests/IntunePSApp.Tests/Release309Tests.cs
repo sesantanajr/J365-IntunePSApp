@@ -215,7 +215,7 @@ public class Release309Tests
             using var tmp = new TempFolder();
             string script = tmp.File("Detection_Test.ps1", "Write-Output 'Installed'\r\nexit 0\r\n");
             var signed = PackageSigner.SignScriptFile(script, cert.Thumbprint, timestampUrl: "");
-            Assert.True(signed.Ok, signed.Error);
+            if (!signed.Ok) Assert.Fail(signed.Error + Environment.NewLine + Diagnose(cert.Thumbprint));
             Assert.Contains("J365 Test Code Signing", signed.Signer);
             Assert.True(PackageSigner.HasSignatureBlock(script));
             Assert.True(PackageSigner.DetectionScriptSigned(tmp.Path));
@@ -230,6 +230,21 @@ public class Release309Tests
             }
             try { (cert.GetRSAPrivateKey() as RSACng)?.Key.Delete(); } catch { }
         }
+    }
+
+    /// <summary>What Windows PowerShell sees of the certificate stores, for the message of a failed signing.</summary>
+    private static string Diagnose(string thumbprint)
+    {
+        const string probe = "'PSModulePath=' + $env:PSModulePath; 'Drives=' + ((Get-PSDrive).Name -join ',');" +
+            " foreach ($l in 'CurrentUser','LocalMachine') { $s = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', $l); $s.Open('ReadOnly');" +
+            " foreach ($c in $s.Certificates) { $l + ' ' + $c.Thumbprint + ' key=' + $c.HasPrivateKey }; $s.Close() };" +
+            " try { 'Cert: drive items=' + @(Get-ChildItem Cert:\\CurrentUser\\My -ErrorAction Stop).Count } catch { 'Cert: drive error: ' + $_.Exception.Message }";
+        try
+        {
+            var run = ToolsService.RunPowerShell(ToolsService.PowerShellStartInfo("-NoLogo -NoProfile -NonInteractive -Command \"" + probe + "\""));
+            return "Looked for " + thumbprint + Environment.NewLine + run.Output;
+        }
+        catch (Exception ex) { return ex.Message; }
     }
 
     [Fact]

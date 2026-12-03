@@ -285,8 +285,17 @@ namespace J365.IntunePSApp.Core
             "$ErrorActionPreference='Stop';" +
             "try {" +
             " $tp=$env:J365_SIGN_TP; $file=$env:J365_SIGN_FILE; $tsa=$env:J365_SIGN_TSA;" +
-            " $cert=@(Get-ChildItem Cert:\\CurrentUser\\My,Cert:\\LocalMachine\\My -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $tp -and $_.HasPrivateKey })[0];" +
-            " if (-not $cert) { throw 'Code-signing certificate not found in CurrentUser\\My or LocalMachine\\My.' };" +
+            // The signing cmdlets from the module of this PowerShell, whatever PSModulePath was inherited.
+            " Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1') -ErrorAction SilentlyContinue;" +
+            // The stores opened directly, not through the Cert: drive (which needs that module loaded first).
+            " $cert=$null;" +
+            " foreach ($loc in 'CurrentUser','LocalMachine') {" +
+            "  $store=New-Object System.Security.Cryptography.X509Certificates.X509Store('My',$loc);" +
+            "  try { $store.Open('ReadOnly'); $cert=@($store.Certificates | Where-Object { $_.Thumbprint -eq $tp })[0] } catch { } finally { $store.Close() };" +
+            "  if ($cert) { break }" +
+            " };" +
+            " if (-not $cert) { throw ('Code-signing certificate ' + $tp + ' not found in CurrentUser\\My or LocalMachine\\My.') };" +
+            " if (-not $cert.HasPrivateKey) { throw ('The private key of certificate ' + $tp + ' is not on this computer.') };" +
             " $done=$false;" +
             " if ($tsa) {" +
             "  try { [void](Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa -ErrorAction Stop) } catch { };" +

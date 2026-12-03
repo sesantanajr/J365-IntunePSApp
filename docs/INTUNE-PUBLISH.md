@@ -122,7 +122,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 | `-AssignTo AllUsers\|AllDevices\|Group` and `-GroupId` | Target of the assignment. Intune has no "available" for all devices. |
 | `-ExcludeGroupId <id>` | Optional Entra ID group excluded from the assignment (`exclusionGroupAssignmentTarget`, 3.0.8). |
 | `-DeliveryOptimizationPriority notConfigured\|foreground` | Delivery Optimization priority on Win32 app assignments (3.0.8). |
-| `-EnforceSignatureCheck` | Instructs Intune to require a valid Authenticode signature on the detection script (3.0.8, auto-enabled when package scripts are signed). |
+| `-EnforceSignatureCheck` | Intune requires a valid Authenticode signature on the detection script (3.0.8). Never turned on by itself: the application offers it only for a signed detection script, and the devices must trust the certificate ([script signing](SIGNING.md#signing-the-scripts-of-your-packages)). |
 | `-Force` | Does not ask for confirmation. |
 | `-GraphUrl`, `-LoginUrl` | Endpoints of national clouds. |
 
@@ -131,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 1. Reads `intune-app.json`, checks that the files exist, that the `.intunewin` matches the SHA256 recorded when it was generated and that its `Detection.xml` carries the encryption data.
 2. Signs in: authorization code with PKCE in your browser, answered on a local port (or a device code).
 3. Looks for an app with exactly the same name; when there is none, for an app of the same product under another name (the line `J365 package mark: ...` of its notes, written since 3.0.6). Two apps of one product assigned to the same devices compete for Windows Installer and satisfy each other's detection, so creating another one anyway is said in the output. (Inside the application, the list of earlier versions shows the apps named like the application as a whole word, "Git 2.45" but never "GitHub Desktop"; only an app with exactly this name is preselected. An app of the same name that J365 IntunePSApp did not create is updated only when chosen, and the script says so.)
-4. Creates the app, creates a content version, uploads the encrypted content in blocks (up to 4× parallel block upload on bundled PowerShell 7 in 3.0.8, with sequential fallback on Windows PowerShell 5.1), commits it and waits until Intune confirms it. Throttling and temporary errors are retried.
+4. Creates the app, creates a content version, uploads the encrypted content in blocks (four at a time when you run the script yourself with PowerShell 7; one after another on Windows PowerShell 5.1, which the application uses), commits it and waits until Intune confirms it. Throttling and temporary errors are retried.
 5. If anything fails after the app was created, **the incomplete app is deleted again**: no empty entry is left in the tenant.
 6. With `-IfExists Supersede`, links the new app to the earlier version (supersedence) once its content is active. A refused link leaves the new app published and says why.
 7. Optionally assigns it.
@@ -319,7 +319,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 | `-AssignTo AllUsers\|AllDevices\|Group` e `-GroupId` | Destino da atribuição. O Intune não tem "disponível" para todos os dispositivos. |
 | `-ExcludeGroupId <id>` | Grupo opcional do Entra ID excluído da atribuição (`exclusionGroupAssignmentTarget`, 3.0.8). |
 | `-DeliveryOptimizationPriority notConfigured\|foreground` | Prioridade da Otimização de Entrega nas atribuições Win32 (3.0.8). |
-| `-EnforceSignatureCheck` | Pede ao Intune que exija assinatura Authenticode válida no script de detecção (3.0.8, ativado automaticamente quando os scripts do pacote são assinados). |
+| `-EnforceSignatureCheck` | O Intune exige assinatura Authenticode válida no script de detecção (3.0.8). Nunca é ligado sozinho: o aplicativo só o oferece para um script de detecção assinado, e os dispositivos precisam confiar no certificado ([assinatura de scripts](SIGNING.md#assinar-os-scripts-dos-seus-pacotes)). |
 | `-Force` | Não pede confirmação. |
 | `-GraphUrl`, `-LoginUrl` | Endereços das nuvens nacionais. |
 
@@ -328,7 +328,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 1. Lê o `intune-app.json`, confere se os arquivos existem, se o `.intunewin` bate com o SHA256 registrado quando foi gerado e se o `Detection.xml` dele traz os dados de criptografia.
 2. Faz o login: código de autorização com PKCE no seu navegador, respondido em uma porta local (ou código de dispositivo).
 3. Procura um app com exatamente o mesmo nome; quando não há, um app do mesmo produto com outro nome (a linha `J365 package mark: ...` das observações, gravada a partir da 3.0.6). Dois apps do mesmo produto atribuídos aos mesmos dispositivos disputam o Windows Installer e um satisfaz a detecção do outro, por isso criar outro mesmo assim é avisado na saída. (Dentro do aplicativo, a lista de versões anteriores mostra os apps com o nome do aplicativo como palavra inteira, "Git 2.45" mas nunca "GitHub Desktop"; só um app com exatamente este nome vem pré-selecionado. Um app do mesmo nome que o J365 IntunePSApp não criou só é atualizado quando escolhido, e o script avisa.)
-4. Cria o app, cria uma versão de conteúdo, envia o conteúdo criptografado em blocos, confirma e espera o Intune validar. Limite de requisições e erros temporários são repetidos.
+4. Cria o app, cria uma versão de conteúdo, envia o conteúdo criptografado em blocos (quatro de cada vez quando você executa o script com o PowerShell 7; um depois do outro no Windows PowerShell 5.1, que o aplicativo usa), confirma e espera o Intune validar. Limite de requisições e erros temporários são repetidos.
 5. Se algo falhar depois de o app ter sido criado, **o app incompleto é apagado**: não fica nenhuma entrada vazia no locatário.
 6. Com `-IfExists Supersede`, liga o app novo à versão anterior (substituição) assim que o conteúdo dele estiver ativo. Se o Intune recusar a ligação, o app novo continua publicado e o motivo é informado.
 7. Opcionalmente atribui.
