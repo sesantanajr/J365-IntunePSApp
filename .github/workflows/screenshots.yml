@@ -101,7 +101,7 @@ jobs:
           Get-ChildItem docs/screenshots -Recurse -Filter *.png | Measure-Object | ForEach-Object { "Screenshots: $($_.Count)" }
 
       - name: Upload the screenshots
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: documentation-screenshots
           path: docs/screenshots/

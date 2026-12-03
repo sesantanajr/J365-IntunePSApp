@@ -96,7 +96,7 @@ jobs:
 
       - name: Upload interface captures
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: interface-captures
           path: visual-checks/
@@ -109,7 +109,7 @@ jobs:
       - name: Upload the scripts to sign (SignPath)
         id: unsigned-scripts
         if: env.SIGN_MODE == 'signpath' && env.SIGN_SCRIPTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-scripts
           path: |
@@ -166,7 +166,7 @@ jobs:
       - name: Upload the executable to sign (SignPath)
         id: unsigned
         if: env.SIGN_MODE == 'signpath'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unsigned-executable
           path: publish/J365.IntunePSApp.exe
@@ -263,7 +263,7 @@ jobs:
         with:
           subject-path: 'dist/J365-IntunePSApp-*'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: J365-IntunePSApp-${{ env.VERSION }}
           path: dist/*
