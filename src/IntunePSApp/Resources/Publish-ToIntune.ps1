@@ -116,11 +116,15 @@ param
     [string]$IfExists = 'Ask',
     [ValidateSet('Update', 'Replace')]
     [string]$SupersedenceType = 'Update',
-    [ValidateSet('none', 'available', 'required')]
+    [ValidateSet('none', 'available', 'required', 'uninstall')]
     [string]$AssignIntent = 'none',
     [ValidateSet('AllUsers', 'AllDevices', 'Group')]
     [string]$AssignTo = 'AllUsers',
     [string]$GroupId,
+    [string]$ExcludeGroupId,
+    [ValidateSet('notConfigured', 'foreground')]
+    [string]$DeliveryOptimizationPriority = 'notConfigured',
+    [switch]$EnforceSignatureCheck,
     [string]$AppId,
     [switch]$Force,
     [switch]$Pause,
@@ -211,13 +215,25 @@ function Get-VersionKey([string]$Version)
 function Find-AppsWithMark([string]$Line)
 {
     # The Win32 apps of the tenant whose notes name the same package mark (the line "J365 package mark: ...", written since
-    # 3.0.6): the same product under another name. Microsoft Graph cannot filter on the notes, so every page is read.
+    # 3.0.6): the same product under another name. Uses OData type-cast with $select first to reduce Graph bandwidth by ~90%,
+    # falling back seamlessly to isof() if a proxy or national cloud rejects the cast.
     $found = @()
     $base = $GraphUrl.TrimEnd('/') + '/beta'
-    $path = '/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString("isof('microsoft.graph.win32LobApp')") + '&$top=999'
+    $path = '/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=id,displayName,displayVersion,notes,createdDateTime&$top=999'
+    $usedFallback = $false
     for ($page = 0; $path -and $page -lt 100; $page++)
     {
-        $data = Invoke-Graph -Method 'GET' -Path $path
+        try { $data = Invoke-Graph -Method 'GET' -Path $path }
+        catch
+        {
+            if ($page -eq 0 -and -not $usedFallback)
+            {
+                $usedFallback = $true
+                $path = '/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString("isof('microsoft.graph.win32LobApp')") + '&$top=999'
+                $data = Invoke-Graph -Method 'GET' -Path $path
+            }
+            else { throw }
+        }
         $found += @($data.value | Where-Object { @(([string]$_.notes) -split "`n" | ForEach-Object { $_.Trim() }) -contains $Line })
         $next = [string]$data.'@odata.nextLink'
         $path = if ($next -and $next.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) { $next.Substring($base.Length) } else { $null }
@@ -772,6 +788,7 @@ try
     if ($AssignIntent -ne 'none')
     {
         if ($AssignTo -eq 'Group' -and $GroupId -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { throw '-AssignTo Group needs -GroupId with the object ID (GUID) of the group.' }
+        if ($ExcludeGroupId -and $ExcludeGroupId -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { throw '-ExcludeGroupId must be the object ID (GUID) of the group.' }
         if ($AssignIntent -eq 'available' -and $AssignTo -eq 'AllDevices') { throw 'Intune cannot make an app "available" to all devices. Use -AssignTo AllUsers or a group.' }
     }
     $assignmentLabel = 'none (assign it in the Intune admin center)'
@@ -779,6 +796,7 @@ try
     {
         $assignmentLabel = $AssignIntent + ' for ' + $AssignTo
         if ($AssignTo -eq 'Group') { $assignmentLabel += ' ' + $GroupId }
+        if ($ExcludeGroupId) { $assignmentLabel += ' (excluding ' + $ExcludeGroupId + ')' }
     }
     $iconLabel = '(none)'
     if ($icon) { $iconLabel = [string]$app.icon }
@@ -980,7 +998,7 @@ try
         detectionRules                 = @(
             [ordered]@{
                 '@odata.type'         = '#microsoft.graph.win32LobAppPowerShellScriptDetection'
-                enforceSignatureCheck = $false
+                enforceSignatureCheck = ([bool]$EnforceSignatureCheck -or ($app.PSObject.Properties['enforceSignatureCheck'] -and $app.enforceSignatureCheck -eq $true))
                 runAs32Bit            = $false
                 scriptContent         = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($detection))
             }
@@ -1071,33 +1089,86 @@ try
         $source = $contentEntry.Open()
         try
         {
-            $buffer = New-Object byte[] $BlockSize
+            $useParallel = ($PSVersionTable.PSVersion.Major -ge 7) -and ($encryptedSize -gt ($BlockSize * 2))
+            $batchLimit = if ($useParallel) { 4 } else { 1 }
             [int64]$sent = 0
             $lastShown = -1
             $shownClock = [System.Diagnostics.Stopwatch]::StartNew()
-            while ($true)
+            $eof = $false
+            while (-not $eof)
             {
-                # A block is filled completely before it is sent (a zip stream may return less than asked).
-                $filled = 0
-                while ($filled -lt $buffer.Length)
+                $batch = New-Object System.Collections.Generic.List[object]
+                for ($bi = 0; $bi -lt $batchLimit; $bi++)
                 {
-                    $read = $source.Read($buffer, $filled, $buffer.Length - $filled)
-                    if ($read -le 0) { break }
-                    $filled += $read
+                    $buffer = New-Object byte[] $BlockSize
+                    $filled = 0
+                    while ($filled -lt $buffer.Length)
+                    {
+                        $read = $source.Read($buffer, $filled, $buffer.Length - $filled)
+                        if ($read -le 0) { break }
+                        $filled += $read
+                    }
+                    if ($filled -eq 0) { $eof = $true; break }
+                    $data = $buffer
+                    if ($filled -lt $buffer.Length) { $data = New-Object byte[] $filled; [Array]::Copy($buffer, $data, $filled) }
+                    $blockId = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes('block-' + ($blockIds.Count + $batch.Count).ToString('000000')))
+                    $batch.Add([pscustomobject]@{ Id = $blockId; Data = $data; Size = $filled })
+                    if ($filled -lt $BlockSize) { $eof = $true; break }
                 }
-                if ($filled -eq 0) { break }
-                $data = $buffer
-                if ($filled -lt $buffer.Length) { $data = New-Object byte[] $filled; [Array]::Copy($buffer, $data, $filled) }
+                if ($batch.Count -eq 0) { break }
 
-                # A renewal that fails here leaves the current address: a refusal of it renews again before the next attempt.
                 try { Update-UploadAddress } catch { Write-Note ('The upload address could not be renewed: ' + $_.Exception.Message) }
-                $blockId = [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes('block-' + $blockIds.Count.ToString('000000')))
-                Invoke-Storage -Query ('&comp=block&blockid=' + [uri]::EscapeDataString($blockId)) -Data $data -ContentType 'application/octet-stream' -Headers @{ 'x-ms-blob-type' = 'BlockBlob' } -What 'The upload'
-                $blockIds.Add($blockId)
-                $sent += $filled
+                if ($useParallel -and $batch.Count -gt 1)
+                {
+                    Assert-NotCancelled
+                    $sasNow = $script:SasUri
+                    $sepNow = if ($sasNow.Contains('?')) { '&' } else { '?' }
+                    $results = @($batch | ForEach-Object -ThrottleLimit 4 -Parallel {
+                        $item = $_
+                        $url = $using:sasNow + $using:sepNow + 'comp=block&blockid=' + [uri]::EscapeDataString($item.Id)
+                        $ok = $false
+                        for ($try = 1; $try -le 3; $try++)
+                        {
+                            try
+                            {
+                                $req = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($url)
+                                $req.Method = 'PUT'
+                                $req.Timeout = 300000
+                                $req.ReadWriteTimeout = 300000
+                                $req.UserAgent = 'J365-IntunePSApp-Publish'
+                                $req.Headers['x-ms-blob-type'] = 'BlockBlob'
+                                $req.ContentType = 'application/octet-stream'
+                                $req.ContentLength = $item.Data.Length
+                                $st = $req.GetRequestStream()
+                                try { $st.Write($item.Data, 0, $item.Data.Length) } finally { $st.Close() }
+                                $resp = $req.GetResponse()
+                                try { if ([int]$resp.StatusCode -eq 201) { $ok = $true; break } } finally { $resp.Close() }
+                            }
+                            catch { Start-Sleep -Seconds (2 * $try) }
+                        }
+                        [pscustomobject]@{ Id = $item.Id; Ok = $ok }
+                    })
+                    $failedIds = @($results | Where-Object { -not $_.Ok } | ForEach-Object { $_.Id })
+                    foreach ($item in $batch)
+                    {
+                        if ($failedIds -contains $item.Id)
+                        {
+                            Invoke-Storage -Query ('&comp=block&blockid=' + [uri]::EscapeDataString($item.Id)) -Data $item.Data -ContentType 'application/octet-stream' -Headers @{ 'x-ms-blob-type' = 'BlockBlob' } -What 'The upload'
+                        }
+                        $blockIds.Add($item.Id)
+                        $sent += $item.Size
+                    }
+                }
+                else
+                {
+                    foreach ($item in $batch)
+                    {
+                        Invoke-Storage -Query ('&comp=block&blockid=' + [uri]::EscapeDataString($item.Id)) -Data $item.Data -ContentType 'application/octet-stream' -Headers @{ 'x-ms-blob-type' = 'BlockBlob' } -What 'The upload'
+                        $blockIds.Add($item.Id)
+                        $sent += $item.Size
+                    }
+                }
                 $percent = [int]([math]::Floor($sent * 100 / [math]::Max(1, $encryptedSize)))
-                # Every point of the upload, at most once a second, and the last one: the application shows the percentage
-                # as it goes (a line every 10% left the bar still for a minute on a large package).
                 if (($percent -gt $lastShown -and $shownClock.ElapsedMilliseconds -ge 1000) -or $sent -ge $encryptedSize)
                 {
                     Write-Host ('  ' + $percent + ' %') -ForegroundColor Gray
@@ -1211,17 +1282,25 @@ try
                 restartSettings = $null; installTimeSettings = $null
             }
             # Delivery optimization is not available in the national clouds.
-            if (([uri]$GraphUrl).Host -eq 'graph.microsoft.com') { $settings['deliveryOptimizationPriority'] = 'notConfigured' }
-            $assignBody = @{
-                mobileAppAssignments = @(
-                    [ordered]@{
-                        '@odata.type' = '#microsoft.graph.mobileAppAssignment'
-                        intent        = $AssignIntent
-                        target        = $target
-                        settings      = $settings
-                    }
-                )
+            if (([uri]$GraphUrl).Host -eq 'graph.microsoft.com') { $settings['deliveryOptimizationPriority'] = $DeliveryOptimizationPriority }
+            $assignments = @(
+                [ordered]@{
+                    '@odata.type' = '#microsoft.graph.mobileAppAssignment'
+                    intent        = $AssignIntent
+                    target        = $target
+                    settings      = $settings
+                }
+            )
+            if ($ExcludeGroupId)
+            {
+                $assignments += [ordered]@{
+                    '@odata.type' = '#microsoft.graph.mobileAppAssignment'
+                    intent        = $AssignIntent
+                    target        = [ordered]@{ '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'; groupId = $ExcludeGroupId }
+                    settings      = $settings
+                }
             }
+            $assignBody = @{ mobileAppAssignments = $assignments }
             try
             {
                 $null = Invoke-Graph -Method 'POST' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '/assign') -Body $assignBody

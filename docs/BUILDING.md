@@ -22,6 +22,10 @@ dotnet test tests/IntunePSApp.Tests
 # Portable release build: one self-contained executable in .\publish
 dotnet publish src/IntunePSApp -c Release -r win-x64 -o publish
 
+# Offline Enterprise Suite staging + SPDX 2.3 SBOM + MSIX (Windows)
+.\tools\Stage-Bundle.ps1 -PublishDir .\publish -Version 3.0.8 -OutSbom .\dist\sbom.spdx.json
+.\tools\Build-Msix.ps1 -PublishDir .\publish -Version 3.0.8 -OutMsix .\dist\J365-IntunePSApp-3.0.8-win-x64.msix
+
 # Application database (the same command the daily workflow runs; about one minute)
 dotnet run --project tools/CatalogBuilder -c Release -- --out out --curated catalog/curated.json
 ```
@@ -35,8 +39,10 @@ To use a database you built yourself: *Settings > Application database > Import 
 | `src/IntunePSApp` | The application (WPF, .NET 10). `Core` has no UI code; `Views` are the pages; `Resources` holds the two language files and the scripts copied to each package. |
 | `tests/IntunePSApp.Tests` | xUnit tests. |
 | `tools/CatalogBuilder` | Console tool that builds the application database from winget-pkgs. |
-| `catalog/curated.json` | Curated knowledge merged into the database (and embedded in the executable). |
-| `.github/workflows` | `build.yml` (tests, release, source package, attestation) and `catalog.yml` (daily database). |
+| `catalog/curated.json` | Curated knowledge (254 enterprise apps) merged into the database (and embedded in the executable). |
+| `assets/kits`, `assets/remediations` | 5 Enterprise Starter Kits (`.j365batch.json`) and 20 Intune Proactive Remediation pairs (40 pure-ASCII scripts). |
+| `store`, `tools/Stage-Bundle.ps1`, `tools/Build-Msix.ps1` | Offline 100% open-source suite staging, SPDX 2.3 SBOM generation, and Microsoft Store MSIX packaging. |
+| `.github/workflows` | `build.yml` (tests, bundle, MSIX, release, SBOM, attestation), `msstore.yml` (Partner Center publish), `codeql.yml`, `catalog.yml` (daily database), `screenshots.yml`. |
 | `docs` | Documentation, cover and screenshots. |
 
 ## Notes
@@ -75,6 +81,10 @@ dotnet test tests/IntunePSApp.Tests
 # Versão portátil: um executável único e autossuficiente em .\publish
 dotnet publish src/IntunePSApp -c Release -r win-x64 -o publish
 
+# Suíte corporativa offline + SBOM SPDX 2.3 + MSIX (Windows)
+.\tools\Stage-Bundle.ps1 -PublishDir .\publish -Version 3.0.8 -OutSbom .\dist\sbom.spdx.json
+.\tools\Build-Msix.ps1 -PublishDir .\publish -Version 3.0.8 -OutMsix .\dist\J365-IntunePSApp-3.0.8-win-x64.msix
+
 # Banco de dados de aplicativos (o mesmo comando do workflow diário; cerca de um minuto)
 dotnet run --project tools/CatalogBuilder -c Release -- --out out --curated catalog/curated.json
 ```
@@ -88,8 +98,10 @@ Para usar um banco de dados gerado por você: *Configurações > Banco de dados 
 | `src/IntunePSApp` | O aplicativo (WPF, .NET 10). `Core` não tem código de interface; `Views` são as páginas; `Resources` guarda os dois arquivos de idioma e os scripts copiados para cada pacote. |
 | `tests/IntunePSApp.Tests` | Testes xUnit. |
 | `tools/CatalogBuilder` | Ferramenta de console que gera o banco de dados a partir do winget-pkgs. |
-| `catalog/curated.json` | Curadoria mesclada ao banco de dados (e embutida no executável). |
-| `.github/workflows` | `build.yml` (testes, release, pacote de código-fonte, atestado) e `catalog.yml` (banco de dados diário). |
+| `catalog/curated.json` | Curadoria (254 aplicativos corporativos) mesclada ao banco de dados (e embutida no executável). |
+| `assets/kits`, `assets/remediations` | 5 Kits Iniciais Corporativos (`.j365batch.json`) e 20 pares de Remediações Proativas (40 scripts ASCII). |
+| `store`, `tools/Stage-Bundle.ps1`, `tools/Build-Msix.ps1` | Montagem da suíte offline 100% open-source, geração de SBOM SPDX 2.3 e empacotamento MSIX para a Microsoft Store. |
+| `.github/workflows` | `build.yml` (testes, suíte, MSIX, release, SBOM, atestado), `msstore.yml` (publicação Partner Center), `codeql.yml`, `catalog.yml` (banco de dados diário), `screenshots.yml`. |
 | `docs` | Documentação, capa e capturas de tela. |
 
 ## Observações

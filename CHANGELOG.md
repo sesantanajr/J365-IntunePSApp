@@ -2,6 +2,36 @@
 
 All notable changes to J365 IntunePSApp. Versions follow [Semantic Versioning](https://semver.org).
 
+## 3.0.8 - 2026-12-03
+
+A major enterprise milestone expanding J365 IntunePSApp into a self-contained ~255 MB 100% OSI open-source offline packaging suite with Defender Shield & Authenticode script signing, PSAppDeployToolkit 4.2 (`.7z`), Portable-to-MSI WiX wrapping, 23 ready-made actions, 254 curated apps, 5 Starter Kits, 20 Intune Proactive Remediations, parallel Intune uploads, Microsoft Store MSIX packaging, and SPDX 2.3 SBOM supply-chain transparency.
+
+### Added
+
+- **Complete Offline Enterprise Open-Source Suite (`runtime/` & `bundled/`):** ships Microsoft-signed PowerShell 7.7.0 (MIT), PSScriptAnalyzer 1.25.0 (MIT), Pester 5.7.1 (Apache-2.0), Patch My PC-signed PSAppDeployToolkit 4.1.8 Stable + 4.2.0-rc2 Preview (LGPL-3.0), WiX Toolset 3.14.1 (MS-RL), 7-Zip 26.06 (LGPL-2.1), lessmsi 2.12.9 (MIT), and the pre-built 16,500+ offline winget catalog — zero mandatory downloads on first launch.
+- **Defender Shield, Authenticode Signing & Trust Center (`PackageSigner`, `SecurityAuditor`):** 1-click RSA-3072 code-signing certificate creation in `Cert:\CurrentUser\My`, `.cer` export with Intune Trusted Publishers rollout guide, automatic SHA-256 Authenticode signing of generated package scripts (`Invoke-AppDeployToolkit.ps1`, `Detection_*.ps1`, `Publish-ToIntune.ps1`, `Sandbox-Test.ps1`, `Tests\Package.Tests.ps1`), live `PSScriptAnalyzer` + static anti-false-positive script audits, and Trust Diagnostics panel.
+- **Native PSAppDeployToolkit 4.2 `.7z` support & Channel Switcher:** `ArchiveHelper` powered by `SharpCompress 0.50.12` (with zip-slip path traversal protection) parses and extracts PSADT 4.2 `.7z` templates; switch between `4.1.8` Stable and `4.2.0-rc2` Preview offline in Settings.
+- **Portable / Folder to Enterprise MSI Converter (`MsiWrapperBuilder`):** wraps standalone `.exe`, `.zip`/`.7z`, or portable folders into upgradeable per-machine `.msi` packages with deterministic `UpgradeCode` and shortcuts via bundled WiX Toolset 3.14.
+- **Five new ready-made actions (23 total):** `AddFirewallRule`, `RemoveFirewallRule`, `InstallCertificate`, `InstallFont`, and `RemoveAppxPackage`.
+- **Composite `Registry + File` Detection (`RegistryAndFile`):** verifies both ARP registry entry/version AND target binary existence on disk.
+- **Enterprise Starter Kits (5) & Intune Proactive Remediations Library (20):** browseable directly from Home (`assets/kits/*.j365batch.json` and 20 pure-ASCII `Detect.ps1`/`Remediate.ps1` Endpoint Analytics packs).
+- **Automated Package Verification Suite (`Tests\Package.Tests.ps1` + `PackageHashManifest.json`):** generated in every package and automatically runnable in Windows Sandbox (`Test-PackageSuite`).
+- **Syntax-Highlighted PowerShell Studio (`AvalonEdit 6.3.1.120`):** live PowerShell syntax highlighting, line numbers, and inline Defender Shield audit in script previews and `RunPowerShell` action editing.
+- **Microsoft Intune Deploy Upgrades:** 4-way parallel Azure Blob chunked upload on PowerShell 7 (automatic PS 5.1 fallback), `uninstall` assignment intent, Exclusion Group (`-ExcludeGroupId`), Delivery Optimization priority (`-DeliveryOptimizationPriority foreground`), and `-EnforceSignatureCheck`.
+- **Headless DevOps CLI commands:** `--doctor`, `--audit <file|folder>`, `--sign <folder> --thumbprint <tp>`, and `--catalog-search <query>` with `--json` and `--out <file>`.
+- **Microsoft Store MSIX & Supply-Chain Hardening:** `store/Package.appxmanifest`, `tools/Build-Msix.ps1`, MSIX runtime container awareness (`GetCurrentPackageFullName`), `.github/workflows/msstore.yml`, `docs/MICROSOFT-STORE.md`, SPDX 2.3 SBOM (`sbom.spdx.json`), CodeQL workflow, and Dependabot.
+- **Curated catalog expanded from 175 to 254 enterprise applications.**
+
+### Fixed
+
+- **Eliminated AV / Defender heuristic false-positive triggers:** removed `HKLM:\...\CI\Policy` (`VerifiedAndReputablePolicyState`) & `CiTool.exe` modification from `Sandbox-Test.ps1`, replaced hidden `cmd.exe /c ... ping 127.0.0.1` self-delete loop in `InstallService.cs`, added `<CETCompat>true</CETCompat>` and `<Deterministic>true</Deterministic>`, and synchronized `app.manifest` version (`3.0.8.0`).
+- **Windows 11 25H2 (`W11_25H2`)** added to `PackageBuilder.MinimumOsOptions` so it is selectable in the UI.
+- **File detection `0.0.0.0` version bug:** `DetectionScript` now falls back to `$fv.FileVersion` / `$fv.ProductVersion` when numeric `FileMajorPart..FilePrivatePart` are all zero; closed all `RegistryKey` base handles in `try/finally` and optimized `ProductCode` detection to $O(1)$ subkey lookup.
+- **Smarter EXE uninstaller detection & deep icon rescue:** `Get-J365SilentSwitches` and `InstallerAnalyzer` now scan head + tail in ASCII and UTF-16LE (recognizing InstallShield, Advanced Installer/`Caphyon`, Squirrel, Velopack, Qt Installer, and 7-Zip SFX); `ImageTools` rescues 256px inner `.exe` icons from archive/NSIS installers via bundled 7-Zip.
+- **Unsigned 32-bit dependency exit codes:** `EditorView.IncludeDependencyAsync` now normalizes unsigned NTSTATUS/HRESULT codes to signed `Int32`.
+- **Graph bandwidth optimization:** OData type-cast `$select` query (`/mobileApps/microsoft.graph.win32LobApp?$select=...`) in `Publish-ToIntune.ps1` and `IntuneConnection.FindRelatedAppsAsync` with graceful fallback.
+- **Full `.j365batch.json` persistence:** batch kits now round-trip `Publish`, `IfExists`, `SupersedenceType`, `AssignIntent`, `AssignTo`, `GroupId`, `ExcludeGroupId`, and `SignScripts`.
+
 ## 3.0.7 - 2026-12-02
 
 A major update across PSAppDeployToolkit v4 actions, curated database coverage (175 applications), reusable batch deployment kits, Intune publishing & status diagnostics, installer analysis and UI/UX polish.

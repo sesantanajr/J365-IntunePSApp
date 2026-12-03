@@ -1,0 +1,17 @@
+{
+  "Schema": 1,
+  "Name": "Creative, PDF & Media Studio",
+  "Description": "Open-source graphic design, PDF editing, video recording and audio creation tools.",
+  "Apps": [
+    "GIMP.GIMP.3",
+    "Inkscape.Inkscape",
+    "OBSProject.OBSStudio",
+    "Audacity.Audacity",
+    "HandBrake.HandBrake",
+    "geeksoftwareGmbH.PDF24Creator"
+  ],
+  "DeployMode": "Notify",
+  "ExistingVersions": "KeepNewer",
+  "ForceReinstall": false,
+  "SignScripts": false
+}

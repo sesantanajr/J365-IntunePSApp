@@ -394,6 +394,10 @@ namespace J365.IntunePSApp.Views
             TxtData.Text = AppPaths.Data;
             TxtCatalogUrl.Text = c.CatalogUrl;
             TxtCatalogDays.Text = c.CatalogUpdateDays.ToString();
+            SelectTag(CmbPsadtChannel, string.IsNullOrWhiteSpace(c.PsadtChannel) ? "stable" : c.PsadtChannel);
+            ChkAutoSign.IsChecked = c.AutoSignPackages;
+            ChkGenTests.IsChecked = c.GeneratePesterTests;
+            PopulateSigningCerts(c.SigningCertThumbprint);
             _loading = false;
             UpdateInfo();
             UpdateIntuneStatus();
@@ -404,7 +408,7 @@ namespace J365.IntunePSApp.Views
         public void OnLanguageChanged()
         {
             _loading = true;
-            RefreshSelection(CmbUiLanguage, CmbStyle, CmbLanguage, CmbMode, CmbArch, CmbExisting);
+            RefreshSelection(CmbUiLanguage, CmbStyle, CmbLanguage, CmbMode, CmbArch, CmbExisting, CmbPsadtChannel);
             _loading = false;
             // The names of the colors (tooltips of the swatches) follow the language too.
             BuildSwatches();
@@ -589,6 +593,10 @@ namespace J365.IntunePSApp.Views
             c.OutputFolder = string.IsNullOrWhiteSpace(TxtOutput.Text) ? AppPaths.DefaultOutput : TxtOutput.Text.Trim().Trim('"');
             c.CatalogUrl = CatalogUrlFromField();
             c.CatalogUpdateDays = int.TryParse(TxtCatalogDays.Text, out var days) ? Math.Clamp(days, 1, 90) : 1;
+            c.PsadtChannel = TagOf(CmbPsadtChannel) is "preview" ? "preview" : "stable";
+            c.AutoSignPackages = ChkAutoSign.IsChecked == true;
+            c.GeneratePesterTests = ChkGenTests.IsChecked == true;
+            c.SigningCertThumbprint = TagOf(CmbSigningCert);
             // The connection to Intune is not part of these settings: the connection window and Disconnect change it.
             ConfigStore.Save();
             int applied = MainWindow.Current.Editor?.ApplyNewDefaults(before, c.NewPackage()) ?? 0;
@@ -618,6 +626,69 @@ namespace J365.IntunePSApp.Views
         private void OpenData_Click(object sender, RoutedEventArgs e) => Ui.OpenPath(AppPaths.Data);
         private void OpenLogs_Click(object sender, RoutedEventArgs e) => Ui.OpenPath(AppPaths.Logs);
         private void OpenTools_Click(object sender, RoutedEventArgs e) => Ui.OpenPath(AppPaths.Tools);
+
+        // ------------------------------------------------------------------ PSADT channel & Defender Shield signing
+
+        private void PopulateSigningCerts(string selectedThumbprint)
+        {
+            if (CmbSigningCert == null) return;
+            CmbSigningCert.Items.Clear();
+            CmbSigningCert.Items.Add(new ComboBoxItem { Tag = "", Content = T("Trust_CertNone") });
+            foreach (var cert in PackageSigner.ListCodeSigningCertificates())
+                CmbSigningCert.Items.Add(new ComboBoxItem { Tag = cert.Thumbprint, Content = cert.Display });
+            SelectTag(CmbSigningCert, selectedThumbprint ?? "");
+        }
+
+        private async void PsadtChannel_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || CmbPsadtChannel == null) return;
+            string ch = TagOf(CmbPsadtChannel) == "preview" ? "preview" : "stable";
+            ConfigStore.Current.PsadtChannel = ch;
+            ConfigStore.Save();
+            await Task.Run(() => ToolsService.SeedBundledPsadt(ch));
+            MainWindow.Current.UpdateToolsStatus();
+            UpdateInfo();
+        }
+
+        private void CreateSigningCert_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string cn = string.IsNullOrWhiteSpace(ConfigStore.Current.CompanyName)
+                    ? "J365 Intune Packaging Code Signing"
+                    : $"{ConfigStore.Current.CompanyName.Trim()} Intune Code Signing";
+                using var cert = PackageSigner.CreateSelfSignedCodeSigningCert(cn, validYears: 3);
+                ConfigStore.Current.SigningCertThumbprint = cert.Thumbprint;
+                ConfigStore.Save();
+                PopulateSigningCerts(cert.Thumbprint);
+                Ui.Info(T("Trust_CertCreated", cert.Subject, cert.Thumbprint));
+            }
+            catch (Exception ex) { Ui.Error(ex.Message); }
+        }
+
+        private void ExportSigningCer_Click(object sender, RoutedEventArgs e)
+        {
+            string tp = TagOf(CmbSigningCert);
+            if (string.IsNullOrWhiteSpace(tp)) { Ui.Warn(T("Trust_SelectCertFirst")); return; }
+            var dlg = new SaveFileDialog { Filter = "Certificate (*.cer)|*.cer", FileName = "J365-Intune-CodeSigning.cer" };
+            if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+            try
+            {
+                string guide = PackageSigner.ExportPublicCerAndGuide(tp, dlg.FileName);
+                Ui.Info(T("Trust_CerExported", dlg.FileName, guide));
+                Ui.RevealFile(dlg.FileName);
+            }
+            catch (Exception ex) { Ui.Error(ex.Message); }
+        }
+
+        private void RefreshSigningCerts_Click(object sender, RoutedEventArgs e) => PopulateSigningCerts(TagOf(CmbSigningCert));
+
+        private void TrustDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new TrustDiagnosticsDialog();
+            Ui.SetOwner(dlg);
+            dlg.ShowDialog();
+        }
 
         // ------------------------------------------------------------------ database
 

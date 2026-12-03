@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — User manual
 
-From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.0.7** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI.
+From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.0.8** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI.
 
 | You want to… | Go to |
 | --- | --- |
@@ -24,11 +24,11 @@ From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32
 
 1. Download `J365-IntunePSApp-<version>-win-x64.zip` from the [latest release](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest), extract it and run **`J365.IntunePSApp.exe`**. The .NET runtime is included; nothing else is needed. Optionally check the file against `SHA256SUMS.txt` of the release.
 2. The executable is not code-signed yet: Windows SmartScreen may say *Windows protected your PC* — **More info > Run anyway**. Smart App Control or an App Control policy may block it entirely; see [SIGNING.md](SIGNING.md).
-3. On the first start the application downloads and verifies what it needs: the **application database** (built every day from winget), the official **PSAppDeployToolkit** template (its Authenticode signature is checked) and Microsoft's **IntuneWinAppUtil** (also signature-checked; optional — the application has a compatible packager of its own).
+3. On the first start the application runs offline out of the box: the **16,500+ application database**, **PSAppDeployToolkit 4.1.8 (Stable)** + **4.2.0-rc2 (Preview)**, **PowerShell 7.7**, **PSScriptAnalyzer**, **Pester**, **WiX 3.14**, **7-Zip**, **lessmsi**, **5 Starter Kits**, and **20 Proactive Remediations** are pre-bundled and seeded automatically into your data folder. Microsoft's optional **IntuneWinAppUtil** can still be downloaded if preferred (the built-in packager requires no download).
 
 ![First start: every dependency downloaded and verified](screenshots/en/setup.png)
 
-**Portable or installed.** Unzipped in a folder you can write to, the application is *portable*: its data stays in `IntunePSApp-Data` next to the executable. **Settings > General > Install for my user** copies it to `%LOCALAPPDATA%\Programs\J365 IntunePSApp` (Start menu, *Installed apps*, no administrator rights), with its data in `%LOCALAPPDATA%\J365\IntunePSApp`.
+**Portable, installed, or Microsoft Store (MSIX).** Unzipped in a folder you can write to, the application is *portable*: its data stays in `IntunePSApp-Data` next to the executable. **Settings > General > Install for my user** copies it to `%LOCALAPPDATA%\Programs\J365 IntunePSApp` (Start menu, *Installed apps*, no administrator rights), with its data in `%LOCALAPPDATA%\J365\IntunePSApp`. When installed via the **Microsoft Store / MSIX** package ([MICROSOFT-STORE.md](MICROSOFT-STORE.md)), user data lives automatically in `%LOCALAPPDATA%\J365\IntunePSApp` and updates are managed by Windows.
 
 **Language and theme** switch live at the bottom of the sidebar (**EN / PT**, sun/moon).
 
@@ -38,7 +38,7 @@ From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32
 
 ![Home: database, packages, toolkit and Intune connection at a glance](screenshots/en/home.png)
 
-- **Search the catalog** or **Package an installer** (you can also drag an `.msi`/`.exe` onto the window).
+- **Search the catalog**, **Package an installer** (drag an `.msi`/`.exe` onto the window), **Starter Kits** (5 pre-built enterprise batch bundles), or **Proactive Remediations** (20 ready-to-deploy Intune Detect+Remediate script pairs).
 - Four indicators: applications in the database, packages created, PSAppDeployToolkit version and the Intune connection.
 - Notices appear here when something needs attention: a new version of the application, a newer toolkit, packages whose application has a newer version in the database.
 - **Recent packages** reopens your last work.
@@ -50,7 +50,7 @@ Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog · **Ctrl
 ![Catalog: results, installers and the curated knowledge of 7-Zip](screenshots/en/catalog.png)
 
 1. Type a name, publisher or winget ID, and filter with **All**, **Curated**, **MSI** or **EXE**. **Supported only** hides formats that cannot be packaged (MSIX, ZIP, portable) and the applications whose vendor link is dead (the database checks the links every day and, when the newest version in winget has a broken link, uses the earlier one that works); the line above the results says how many it hid.
-2. Pick a result: the details list every **installer** (architecture, type, scope, language and the **silent switches** that will be used), the license, the curation of Jornada 365 (175 enterprise applications with processes to close, name in *Installed apps*, silent install/uninstall switches and notes) and the dependencies. Click the winget ID badge to copy it.
+2. Pick a result: the details list every **installer** (architecture, type, scope, language and the **silent switches** that will be used), the license, the curation of Jornada 365 (254 enterprise applications with processes to close, name in *Installed apps*, silent install/uninstall switches and notes) and the dependencies. Click the winget ID badge to copy it.
 3. **Download and package** downloads the installer from the vendor's official address, checks its SHA256 against the winget manifest and opens it in the editor already filled in. **Add to batch** queues it for [batch deploy](#8-batch-deploy), and **Load kit** reopens a saved `.j365batch.json` selection.
 
 **Apps of the Microsoft Store.** The search also asks the Microsoft Store live, by name or by product ID (for example `9PM860492SZD`). These apps are not packaged: they are published to Intune as **Microsoft Store app (new)** — Intune installs them from the Store and keeps them updated — alone or in a batch.
@@ -63,7 +63,7 @@ The editor has eight steps. The header shows the application, the project file a
 
 ![Step 1: the installer analysed and recognised in the database](screenshots/en/installer.png)
 
-Drop an `.msi`/`.exe`, use **Browse for a file...** or **Pick from the catalog**. The analysis reads the MSI properties or the technology of the setup (Inno Setup, NSIS, WiX Burn, InstallShield…), checks the digital signature and looks for the file in the database by its SHA256 (identical file), product code or name. A recognised installer fills in the switches, processes, detection and uninstall data automatically.
+Drop an `.msi`/`.exe`, use **Browse for a file...**, **Pick from the catalog**, or click **Wrap portable → MSI** to convert a portable `.zip`, `.7z`, `.exe` or folder into a native Windows Installer `.msi` using the bundled WiX 3.14 compiler. The analysis reads the MSI properties or the technology of the setup (Inno Setup, NSIS, WiX Burn, InstallShield, Install4j, Squirrel, Velopack, 7-Zip SFX, Qt Installer…), checks the digital signature and looks for the file in the database by its SHA256 (identical file), product code or name. A recognised installer fills in the switches, processes, detection and uninstall data automatically.
 
 Turn on **Include every file of the installer folder** for setups that need their `.cab`, `.mst` or configuration files.
 
@@ -96,7 +96,7 @@ The preview switches between the moments of the installation — **App open**, *
 
 ![Step 4: ready-made actions before and after installing or uninstalling](screenshots/en/actions.png)
 
-Ready-made actions (18 in 3.0.7), each in its phase (*before/after install*, *before/after uninstall*): install a dependency, uninstall another application, remove or create shortcuts, copy files (also to every user profile), extract a `.zip` archive, delete files and folders, set or remove registry values (also in `HKCU` across every user profile and the Default profile via `Invoke-ADTAllUsersRegistryAction`), import a `.reg` file, stop processes, stop or start services (and set their startup type), disable a scheduled task, set environment variables, run a program or PowerShell, show a message, wait. Double-click an action to edit it, or filter the action picker by keyword. Extra files go with the package (`SupportFiles`).
+Ready-made actions (23 in 3.0.8), each in its phase (*before/after install*, *before/after uninstall*): install a dependency, uninstall another application, remove or create shortcuts, copy files (also to every user profile), extract a `.zip` archive, delete files and folders, set or remove registry values (also in `HKCU` across every user profile and the Default profile via `Invoke-ADTAllUsersRegistryAction`), import a `.reg` file, stop processes, stop or start services (and set their startup type), disable a scheduled task, set environment variables, **add or remove Windows Firewall rules**, **install a certificate** (`.cer`/`.crt`), **install a font** (`.ttf`/`.otf`), **remove an AppX/MSIX package**, run a program or PowerShell (with AvalonEdit syntax highlighting and Defender Shield audit), show a message, wait. Double-click an action to edit it, or filter the action picker by keyword. Extra files go with the package (`SupportFiles`).
 
 ### Step 5 — Uninstall
 
@@ -114,7 +114,7 @@ Ready-made actions (18 in 3.0.7), each in its phase (*before/after install*, *be
 
 ![Step 6: detection by name and version, product code or file, and the package mark](screenshots/en/detection.png)
 
-Intune runs the detection rule before and after installing. Detect by **name and minimum version** in *Installed apps* (recommended), by **MSI product code** or by a **file** (with an optional minimum version).
+Intune runs the detection rule before and after installing. Detect by **name and minimum version** in *Installed apps* (recommended), by **MSI product code**, by a **file** (with an optional minimum version), or by **composite Registry + File** (`RegistryAndFile`, requiring both the Installed Apps entry and a specific file/version).
 
 **Require the mark of this package**: the package writes `HKLM\SOFTWARE\J365\IntunePSApp\Apps\<app>` when it finishes, and the detection requires it. A copy installed by hand or by another tool therefore counts as *not installed*, so Intune runs your package there, which handles the installed versions as set in step 5. A copy installed by an earlier package of this app already has the mark and counts as installed — to reinstall on those devices too, turn on **Reinstall also where the app is already installed** (step 5). **Test on this computer** runs the rule here; **View the script** shows exactly what Intune will run.
 
@@ -138,6 +138,7 @@ While it works, the editor shows the real percentage and the time left — also 
 <Packages>\7-Zip_26.06\
   Package\        PSAppDeployToolkit + Invoke-AppDeployToolkit.ps1 + Files\ (installer)
   Intune\         7-Zip_26.06.intunewin, Detection_*.ps1, instructions (HTML/TXT), intune-app.json, Publish-ToIntune.ps1
+  Tests\          Package.Tests.ps1 (Pester suite), PackageHashManifest.json (SHA-256)
   Sandbox\        Windows Sandbox test
   project.json    every option, to reopen or rebuild
   build.log
@@ -182,7 +183,7 @@ When something fails, the window says why and what to do (role not active in PIM
 
 - **If an app with this name already exists**: *Ask* lists the apps of the tenant named like this one. Choose to **update** one of them (it keeps its assignments and gets the new content at once), to publish a **new app that supersedes** the earlier version (new in 2.8), or to create another app. Only an app with exactly this name is preselected.
 - **An app of the same product under another name** is in the list too: since 3.0.6 the package mark goes into the notes of the app in Intune. Creating another app asks for confirmation, because two apps of the same product assigned to the same devices compete for Windows Installer and one satisfies the detection of the other.
-- **Assignment**: none (assign it later in Intune — recommended), *available* or *required*, for a group, all users or all devices. A broad *required* assignment asks for confirmation.
+- **Assignment**: none (assign it later in Intune — recommended), *available*, *required*, or *uninstall*, for a group, all users or all devices, with an optional **Entra ID exclusion group** and **Delivery Optimization priority** (`notConfigured` or `foreground`). A broad *required* assignment asks for confirmation.
 - **Advanced options**: **Run in a PowerShell window**, or **Copy command** to run `Publish-ToIntune.ps1` yourself (it works without the application too).
 - **Validate package** checks everything without connecting.
 
@@ -235,7 +236,7 @@ Every package of the output folder, newest first (or *Name A–Z*, *Updates firs
 | **Company** | Company name, logo, accent color and dialog style of new packages. |
 | **Defaults** | Type of installation (silent or with notification), countdown, blocking, disk check, what to do with the versions already installed (remove any version, keep a newer one or install over) and if the removal fails, messages, preferred architecture and installer language. |
 | **Microsoft Intune** | The connection: account or certificate, tenant, subscription check, renew the certificate, disconnect. |
-| **Components** | The application database (**Update address**, how often it is checked, **Download again**, **Import file (offline)...**), PSAppDeployToolkit and IntuneWinAppUtil. |
+| **Components** | The application database (**Update address**, how often it is checked, **Download again**, **Import file (offline)...**), **PSAppDeployToolkit channel** (Stable 4.1.8 or Preview 4.2 `.7z`), **Defender Shield & Code Signing** (select or generate a local Authenticode certificate, export `.cer` for Intune Trusted Publishers, open Trust & Antivirus Diagnostics), and IntuneWinAppUtil. |
 | **About** | Version, signature of the executable, author and licenses. |
 
 ![Settings > General](screenshots/en/settings.png)
@@ -260,8 +261,9 @@ A release published less than a minute or two ago may not show yet: if a version
 J365.IntunePSApp.exe --build <project.json|installer> [--out <folder>] [--native]
 J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [--mode Silent|Notify] [--company <name>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <folder>]
                      [--publish [--if-exists Update|Supersede|CreateNew|Fail [--supersedence Update|Replace]]
-                                [--assign none|available|required] [--assign-to AllUsers|AllDevices|Group] [--group <id>]]
+                                [--assign none|available|required|uninstall] [--assign-to AllUsers|AllDevices|Group] [--group <id>] [--exclude-group <id>]]
 J365.IntunePSApp.exe --sandbox <package folder>
+J365.IntunePSApp.exe --doctor | --audit <script.ps1|package folder> | --sign <package folder> [--thumbprint <hex>] | --catalog-search <query>
 J365.IntunePSApp.exe --setup | --update-catalog [--force] | --update [--check]
 J365.IntunePSApp.exe --install [--desktop-shortcut] [--quiet] | --uninstall [--purge] [--quiet]
 J365.IntunePSApp.exe --version | --help

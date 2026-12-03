@@ -23,10 +23,13 @@ namespace J365.IntunePSApp.Core
             ["NSIS"] = ("/S", "/S"),
             ["Inno Setup"] = ("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
             ["WiX Burn"] = ("/quiet /norestart", "/uninstall /quiet /norestart"),
-            ["InstallShield"] = ("/s /v\"/qn REBOOT=ReallySuppress\"", ""),
-            ["Advanced Installer"] = ("/exenoui /qn /norestart", ""),
+            ["InstallShield"] = ("/s /v\"/qn REBOOT=ReallySuppress\"", "/s /sms"),
+            ["Advanced Installer"] = ("/exenoui /qn /norestart", "/x // /qn"),
             ["Install4j"] = ("-q", "-q"),
-            ["Squirrel"] = ("--silent", ""),
+            ["Squirrel"] = ("--silent", "--uninstall -s"),
+            ["Velopack"] = ("--silent", "--uninstall --silent"),
+            ["7-Zip SFX"] = ("-y", ""),
+            ["Qt Installer"] = ("--accept-licenses --default-answer --confirm-command install", "--default-answer --confirm-command purge"),
             [TechUnknown] = ("", ""),
         };
 
@@ -39,10 +42,13 @@ namespace J365.IntunePSApp.Core
         {
             ("Inno Setup", new[] { "Inno Setup", "InnoSetupLdrWindow" }),
             ("NSIS", new[] { "Nullsoft", "NSIS Error", "NullsoftInst" }),
-            ("InstallShield", new[] { "InstallShield" }),
+            ("InstallShield", new[] { "InstallShield", "InstallShield(R)" }),
             ("Advanced Installer", new[] { "Advanced Installer", "Caphyon" }),
             ("Install4j", new[] { "install4j" }),
+            ("Velopack", new[] { "Velopack", "velopack.io" }),
             ("Squirrel", new[] { "SquirrelSetup", "Squirrel.Windows", "Squirrel installer" }),
+            ("Qt Installer", new[] { "QtInstallerFramework", "QInstaller::" }),
+            ("7-Zip SFX", new[] { ";!@Install@!UTF-8!", "7zS.sfx", "7zSD.sfx" }),
         };
 
         public static string TechnologyLabel(string tech) => tech switch
@@ -63,6 +69,9 @@ namespace J365.IntunePSApp.Core
             "Advanced Installer" => T("Tech_Note_AdvancedInstaller"),
             "Install4j" => T("Tech_Note_Install4j"),
             "Squirrel" => T("Tech_Note_Squirrel"),
+            "Velopack" => T("Tech_Note_Squirrel"),
+            "7-Zip SFX" => T("Tech_Note_Unknown"),
+            "Qt Installer" => T("Tech_Note_Unknown"),
             _ => T("Tech_Note_Unknown")
         };
 
@@ -127,7 +136,7 @@ namespace J365.IntunePSApp.Core
                         if (info.Technology == TechUnknown) unknownNote = note;
                         info.Notes.Add(note);
                         info.UninstallPattern = Names.NamePattern(info.AppName);
-                        if (info.Technology == "Squirrel") info.InstallBehavior = "User";
+                        if (info.Technology == "Squirrel" || info.Technology == "Velopack") info.InstallBehavior = "User";
                         break;
                     }
                 default:
@@ -212,26 +221,42 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public static string DetectTechnology(string path, FileVersionInfo vi)
         {
-            byte[] buf;
-            int read = 0;
+            byte[] head;
+            int headRead = 0;
+            byte[] tail = Array.Empty<byte>();
+            int tailRead = 0;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
                 int len = (int)Math.Min(fs.Length, 16 * 1024 * 1024);
-                buf = new byte[len];
+                head = new byte[len];
                 int n;
-                while (read < len && (n = fs.Read(buf, read, len - read)) > 0) read += n;
+                while (headRead < len && (n = fs.Read(head, headRead, len - headRead)) > 0) headRead += n;
+                if (fs.Length > len)
+                {
+                    int tLen = (int)Math.Min(fs.Length - len, 512 * 1024);
+                    tail = new byte[tLen];
+                    fs.Seek(-tLen, SeekOrigin.End);
+                    while (tailRead < tLen && (n = fs.Read(tail, tailRead, tLen - tailRead)) > 0) tailRead += n;
+                }
             }
             string meta = $"{vi?.Comments} | {vi?.FileDescription} | {vi?.ProductName} | {vi?.LegalCopyright}";
 
-            if (ContainsBytes(buf, read, Encoding.ASCII.GetBytes(".wixburn"))) return "WiX Burn";
+            bool HasMarker(string marker)
+            {
+                if (meta.Contains(marker, StringComparison.OrdinalIgnoreCase)) return true;
+                var ascii = Encoding.ASCII.GetBytes(marker);
+                var utf16 = Encoding.Unicode.GetBytes(marker);
+                return ContainsBytes(head, headRead, ascii)
+                    || ContainsBytes(head, headRead, utf16)
+                    || (tailRead > 0 && (ContainsBytes(tail, tailRead, ascii) || ContainsBytes(tail, tailRead, utf16)));
+            }
+
+            if (HasMarker(".wixburn")) return "WiX Burn";
             foreach (var (tech, markers) in TechSignatures)
             {
                 foreach (var marker in markers)
                 {
-                    if (meta.Contains(marker, StringComparison.Ordinal)
-                        || ContainsBytes(buf, read, Encoding.ASCII.GetBytes(marker))
-                        || ContainsBytes(buf, read, Encoding.Unicode.GetBytes(marker)))
-                        return tech;
+                    if (HasMarker(marker)) return tech;
                 }
             }
             return TechUnknown;

@@ -27,7 +27,7 @@ namespace J365.IntunePSApp
         public static bool HasArg(string name) => Args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Command-line switches that run without opening the main window.</summary>
-        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch" };
+        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch", "--doctor", "--audit", "--sign", "--catalog-search" };
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -149,6 +149,9 @@ namespace J365.IntunePSApp
                 if (HasArg("--install")) return CliInstall();
                 if (HasArg("--uninstall")) return CliUninstall();
                 if (HasArg("--sandbox")) return CliSandbox();
+                if (HasArg("--doctor")) return CliDoctor();
+                if (HasArg("--audit")) return CliAudit();
+                if (HasArg("--sign")) return CliSign();
                 // Network/build work runs off the UI thread: awaiting on the dispatcher while blocking it would deadlock.
                 return Task.Run(RunCliWork).GetAwaiter().GetResult();
             }
@@ -157,6 +160,60 @@ namespace J365.IntunePSApp
                 Console.WriteLine(T("Cli_Error", ex.Message));
                 return 1;
             }
+        }
+
+        private static int CliDoctor()
+        {
+            var r = SecurityAuditor.DiagnoseEnvironment();
+            string output = HasArg("--json")
+                ? System.Text.Json.JsonSerializer.Serialize(r, Json.Options)
+                : $"J365 IntunePSApp {r.AppVersion}\nMode: {(r.IsMsixPackaged ? "MSIX" : r.IsPortable ? "Portable" : "Installed")}\nBinary signed: {r.AppBinarySigned} ({r.AppSigner})\nPowerShell LanguageMode: {r.PowerShellLanguageMode}\nBundled PS 7.7: {r.HasBundledPwsh} | PSScriptAnalyzer: {r.HasBundledScriptAnalyzer} | Pester: {r.HasBundledPester} | WiX 3.14: {r.HasBundledWix} | 7-Zip: {r.HasBundled7Zip} | lessmsi: {r.HasBundledLessMsi}\nOffline Catalog: {r.HasBundledOfflineCatalog} | Code Signing Certs: {r.AvailableCodeSigningCerts}";
+            WriteCliOutput(output);
+            return 0;
+        }
+
+        private static int CliAudit()
+        {
+            string target = Arg("--audit");
+            if (string.IsNullOrWhiteSpace(target) || (!File.Exists(target) && !Directory.Exists(target)))
+            {
+                Console.WriteLine("Usage: --audit <script.ps1|package-folder> [--json] [--out <file>]");
+                return 2;
+            }
+            var files = Directory.Exists(target)
+                ? Directory.GetFiles(target, "*.ps1", SearchOption.AllDirectories)
+                : new[] { target };
+            var allFindings = new List<object>();
+            bool hasErr = false;
+            foreach (var f in files)
+            {
+                var rep = SecurityAuditor.AuditScriptFile(f);
+                if (rep.HasErrors) hasErr = true;
+                allFindings.Add(new { file = f, score = rep.Score, usedScriptAnalyzer = rep.UsedScriptAnalyzer, findings = rep.Findings });
+            }
+            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(allFindings, Json.Options));
+            return hasErr ? 1 : 0;
+        }
+
+        private static int CliSign()
+        {
+            string folder = Arg("--sign");
+            string thumb = Arg("--thumbprint") ?? ConfigStore.Current.SigningCertThumbprint;
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder) || string.IsNullOrWhiteSpace(thumb))
+            {
+                Console.WriteLine("Usage: --sign <package-folder> --thumbprint <cert-thumbprint>");
+                return 2;
+            }
+            var res = PackageSigner.SignPackageScripts(folder, thumb, ConfigStore.Current.SigningUseTimestamp ? ConfigStore.Current.SigningTimestampUrl : "");
+            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(res, Json.Options));
+            return res.Success ? 0 : 1;
+        }
+
+        private static void WriteCliOutput(string text)
+        {
+            Console.WriteLine(text);
+            if (Arg("--out") is string outFile && !string.IsNullOrWhiteSpace(outFile))
+                File.WriteAllText(outFile, text, TextFiles.Utf8NoBom);
         }
 
         private static int CliInstall()
@@ -287,6 +344,14 @@ namespace J365.IntunePSApp
                 if (DeployModes.IsKnown(manifest.DeployMode)) o.DeployMode = DeployModes.Normalize(manifest.DeployMode);
                 if (ExistingVersions.Normalize(manifest.ExistingVersions) is string mev) o.ExistingVersions = mev;
                 o.ForceReinstall = manifest.ForceReinstall;
+                o.SignScripts = manifest.SignScripts;
+                if (manifest.Publish) o.Publish = true;
+                if (!string.IsNullOrWhiteSpace(manifest.IfExists)) o.IfExists = manifest.IfExists;
+                if (!string.IsNullOrWhiteSpace(manifest.SupersedenceType)) o.SupersedenceType = manifest.SupersedenceType;
+                if (!string.IsNullOrWhiteSpace(manifest.AssignIntent)) o.AssignIntent = manifest.AssignIntent;
+                if (!string.IsNullOrWhiteSpace(manifest.AssignTo)) o.AssignTo = manifest.AssignTo;
+                if (!string.IsNullOrWhiteSpace(manifest.GroupId)) o.GroupId = manifest.GroupId;
+                if (!string.IsNullOrWhiteSpace(manifest.ExcludeGroupId)) o.ExcludeGroupId = manifest.ExcludeGroupId;
             }
             if (Arg("--company") is string company) o.CompanyName = company;
             if (Arg("--mode") is string mode)
@@ -348,6 +413,13 @@ namespace J365.IntunePSApp
                 }
 
                 if (HasArg("--batch")) return CliBatch();
+                if (HasArg("--catalog-search"))
+                {
+                    string q = Arg("--catalog-search") ?? "";
+                    var hits = CatalogService.Instance.Search(q, supportedOnly: false, max: 25).Select(a => new { a.Id, a.Name, a.Publisher, a.Version, a.HasCuration }).ToList();
+                    WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(hits, Json.Options));
+                    return 0;
+                }
 
                 string input = Arg("--build");
                 if (string.IsNullOrWhiteSpace(input) || !File.Exists(input)) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }

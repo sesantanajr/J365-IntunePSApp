@@ -448,7 +448,7 @@ namespace J365.IntunePSApp.Core
         /// Intune would report the installation as failed at every check); otherwise the name of the uninstallation.
         /// </summary>
         internal static string KeepPattern(PackageSettings s)
-            => (s.DetectionMethod == "Registry" && !string.IsNullOrWhiteSpace(s.DetectionNamePattern) ? s.DetectionNamePattern
+            => ((s.DetectionMethod == "Registry" || s.DetectionMethod == "RegistryAndFile") && !string.IsNullOrWhiteSpace(s.DetectionNamePattern) ? s.DetectionNamePattern
                 : string.IsNullOrWhiteSpace(s.UninstallPattern) ? s.DetectionNamePattern : s.UninstallPattern)?.Trim() ?? "";
 
         private static List<string> UninstallBody(PackageSettings s)
@@ -477,7 +477,15 @@ namespace J365.IntunePSApp.Core
             L.Add("    }");
             L.Add("    foreach ($installedCopy in $installedCopies)");
             L.Add("    {");
-            L.Add("        Remove-J365InstalledCopy -Application $installedCopy");
+            L.Add("        try");
+            L.Add("        {");
+            L.Add("            Remove-J365InstalledCopy -Application $installedCopy");
+            L.Add("        }");
+            L.Add("        catch");
+            L.Add("        {");
+            L.Add($"            if (Test-J365InstallerBusy) {{ Exit-J365Deployment -ExitCode {ExitRetry} -Message ('The uninstaller failed while Windows Installer was busy: ' + $_.Exception.Message + '. Intune tries again') }}");
+            L.Add("            throw");
+            L.Add("        }");
             L.Add("    }");
             L.Add("");
             L.AddRange(VerifyRemovedLines());
@@ -648,7 +656,7 @@ namespace J365.IntunePSApp.Core
                 "    if ([System.String]::IsNullOrWhiteSpace($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }",
                 "    try",
                 "    {",
-                "        ## NSIS (Nullsoft): the uninstaller carries the name of its stub in the manifest, and takes /S.",
+                "        ## Scans the first 4 MB (and last 512 KB when larger) in both ASCII and UTF-16LE for known uninstaller stubs.",
                 "        $stream = [System.IO.File]::Open($file, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)",
                 "        try",
                 "        {",
@@ -660,15 +668,39 @@ namespace J365.IntunePSApp.Core
                 "                if ($count -le 0) { break }",
                 "                $read += $count",
                 "            }",
+                "            $tail = $null; $tailRead = 0",
+                "            if ($stream.Length -gt $buffer.Length)",
+                "            {",
+                "                $tailLen = [System.Int32][System.Math]::Min($stream.Length - $buffer.Length, 524288)",
+                "                $tail = New-Object -TypeName 'System.Byte[]' -ArgumentList $tailLen",
+                "                $null = $stream.Seek(-$tailLen, [System.IO.SeekOrigin]::End)",
+                "                while ($tailRead -lt $tailLen)",
+                "                {",
+                "                    $count = $stream.Read($tail, $tailRead, $tailLen - $tailRead)",
+                "                    if ($count -le 0) { break }",
+                "                    $tailRead += $count",
+                "                }",
+                "            }",
                 "        }",
                 "        finally",
                 "        {",
                 "            $stream.Dispose()",
                 "        }",
                 "        $text = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $read)",
-                "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst')) { return '/S' }",
-                "        if ($text.Contains('.wixburn')) { return '/uninstall /quiet /norestart' }",
-                "        if ($text.Contains('install4j')) { return '-q' }",
+                "        $utext = [System.Text.Encoding]::Unicode.GetString($buffer, 0, $read)",
+                "        if ($tailRead -gt 0)",
+                "        {",
+                "            $text += [System.Text.Encoding]::ASCII.GetString($tail, 0, $tailRead)",
+                "            $utext += [System.Text.Encoding]::Unicode.GetString($tail, 0, $tailRead)",
+                "        }",
+                "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst') -or $utext.Contains('NullsoftInst')) { return '/S' }",
+                "        if ($text.Contains('.wixburn') -or $utext.Contains('.wixburn')) { return '/uninstall /quiet /norestart' }",
+                "        if ($text.Contains('install4j') -or $utext.Contains('install4j')) { return '-q' }",
+                "        if ($text.Contains('Inno Setup') -or $utext.Contains('Inno Setup')) { return " + Lit(InnoSilentSwitches) + " }",
+                "        if ($text.Contains('Velopack') -or $utext.Contains('Velopack')) { return '--uninstall --silent' }",
+                "        if ($text.Contains('Squirrel.Windows') -or $text.Contains('SquirrelSetup') -or $utext.Contains('Squirrel.Windows')) { return '--uninstall -s' }",
+                "        if ($text.Contains('Caphyon') -or $utext.Contains('Caphyon') -or $utext.Contains('Advanced Installer')) { return '/x // /qn' }",
+                "        if ($text.Contains('InstallShield') -or $utext.Contains('InstallShield')) { return '/s /sms' }",
                 "    }",
                 "    catch",
                 "    {",
@@ -938,18 +970,25 @@ function Test-PackageMark
     # The package writes this key when the installation finishes. A mark of any version counts: the version is checked
     # on the installed application, which may have updated itself since an older package wrote the mark.
     $base = " + MarkHive(s) + @"
-    $k = $base.OpenSubKey($MarkPath)
-    if (-not $k) { return $false }
-    $round = [string]$k.GetValue('ReinstallRound')
-    $k.Close()
-    # Reinstall also where the application already is: only the mark of this round counts.
-    if ($RequiredRound -and $round -ne $RequiredRound) { return $false }
-    return $true
+    try
+    {
+        $k = $base.OpenSubKey($MarkPath)
+        if (-not $k) { return $false }
+        try
+        {
+            $round = [string]$k.GetValue('ReinstallRound')
+        }
+        finally { $k.Close() }
+        # Reinstall also where the application already is: only the mark of this round counts.
+        if ($RequiredRound -and $round -ne $RequiredRound) { return $false }
+        return $true
+    }
+    finally { $base.Close() }
 }
 ");
             if (s.DetectionMethod == "File")
             {
-                sb.AppendLine("# Rule: the file exists (and its file version is equal to or higher than the minimum).");
+                sb.AppendLine("# Rule: the file exists (and its file/product version is equal to or higher than the minimum).");
                 sb.AppendLine($"$FilePath = [Environment]::ExpandEnvironmentVariables({AsciiExpression(s.DetectionFilePath)})");
                 sb.AppendLine(@"
 function Find-Application
@@ -957,27 +996,22 @@ function Find-Application
     if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $null }
     $fv = (Get-Item -LiteralPath $FilePath).VersionInfo
     $installed = '{0}.{1}.{2}.{3}' -f $fv.FileMajorPart, $fv.FileMinorPart, $fv.FileBuildPart, $fv.FilePrivatePart
+    if ($installed -eq '0.0.0.0')
+    {
+        if (-not [string]::IsNullOrWhiteSpace($fv.FileVersion)) { $installed = $fv.FileVersion.Trim() }
+        elseif (-not [string]::IsNullOrWhiteSpace($fv.ProductVersion)) { $installed = $fv.ProductVersion.Trim() }
+    }
     if (Test-VersionOk $installed) { return ""$FilePath ($installed)"" }
+    if (-not [string]::IsNullOrWhiteSpace($fv.ProductVersion) -and (Test-VersionOk $fv.ProductVersion.Trim())) { return ""$FilePath ($($fv.ProductVersion.Trim()))"" }
     return $null
 }");
             }
-            else
+            else if (s.DetectionMethod == "ProductCode")
             {
-                string match;
-                if (s.DetectionMethod == "ProductCode")
-                {
-                    string code = (s.MsiProductCode ?? "").Trim();
-                    if (Guid.TryParse(code, out var g)) code = g.ToString("B").ToUpperInvariant();
-                    sb.AppendLine("# Rule: the uninstall key (product code) exists (and the version is equal to or higher than the minimum).");
-                    sb.AppendLine($"$ProductCode = {Lit(Ascii(code))}");
-                    match = "($sub -eq $ProductCode)";
-                }
-                else
-                {
-                    sb.AppendLine("# Rule: an installed program whose name matches the pattern (and its version is equal to or higher than the minimum).");
-                    sb.AppendLine($"$NamePattern = {Lit(AsciiWildcard(s.DetectionNamePattern))}");
-                    match = "($dn -and ($dn -like $NamePattern))";
-                }
+                string code = (s.MsiProductCode ?? "").Trim();
+                if (Guid.TryParse(code, out var g)) code = g.ToString("B").ToUpperInvariant();
+                sb.AppendLine("# Rule: the uninstall key (product code) exists (and the version is equal to or higher than the minimum).");
+                sb.AppendLine($"$ProductCode = {Lit(Ascii(code))}");
                 sb.AppendLine($"$IncludeCurrentUser = {(s.InstallBehavior == "User" ? "$true" : "$false")}");
                 sb.AppendLine(@"
 function Find-Application
@@ -990,23 +1024,74 @@ function Find-Application
     foreach ($t in $targets)
     {
         $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($t[0], $t[1])
-        $key = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
-        if (-not $key) { continue }
-        foreach ($sub in $key.GetSubKeyNames())
+        try
         {
-            $k = $key.OpenSubKey($sub)
+            $k = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\' + $ProductCode)
             if (-not $k) { continue }
-            $dn = [string]$k.GetValue('DisplayName')
-            $dv = [string]$k.GetValue('DisplayVersion')
-            $k.Close()
-            if (" + match + @" -and (Test-VersionOk $dv))
+            try
             {
-                $key.Close()
+                $dn = [string]$k.GetValue('DisplayName')
+                $dv = [string]$k.GetValue('DisplayVersion')
+            }
+            finally { $k.Close() }
+            if (Test-VersionOk $dv)
+            {
+                if (-not $dn) { $dn = $ProductCode }
                 if ($dv -and -not $dn.Contains($dv)) { return ""$dn $dv"" }
                 return $dn
             }
         }
-        $key.Close()
+        finally { $base.Close() }
+    }
+    return $null
+}");
+            }
+            else
+            {
+                bool composite = s.DetectionMethod == "RegistryAndFile";
+                sb.AppendLine(composite
+                    ? "# Rule (Composite): an installed program matches the pattern + version AND the target file exists on disk."
+                    : "# Rule: an installed program whose name matches the pattern (and its version is equal to or higher than the minimum).");
+                sb.AppendLine($"$NamePattern = {Lit(AsciiWildcard(s.DetectionNamePattern))}");
+                if (composite) sb.AppendLine($"$FilePath = [Environment]::ExpandEnvironmentVariables({AsciiExpression(s.DetectionFilePath)})");
+                sb.AppendLine($"$IncludeCurrentUser = {(s.InstallBehavior == "User" ? "$true" : "$false")}");
+                sb.AppendLine(@"
+function Find-Application
+{" + (composite ? "\r\n    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $null }" : "") + @"
+    $targets = @(
+        @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64),
+        @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry32)
+    )
+    if ($IncludeCurrentUser) { $targets += ,@([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Default) }
+    foreach ($t in $targets)
+    {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($t[0], $t[1])
+        try
+        {
+            $key = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')
+            if (-not $key) { continue }
+            try
+            {
+                foreach ($sub in $key.GetSubKeyNames())
+                {
+                    $k = $key.OpenSubKey($sub)
+                    if (-not $k) { continue }
+                    try
+                    {
+                        $dn = [string]$k.GetValue('DisplayName')
+                        $dv = [string]$k.GetValue('DisplayVersion')
+                    }
+                    finally { $k.Close() }
+                    if (($dn -and ($dn -like $NamePattern)) -and (Test-VersionOk $dv))
+                    {
+                        if ($dv -and -not $dn.Contains($dv)) { return ""$dn $dv"" }
+                        return $dn
+                    }
+                }
+            }
+            finally { $key.Close() }
+        }
+        finally { $base.Close() }
     }
     return $null
 }");

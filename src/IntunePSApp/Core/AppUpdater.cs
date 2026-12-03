@@ -82,8 +82,8 @@ namespace J365.IntunePSApp.Core
             return null;
         }
 
-        /// <summary>False when this copy cannot replace itself (read-only folder): the release page is offered instead.</summary>
-        public static bool CanUpdateInPlace => CanWrite(Path.GetDirectoryName(AppPaths.ExePath));
+        /// <summary>False when this copy cannot replace itself (MSIX Store package or read-only folder).</summary>
+        public static bool CanUpdateInPlace => !AppPaths.IsMsixPackaged && CanWrite(Path.GetDirectoryName(AppPaths.ExePath));
 
         /// <summary>
         /// The latest release, asked past the caches of the network, from three places in turn:
@@ -284,13 +284,30 @@ namespace J365.IntunePSApp.Core
         {
             try
             {
+                bool hasRuntime = Directory.Exists(Path.Combine(folder, "runtime"));
+                bool hasBundled = Directory.Exists(Path.Combine(folder, "bundled"));
+                string fullFolder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 using var archive = ZipFile.OpenRead(zip);
                 foreach (var e in archive.Entries)
                 {
-                    if (e.Name.Length == 0 || e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase) || e.FullName.Contains('/')) continue;
-                    string dest = Path.Combine(folder, e.Name);
-                    if (!File.Exists(dest)) continue;
-                    try { e.ExtractToFile(dest, true); } catch { }
+                    if (e.Name.Length == 0 || e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!e.FullName.Contains('/') && !e.FullName.Contains('\\'))
+                    {
+                        string dest = Path.Combine(folder, e.Name);
+                        if (!File.Exists(dest)) continue;
+                        try { e.ExtractToFile(dest, true); } catch { }
+                    }
+                    else if ((hasRuntime && e.FullName.StartsWith("runtime/", StringComparison.OrdinalIgnoreCase))
+                        || (hasBundled && e.FullName.StartsWith("bundled/", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        try
+                        {
+                            string dest = ArchiveHelper.ResolveSafePath(fullFolder, e.FullName);
+                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                            e.ExtractToFile(dest, true);
+                        }
+                        catch { }
+                    }
                 }
             }
             catch { }

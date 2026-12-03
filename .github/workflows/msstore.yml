@@ -1,0 +1,67 @@
+name: Publish to Microsoft Store
+
+# Publishes the signed/built .msix from a GitHub Release directly to Microsoft Partner Center
+# using the official Microsoft Store Developer CLI (msstore).
+# One-time setup required by the project owner: see docs/MICROSOFT-STORE.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (for example v3.0.8)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish-store:
+    name: Submit MSIX to Microsoft Store
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Partner Center secrets
+        id: check
+        shell: pwsh
+        env:
+          SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          APP_ID: ${{ vars.MSSTORE_APP_ID }}
+        run: |
+          $ready = [bool]($env:SELLER_ID -and $env:TENANT_ID -and $env:CLIENT_ID -and $env:CLIENT_SECRET -and $env:APP_ID)
+          "ready=$($ready.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if (-not $ready) {
+            Write-Host "::warning::Microsoft Store Partner Center secrets are not configured yet. Follow docs/MICROSOFT-STORE.md to complete the one-time $0 individual account verification and configure MSSTORE_* secrets."
+          }
+
+      - name: Download MSIX from GitHub Release
+        if: steps.check.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force msix | Out-Null
+          gh release download "${{ inputs.tag }}" --pattern "*.msix" --dir msix
+          Get-ChildItem msix
+
+      - name: Setup Microsoft Store Developer CLI
+        if: steps.check.outputs.ready == 'true'
+        uses: microsoft/setup-msstore-cli@v1
+
+      - name: Configure and publish MSIX to Partner Center
+        if: steps.check.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+          TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          APP_ID: ${{ vars.MSSTORE_APP_ID }}
+        run: |
+          msstore reconfigure --tenantId "$env:TENANT_ID" --sellerId "$env:SELLER_ID" --clientId "$env:CLIENT_ID" --clientSecret "$env:CLIENT_SECRET"
+          $pkg = (Get-ChildItem msix/*.msix | Select-Object -First 1).FullName
+          msstore publish --appId "$env:APP_ID" --input "$pkg"

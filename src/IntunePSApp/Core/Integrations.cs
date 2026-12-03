@@ -240,11 +240,17 @@ namespace J365.IntunePSApp.Core
         public string IfExists { get; set; } = "Ask";
         /// <summary>With Supersede: Update (Intune installs over the earlier app) or Replace (Intune uninstalls it first).</summary>
         public string SupersedenceType { get; set; } = "Update";
-        /// <summary>none | available | required</summary>
+        /// <summary>none | available | required | uninstall</summary>
         public string AssignIntent { get; set; } = "none";
         /// <summary>AllUsers | AllDevices | Group</summary>
         public string AssignTo { get; set; } = "AllUsers";
         public string GroupId { get; set; } = "";
+        /// <summary>Optional Entra ID group GUID excluded from the assignment.</summary>
+        public string ExcludeGroupId { get; set; } = "";
+        /// <summary>notConfigured (default) or foreground (faster download priority via Delivery Optimization).</summary>
+        public string DeliveryOptimizationPriority { get; set; } = "notConfigured";
+        /// <summary>Enforce Authenticode signature verification on Detection_*.ps1 inside Intune.</summary>
+        public bool EnforceSignatureCheck { get; set; }
         /// <summary>Intune app to update with this package (a previous version), or to supersede; empty: looked up by name.</summary>
         public string AppId { get; set; } = "";
         /// <summary>Certificate of this computer: the script connects as the application (app-only) instead of a user.</summary>
@@ -370,6 +376,7 @@ namespace J365.IntunePSApp.Core
             if (o.AssignIntent != "none")
             {
                 if (o.AssignTo == "Group" && !IsGuid(o.GroupId)) return "Publish_InvalidGroup";
+                if (!string.IsNullOrWhiteSpace(o.ExcludeGroupId) && !IsGuid(o.ExcludeGroupId)) return "Publish_InvalidGroup";
                 // Intune has no "available" assignment for devices.
                 if (o.AssignIntent == "available" && o.AssignTo == "AllDevices") return "Publish_InvalidAssignment";
             }
@@ -385,11 +392,15 @@ namespace J365.IntunePSApp.Core
             if (o.IfExists is "Fail" or "Update" or "CreateNew" or "Supersede") sb.Append(" -IfExists ").Append(o.IfExists);
             // Update is the default of the script.
             if (o.IfExists == "Supersede" && o.SupersedenceType == "Replace") sb.Append(" -SupersedenceType Replace");
-            if (o.AssignIntent is "available" or "required")
+            if (o.AssignIntent is "available" or "required" or "uninstall")
             {
                 sb.Append(" -AssignIntent ").Append(o.AssignIntent).Append(" -AssignTo ").Append(o.AssignTo is "AllDevices" or "Group" ? o.AssignTo : "AllUsers");
                 if (o.AssignTo == "Group") sb.Append(" -GroupId ").Append(o.GroupId.Trim());
+                if (IsGuid(o.ExcludeGroupId)) sb.Append(" -ExcludeGroupId ").Append(Guid.Parse(o.ExcludeGroupId.Trim()).ToString());
+                if (string.Equals(o.DeliveryOptimizationPriority, "foreground", StringComparison.OrdinalIgnoreCase))
+                    sb.Append(" -DeliveryOptimizationPriority foreground");
             }
+            if (o.EnforceSignatureCheck) sb.Append(" -EnforceSignatureCheck");
             if (IsGuid(o.AppId)) sb.Append(" -AppId ").Append(Guid.Parse(o.AppId.Trim()).ToString());
             if (pause) sb.Append(" -Pause");
             // National clouds and test servers (the same variables the application uses for its own sign-in).
@@ -441,11 +452,16 @@ namespace J365.IntunePSApp.Core
             if (Check(o) != null || o.IfExists is not ("Update" or "CreateNew" or "Fail" or "Supersede")) throw new ArgumentException("Invalid publishing options.");
             string cancel = CancelFile(publishScript);
             try { if (File.Exists(cancel)) File.Delete(cancel); } catch { }
-            var psi = ToolsService.PowerShellStartInfo(Arguments(publishScript, o) + " -Force -CancelFile \"" + cancel + "\"");
+            string args = Arguments(publishScript, o) + " -Force -CancelFile \"" + cancel + "\"";
+            // Prefer bundled PowerShell 7 when present for 4x faster parallel HTTP/2 Azure Blob chunked uploads.
+            string pwsh = ToolsService.PreferredPwsh;
+            var psi = !string.IsNullOrEmpty(pwsh)
+                ? ToolsService.CreatePwshStartInfo(pwsh, args)
+                : ToolsService.PowerShellStartInfo(args);
             psi.WorkingDirectory = Path.GetDirectoryName(publishScript);
             psi.StandardOutputEncoding = Encoding.UTF8;
             psi.StandardErrorEncoding = Encoding.UTF8;
-            psi.Environment.Remove("PSModulePath");
+            if (string.IsNullOrEmpty(pwsh)) psi.Environment.Remove("PSModulePath");
             psi.Environment["J365_GRAPH_REFRESH_TOKEN"] = refreshToken ?? "";
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
             p.OutputDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) output?.Invoke(e.Data.TrimEnd()); };

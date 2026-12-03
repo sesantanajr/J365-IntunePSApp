@@ -1,0 +1,18 @@
+{
+  "Schema": 1,
+  "Name": "IT Admin & SysOps Toolkit",
+  "Description": "Remote management, SSH, network diagnostics, storage and password vault for IT operations teams.",
+  "Apps": [
+    "Microsoft.PowerShell",
+    "PuTTY.PuTTY",
+    "WinSCP.WinSCP",
+    "WiresharkFoundation.Wireshark",
+    "AntibodySoftware.WizTree",
+    "KeePassXCTeam.KeePassXC",
+    "mRemoteNG.mRemoteNG"
+  ],
+  "DeployMode": "Notify",
+  "ExistingVersions": "KeepNewer",
+  "ForceReinstall": false,
+  "SignScripts": false
+}

@@ -94,6 +94,16 @@ namespace J365.IntunePSApp.Core
                     Fields = { F("Name", required: true) } },
                 new ActionDef { Type = "SetEnvironment", Category = "System", Glyph = "",
                     Fields = { F("Name", required: true), F("Value") } },
+                new ActionDef { Type = "AddFirewallRule", Category = "System", Glyph = "",
+                    Fields = { F("Name", required: true), F("Direction", "choice", def: "Inbound", options: new[] { "Inbound", "Outbound" }), F("Action", "choice", def: "Allow", options: new[] { "Allow", "Block" }), F("Program"), F("Protocol", "choice", def: "TCP", options: new[] { "Any", "TCP", "UDP" }), F("Port") } },
+                new ActionDef { Type = "RemoveFirewallRule", Category = "System", Glyph = "", DefaultPhase = "PostUninstall",
+                    Fields = { F("Name", required: true) } },
+                new ActionDef { Type = "InstallCertificate", Category = "System", Glyph = "",
+                    Fields = { F("Source", required: true), F("Store", "choice", def: "TrustedPublisher", options: new[] { "TrustedPublisher", "Root", "My" }) } },
+                new ActionDef { Type = "InstallFont", Category = "System", Glyph = "",
+                    Fields = { F("Source", required: true), F("DisplayName") } },
+                new ActionDef { Type = "RemoveAppxPackage", Category = "Apps", Glyph = "", DefaultPhase = "PreInstall",
+                    Fields = { F("PackagePattern", required: true) } },
                 new ActionDef { Type = "RunProgram", Category = "Run", Glyph = "",
                     Fields = { F("Source", "choice", def: "Path", options: new[] { "Path", "Package" }), F("FilePath", required: true), F("Arguments"), F("IgnoreExitCode", "bool", def: "true") } },
                 new ActionDef { Type = "RunPowerShell", Category = "Run", Glyph = "",
@@ -139,6 +149,11 @@ namespace J365.IntunePSApp.Core
                 case "StartService": return $"{a.P("Name")} ({OptionLabel("StartService", "Mode", a.P("Mode"))})";
                 case "DisableScheduledTask": return a.P("Name");
                 case "SetEnvironment": return $"{a.P("Name")} = {a.P("Value")}";
+                case "AddFirewallRule": return $"{a.P("Name")} ({a.P("Direction")} {a.P("Action")})";
+                case "RemoveFirewallRule": return a.P("Name");
+                case "InstallCertificate": return $"{a.P("Source")} → LocalMachine\\{a.P("Store")}";
+                case "InstallFont": return a.P("Source");
+                case "RemoveAppxPackage": return a.P("PackagePattern");
                 case "RunProgram": return $"{a.P("FilePath")} {a.P("Arguments")}".Trim();
                 case "RunPowerShell": return FirstLine(a.P("Code"));
                 case "ShowMessage": return FirstLine(a.P("Text"));
@@ -165,6 +180,11 @@ namespace J365.IntunePSApp.Core
                 && !Regex.IsMatch(a.P("Key"), @"^(HKLM|HKCU|HKCR|HKU|HKEY_[A-Z_]+):?\\", RegexOptions.IgnoreCase)) errs.Add(T("Val_ActionRegistryKey"));
             if (a.Type == "SetUserRegistry" && string.IsNullOrWhiteSpace(NormalizeUserSubKey(a.P("SubKey")))) errs.Add(T("Val_ActionRegistryKey"));
             if (a.Type == "UninstallApp" && Regex.Replace(a.P("NamePattern"), @"[\*\?\s]", "").Length < 3) errs.Add(T("Val_PatternTooGeneric", a.P("NamePattern")));
+            if (a.Type == "RemoveAppxPackage" && Regex.Replace(a.P("PackagePattern"), @"[\*\?\s]", "").Length < 3) errs.Add(T("Val_PatternTooGeneric", a.P("PackagePattern")));
+            if (a.Type == "AddFirewallRule" && string.IsNullOrWhiteSpace(a.P("Program")) && string.IsNullOrWhiteSpace(a.P("Port")))
+                errs.Add(T("Val_ActionField", def.Label, def.Fields.First(f => f.Key == "Port").Label));
+            if (a.Type == "AddFirewallRule" && !string.IsNullOrWhiteSpace(a.P("Port")) && !Regex.IsMatch(a.P("Port").Trim(), @"^\d{1,5}(-\d{1,5})?(,\s*\d{1,5}(-\d{1,5})?)*$"))
+                errs.Add(T("Val_ActionField", def.Label, def.Fields.First(f => f.Key == "Port").Label));
             if (a.Type == "InstallDependency" && !ScriptGenerator.IsCodeList(a.P("SuccessCodes"))) errs.Add(T("Val_SuccessCodes"));
             // A number that cannot be read would silently become 0 in the registry.
             if ((a.Type == "SetRegistry" || a.Type == "SetUserRegistry") && a.P("Type") is "DWord" or "QWord" && !IsRegistryNumber(a.P("Value"))) errs.Add(T("Val_ActionRegistryNumber", a.P("Value")));
@@ -195,7 +215,7 @@ namespace J365.IntunePSApp.Core
             if (userContext)
             {
                 bool machineKey = (a.Type == "SetRegistry" || a.Type == "RemoveRegistry") && Regex.IsMatch(a.P("Key").Trim(), @"^(HKLM|HKEY_LOCAL_MACHINE)", RegexOptions.IgnoreCase);
-                if (machineKey || a.Type is "StopService" or "StartService" or "DisableScheduledTask" or "CopyToUserProfiles" or "SetUserRegistry" or "InstallDependency" or "ImportRegFile")
+                if (machineKey || a.Type is "StopService" or "StartService" or "DisableScheduledTask" or "CopyToUserProfiles" or "SetUserRegistry" or "InstallDependency" or "ImportRegFile" or "AddFirewallRule" or "RemoveFirewallRule" or "InstallCertificate" or "InstallFont" or "RemoveAppxPackage")
                     list.Add(T("Val_Warn_ActionNeedsAdmin", Get(a.Type)?.Label ?? a.Type));
             }
             if (a.Type == "SetEnvironment" && IsListVariable(a.P("Name").Trim(), a.P("Value")))
@@ -414,6 +434,51 @@ namespace J365.IntunePSApp.Core
                 case "Wait":
                     body.Add($"Start-Sleep -Seconds {(int.TryParse(a.P("Seconds"), out var s) ? Math.Clamp(s, 1, 3600) : 10)}");
                     break;
+                case "AddFirewallRule":
+                    {
+                        string name = L(a.P("Name").Trim());
+                        string dir = a.P("Direction") == "Outbound" ? "Outbound" : "Inbound";
+                        string act = a.P("Action") == "Block" ? "Block" : "Allow";
+                        string proto = a.P("Protocol") is "TCP" or "UDP" ? a.P("Protocol") : "Any";
+                        string prog = a.P("Program").Trim();
+                        string port = a.P("Port").Trim();
+                        body.Add($"Remove-NetFirewallRule -DisplayName {name} -ErrorAction SilentlyContinue");
+                        string cmd = $"New-NetFirewallRule -DisplayName {name} -Direction '{dir}' -Action '{act}' -Profile Any -Enabled True";
+                        if (prog.Length > 0) cmd += $" -Program {Exp(prog)}";
+                        if (proto != "Any") cmd += $" -Protocol '{proto}'";
+                        if (port.Length > 0 && proto != "Any") cmd += $" -LocalPort {L(port)}";
+                        body.Add($"$null = {cmd}");
+                        break;
+                    }
+                case "RemoveFirewallRule":
+                    body.Add($"Remove-NetFirewallRule -DisplayName {L(a.P("Name").Trim())} -ErrorAction SilentlyContinue");
+                    break;
+                case "InstallCertificate":
+                    {
+                        string store = a.P("Store") is "Root" or "My" ? a.P("Store") : "TrustedPublisher";
+                        body.Add($"$j365Cert = {Support(a.P("Source"))}");
+                        body.Add($"$null = Import-Certificate -FilePath $j365Cert -CertStoreLocation 'Cert:\\LocalMachine\\{store}'");
+                        break;
+                    }
+                case "InstallFont":
+                    {
+                        string srcName = a.P("Source").Trim();
+                        string disp = string.IsNullOrWhiteSpace(a.P("DisplayName")) ? Path.GetFileNameWithoutExtension(srcName) : a.P("DisplayName").Trim();
+                        string suffix = Path.GetExtension(srcName).Equals(".otf", StringComparison.OrdinalIgnoreCase) ? " (OpenType)" : " (TrueType)";
+                        string regName = disp.EndsWith("(TrueType)", StringComparison.OrdinalIgnoreCase) || disp.EndsWith("(OpenType)", StringComparison.OrdinalIgnoreCase) ? disp : disp + suffix;
+                        body.Add($"$j365FontSrc = {Support(srcName)}");
+                        body.Add($"$j365FontDst = Join-Path -Path (Join-Path -Path $env:SystemRoot -ChildPath 'Fonts') -ChildPath {L(Path.GetFileName(srcName))}");
+                        body.Add("Copy-Item -LiteralPath $j365FontSrc -Destination $j365FontDst -Force");
+                        body.Add($"Set-ADTRegistryKey -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name {L(regName)} -Value {L(Path.GetFileName(srcName))} -Type String");
+                        break;
+                    }
+                case "RemoveAppxPackage":
+                    {
+                        string pat = L(a.P("PackagePattern").Trim());
+                        body.Add($"Get-AppxPackage -AllUsers -Name {pat} -ErrorAction SilentlyContinue | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue");
+                        body.Add($"Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -like {pat} }} | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null");
+                        break;
+                    }
             }
 
             var def = Get(a.Type);

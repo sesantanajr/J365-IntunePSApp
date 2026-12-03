@@ -11,7 +11,11 @@
     <RootNamespace>J365.IntunePSApp</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>3.0.7</Version>
+    <Version>3.0.8</Version>
+    <AssemblyVersion>3.0.8.0</AssemblyVersion>
+    <FileVersion>3.0.8.0</FileVersion>
+    <Deterministic>true</Deterministic>
+    <CETCompat>true</CETCompat>
     <!-- The product version of the executable is the version and nothing else ("3.0.0", not "3.0.0+commit"): the signing
          service checks it against the version of the release (docs/SIGNING.md). The commit is in the release itself. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -56,6 +60,11 @@
     <EmbeddedResource Include="Resources\GenericSetupIcons.txt" LogicalName="GenericSetupIcons.txt" />
     <!-- Curated knowledge shipped inside the executable (the online database carries a newer copy). -->
     <EmbeddedResource Include="..\..\catalog\curated.json" LogicalName="curated.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
   </ItemGroup>
 
   <ItemGroup>
