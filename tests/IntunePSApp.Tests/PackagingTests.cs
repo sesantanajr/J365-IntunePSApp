@@ -672,9 +672,10 @@ namespace J365.IntunePSApp.Tests
             Assert.True(File.Exists(wsb));
             string script = File.ReadAllText(old);
             Assert.Equal(PackageBuilder.CompanionScript(PackageLayout.SandboxScript), script);
-            // The fixes for the test that looked frozen: no QuickEdit pause, no Smart App Control slowdown, a time limit.
+            // The fixes for the test that looked frozen: no QuickEdit pause, AV-clean script, package suite check, a time limit.
             Assert.Contains("function global:Disable-J365QuickEdit", script);
-            Assert.Contains("VerifiedAndReputablePolicyState", script);
+            Assert.DoesNotContain("VerifiedAndReputablePolicyState", script);
+            Assert.Contains("Test-PackageSuite", script);
             Assert.Contains("$TimeoutMinutes", script);
             Assert.Contains("result.json", script);
         }

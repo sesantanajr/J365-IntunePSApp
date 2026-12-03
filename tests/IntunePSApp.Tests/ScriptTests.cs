@@ -480,6 +480,7 @@ namespace J365.IntunePSApp.Tests
                         "Source" => "file with 'quote'.exe",
                         "SuccessCodes" => "0, 1638",
                         "NamePattern" => "Old App*",
+                        "Port" => "443, 8080-8090",
                         // The first registry type is numeric: text there is a validation error (it used to become 0 silently).
                         "Value" when def.Type == "SetRegistry" => "1",
                         _ => "value with 'quote'"

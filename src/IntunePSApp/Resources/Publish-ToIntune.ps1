@@ -64,13 +64,22 @@
     it is not assigned). Either way the new app acts only where it is assigned.
 
 .PARAMETER AssignIntent
-    none (default), available or required. Only applied to an app created by this run.
+    none (default), available, required or uninstall. Only applied to an app created by this run.
 
 .PARAMETER AssignTo
     AllUsers (default), AllDevices or Group. "available" cannot target AllDevices.
 
 .PARAMETER GroupId
     Object ID of the Entra group, with -AssignTo Group.
+
+.PARAMETER ExcludeGroupId
+    Optional Object ID of an Entra group excluded from the assignment (exclusionGroupAssignmentTarget).
+
+.PARAMETER DeliveryOptimizationPriority
+    Delivery Optimization priority for Win32 app assignments: notConfigured (default) or foreground.
+
+.PARAMETER EnforceSignatureCheck
+    Requires a valid Authenticode signature on the Intune detection script when true.
 
 .PARAMETER AppId
     Id of the Intune app to update (for example the previous version of this application). Its settings and content
@@ -103,6 +112,9 @@
 
 .EXAMPLE
     .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Supersede -AssignIntent required -AssignTo Group -GroupId <pilot group id>
+
+.EXAMPLE
+    .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent required -AssignTo Group -GroupId <group id> -ExcludeGroupId <exclude id> -DeliveryOptimizationPriority foreground -EnforceSignatureCheck
 #>
 [CmdletBinding()]
 param

@@ -620,14 +620,17 @@ namespace J365.IntunePSApp.Core
         private static void WritePackageHashManifest(string psadtFolder, string manifestPath)
         {
             var hashes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var sub in new[] { "Files", "SupportFiles" })
+            if (!string.IsNullOrEmpty(psadtFolder))
             {
-                string dir = Path.Combine(psadtFolder, sub);
-                if (!Directory.Exists(dir)) continue;
-                foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                foreach (var sub in new[] { "Files", "SupportFiles" })
                 {
-                    string rel = Path.GetRelativePath(psadtFolder, f).Replace('\\', '/');
-                    try { hashes[rel] = Hashing.Sha256File(f); } catch { }
+                    string dir = Path.Combine(psadtFolder, sub);
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                    {
+                        string rel = Path.GetRelativePath(psadtFolder, f).Replace('\\', '/');
+                        try { hashes[rel] = Hashing.Sha256File(f); } catch { }
+                    }
                 }
             }
             File.WriteAllText(manifestPath, JsonSerializer.Serialize(hashes, MetadataJson), TextFiles.Utf8NoBom);
