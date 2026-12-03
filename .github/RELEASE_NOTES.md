@@ -1,40 +1,35 @@
-## J365 IntunePSApp 3.0.8 — Major Enterprise Suite Update
+## J365 IntunePSApp 3.0.9 — Ajuste fino / Fine-tuning
 
 ### Português
 
-A maior evolução da história do **J365 IntunePSApp**: agora distribuído como uma **Suíte Corporativa Offline Completa (~255 MB compactada, 100% Open Source OSI)** com runtime PowerShell 7.7 embarcado, PSAppDeployToolkit 4.1.8 + 4.2.0-rc2 (`.7z`), **Defender Shield & Assinatura Authenticode**, conversor **Portable → MSI** via WiX Toolset, **23 ações prontas**, **254 apps curados**, **5 Starter Kits**, **20 Proactive Remediations**, upload paralelo no Intune e empacotamento **MSIX para a Microsoft Store**.
+A 3.0.9 mantém o que a 3.0.8 trouxe para os pacotes e para o Intune — as 23 ações prontas, a detecção por nome e arquivo, as novas opções de publicação, a verificação e a assinatura de scripts, os 254 aplicativos curados — e retira o que não cabia numa ferramenta de empacotamento.
 
-- **Suíte Offline Completa (~255 MB, 100% Open Source):** embarca **PowerShell 7.7.0** (assinado Microsoft, MIT), **PSScriptAnalyzer 1.25.0** (MIT), **Pester 5.7.1** (Apache-2.0), **PSAppDeployToolkit 4.1.8 Estável + 4.2.0-rc2 Preview** (LGPL-3.0, assinados Patch My PC), **WiX Toolset 3.14.1** (MS-RL), **7-Zip 26.06** (LGPL-2.1), **lessmsi 2.12.9** (MIT) e o **catálogo offline com 16.500+ apps**. Funciona offline desde o primeiro segundo em ambientes isolados (air-gapped).
-- **Defender Shield, Assinatura Authenticode & Zero Falsos Positivos:** removidos gatilhos heurísticos de antivírus (alteração de `CI\Policy`/`CiTool.exe` no `Sandbox-Test.ps1` e loop `cmd/ping` no `InstallService.cs`); habilitados `<CETCompat>true</CETCompat>`, build determinístico e `app.manifest` sincronizado (`3.0.8.0`). Novo painel **Confiança do Windows & Defender Shield** em Configurações com criação em 1 clique de certificado Code Signing RSA-3072, exportação de `.cer` + guia Intune Trusted Publishers, assinatura automática dos scripts gerados (`enforceSignatureCheck = $true` no Intune) e auditoria ao vivo via **PSScriptAnalyzer**.
-- **PSAppDeployToolkit 4.2 (`.7z`) nativo + Seletor de Canal:** suporte nativo a arquivos `.7z` via `SharpCompress` (com proteção zip-slip) para o novo formato da série 4.2 do PSADT e troca imediata entre **4.1.8 Estável** e **4.2.0-rc2 Preview** em Configurações.
-- **Conversor Portable / Pasta → MSI Corporativo (WiX 3.14):** converta qualquer `.exe` portátil, `.zip` ou pasta em um instalador `.msi` por máquina com `UpgradeCode` determinístico e atalhos antes de gerar o `.intunewin`.
-- **Evolução de Instalação, Desinstalação, Detecção e Deploy no Intune:**
-  - **Detecção Composta (`Registry + File`)**, correção do fallback `0.0.0.0` (`ProductVersion`) na detecção por arquivo, lookup $O(1)$ por `ProductCode` e fechamento seguro de handles de registro (`$base.Close()`).
-  - **Desinstalação mais inteligente:** varredura ASCII + UTF-16LE (início e fim do binário) para InstallShield, Advanced Installer (`Caphyon`), Squirrel, Velopack, Inno, NSIS, WiX Burn e Install4j + tratamento de lock `1618` na desinstalação.
-  - **Intune 4× mais rápido e corporativo:** upload paralelo em 4 blocos no PowerShell 7 (fallback PS 5.1), consulta Graph OData com `$select` (~90% menos tráfego), intenção **`uninstall`**, **Grupo de Exclusão (`-ExcludeGroupId`)**, prioridade **Delivery Optimization (`foreground`)**, **`-EnforceSignatureCheck`**, suporte completo ao **Windows 11 25H2** no editor e geração automática de `Tests\Package.Tests.ps1` + `PackageHashManifest.json`.
-- **23 ações prontas, Editor PowerShell com AvalonEdit, 254 apps curados, 5 Starter Kits e 20 Proactive Remediations:** adicionadas **Regra de Firewall (Add/Remove)**, **Instalar Certificado (`.cer`)**, **Instalar Fonte (`.ttf`/`.otf`)** e **Remover AppX/Store**; realce de sintaxe PowerShell com `AvalonEdit`; novos comandos `--doctor`, `--audit`, `--sign` e `--catalog-search`.
-- **Pronto para a Microsoft Store (MSIX) & Cadeia de Suprimentos Segura:** pacote `J365-IntunePSApp-3.0.8-win-x64.msix`, SBOM **SPDX 2.3** (`sbom.spdx.json`), workflow `msstore.yml`, **CodeQL** e **Dependabot**.
+- **Download de cerca de 60 MB de novo.** A suíte offline de 250 MB (PowerShell 7, PSScriptAnalyzer, Pester, WiX, 7-Zip, lessmsi, um toolkit de pré-lançamento e uma cópia do banco de dados) saiu; o PSAppDeployToolkit e o banco de dados são baixados no primeiro uso, como na 3.0.7. O que a 3.0.8 deixou ao lado do executável (`bundled`, `runtime`, `LICENSES`, `bundle-manifest.json`) é removido na primeira abertura.
+- **Saíram:** *Kits Corporativos Prontos* e *Proactive Remediations (20)* da tela inicial, o conversor de portátil para MSI, o canal de pré-lançamento do PSAppDeployToolkit, o pacote MSIX e o workflow da Microsoft Store, os testes Pester gravados em todo pacote, a nota e o nome "Defender Shield" da verificação de scripts, e as opções `--doctor` e `--sign`. Os seus kits de lote (`.j365batch.json`) continuam.
+- **O PSAppDeployToolkit 4.1.8 aparece como 4.1.8** (a 3.0.8 mostrava "4.1.8-alpha1" por ler uma linha comentada do manifesto). Só versões estáveis são baixadas.
+- **Assinatura de scripts corrigida:** o script do pacote e o script de detecção são assinados antes de o `.intunewin` ser fechado (o Intune recebia o de detecção sem assinatura), com carimbo de data/hora; a verificação de assinatura do Intune só é ligada quando você a escolhe na janela *Publicar*; o guia exportado com o `.cer` usa perfis que existem no Intune.
+- **Publicação pelo Windows PowerShell 5.1**, como na 3.0.7, e confirmação antes de uma atribuição de desinstalação para todos os usuários ou dispositivos, como já havia para a obrigatória.
+- **Correções:** regras de firewall (portas TCP/UDP, regras de saída, remoção pelo nome exato), instalação de uma fonte em uso, detecção por arquivo, parâmetros silenciosos que eram palpites, verificação de scripts sem alarmes falsos e o certificado escolhido mantido nas Configurações.
 
 ---
 
 ### English
 
-The biggest release in **J365 IntunePSApp** history — now delivered as a **Complete Offline Enterprise Suite (~255 MB zipped, 100% OSI Open Source)** bundling PowerShell 7.7, PSAppDeployToolkit 4.1.8 + 4.2.0-rc2 (`.7z`), **Defender Shield & Authenticode Signing**, **WiX Portable-to-MSI Wrapper**, **23 ready-made actions**, **254 curated apps**, **5 Starter Kits**, **20 Intune Proactive Remediations**, parallel Intune uploads, and **Microsoft Store MSIX packaging**.
+3.0.9 keeps what 3.0.8 added to packages and to Intune — the 23 ready-made actions, name-and-file detection, the new publishing options, script checking and signing, the 254 curated applications — and takes back what did not belong in a packaging tool.
 
-- **Complete Offline Enterprise Suite (~255 MB, 100% OSI Open Source):** bundles Microsoft-signed **PowerShell 7.7.0** (MIT), **PSScriptAnalyzer 1.25.0** (MIT), **Pester 5.7.1** (Apache-2.0), Patch My PC-signed **PSAppDeployToolkit 4.1.8 Stable + 4.2.0-rc2 Preview** (LGPL-3.0), **WiX Toolset 3.14.1** (MS-RL), **7-Zip 26.06** (LGPL-2.1), **lessmsi 2.12.9** (MIT), and the **offline 16,500+ app database**. Works completely offline on air-gapped packaging VMs from launch.
-- **Defender Shield, Authenticode Signing & Anti-False-Positive Hardening:** eliminated AV heuristic triggers (removed `CI\Policy`/`CiTool.exe` tampering in `Sandbox-Test.ps1` and `cmd/ping` cleanup loop in `InstallService.cs`); enabled `<CETCompat>true</CETCompat>`, deterministic builds, and synced `app.manifest` (`3.0.8.0`). Built-in **Windows Trust & Defender Shield** creates RSA-3072 code-signing certificates, exports `.cer` + Intune Trusted Publisher guides, signs generated package scripts (`enforceSignatureCheck = $true`), and runs live **PSScriptAnalyzer** audits.
-- **Native PSAppDeployToolkit 4.2 (`.7z`) & Channel Switcher:** safe `SharpCompress` `.7z` extraction with zip-slip guards and instant offline switching between **4.1.8 Stable** and **4.2.0-rc2 Preview**.
-- **Portable / Folder → Enterprise MSI Wrapper (WiX 3.14):** wrap any portable `.exe`, `.zip`, or folder into a clean per-machine `.msi` with deterministic `UpgradeCode` and shortcuts straight from Step 1.
-- **Install, Uninstall, Detection & Intune Deploy Upgrades:**
-  - **Composite `Registry + File` detection**, `File` detection `0.0.0.0` → `ProductVersion` fallback, $O(1)$ `ProductCode` lookup, and leak-free registry handle disposal (`$base.Close()`).
-  - **Smarter EXE uninstaller recognition:** ASCII + UTF-16LE head/tail scanning for InstallShield, Advanced Installer (`Caphyon`), Squirrel, Velopack, Inno, NSIS, WiX Burn, and Install4j, plus MSI `1618` busy handling.
-  - **Faster, richer Intune publishing:** PowerShell 7 4-way parallel chunked Azure Blob upload (PS 5.1 fallback), OData `$select` Graph optimization (~90% smaller payloads), **`uninstall` intent**, **Exclusion Group (`-ExcludeGroupId`)**, **Delivery Optimization (`foreground`)**, **`-EnforceSignatureCheck`**, **Windows 11 25H2** in the UI, and automatic `Tests\Package.Tests.ps1` + `PackageHashManifest.json`.
-- **23 Ready-Made Actions, AvalonEdit PowerShell Studio, 254 Curated Apps, 5 Starter Kits & 20 Proactive Remediations:** added Firewall Rules (`Add`/`Remove`), Install Certificate, Install Font, and Remove AppX; PowerShell syntax highlighting with `AvalonEdit`; headless `--doctor`, `--audit`, `--sign`, and `--catalog-search` CLI flags.
-- **Microsoft Store Ready (MSIX) & Supply-Chain Trust:** attaches `J365-IntunePSApp-3.0.8-win-x64.msix`, SPDX 2.3 SBOM (`sbom.spdx.json`), automated `msstore.yml`, **CodeQL**, and **Dependabot**.
+- **About 60 MB again.** The 250 MB offline suite (PowerShell 7, PSScriptAnalyzer, Pester, WiX, 7-Zip, lessmsi, a preview toolkit and a copy of the database) is gone; PSAppDeployToolkit and the database download on first use, as in 3.0.7. What 3.0.8 left next to the executable (`bundled`, `runtime`, `LICENSES`, `bundle-manifest.json`) is removed on the first start.
+- **Removed:** *Enterprise Starter Kits* and *Proactive Remediations (20)* of the home screen, the portable-to-MSI wrapper, the preview channel of PSAppDeployToolkit, the MSIX package and the Microsoft Store workflow, the Pester tests written into every package, the score and the "Defender Shield" name of the script check, and `--doctor` and `--sign`. Your own batch kits (`.j365batch.json`) stay.
+- **PSAppDeployToolkit 4.1.8 shows as 4.1.8** (3.0.8 showed "4.1.8-alpha1" from a commented line of the manifest). Only stable releases are downloaded.
+- **Script signing fixed:** the package script and the detection script are signed before the `.intunewin` is sealed (Intune received the detection script unsigned), with a timestamp; the Intune signature check is turned on only when you choose it in *Publish*; the guide exported with the `.cer` uses profiles that exist in Intune.
+- **Publication with Windows PowerShell 5.1**, as in 3.0.7, and a confirmation before an uninstall assignment to all users or devices, as for a required one.
+- **Fixes:** firewall rules (TCP/UDP ports, outbound rules, removal by exact name), installing a font in use, file detection, silent switches that were guesses, a script check without false alarms, and the chosen certificate kept in Settings.
 
 ### Download
 
-- `J365-IntunePSApp-3.0.8-win-x64.zip`: complete offline portable suite (~255 MB) — extract and run `J365.IntunePSApp.exe`.
-- `J365-IntunePSApp-3.0.8-win-x64.msix`: Microsoft Store / MSIX package.
-- `J365-IntunePSApp-3.0.8-source.zip`: exact commit source code.
-- `sbom.spdx.json` & `SHA256SUMS.txt`: SPDX 2.3 Software Bill of Materials and SHA-256 verification checksums.
+- `J365-IntunePSApp-3.0.9-win-x64.zip`: extraia e execute `J365.IntunePSApp.exe` / extract and run the portable application.
+- `J365-IntunePSApp-3.0.9-source.zip`: código-fonte / source code.
+- `SHA256SUMS.txt`: verificações SHA-256 / SHA-256 checksums.
+
+Já tem o J365 IntunePSApp? Em **Configurações > Geral > Verificar agora** ele baixa e instala esta versão. / Already using it? **Settings > General > Check now** downloads and installs this version.
+
+Baseado no PSAppDeployToolkit. Criado por Sérgio Sant'Ana Junior — Jornada 365.

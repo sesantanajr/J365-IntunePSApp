@@ -10,10 +10,11 @@ using static J365.IntunePSApp.Localization.Loc;
 namespace J365.IntunePSApp.Core
 {
     /// <summary>
-    /// Authenticode script signing and Mark-of-the-Web trust management (Defender Shield).
-    /// Enables organizations to sign generated PSAppDeployToolkit and Intune detection scripts with
-    /// an enterprise or self-signed code-signing certificate so Windows Defender, SmartScreen, WDAC
-    /// and Intune's enforceSignatureCheck trust every deployed package.
+    /// Script signing (Settings > Components): the package script (Invoke-AppDeployToolkit.ps1) and the detection script
+    /// are signed with Authenticode (SHA-256) by a code-signing certificate of this computer, for devices that only run
+    /// signed PowerShell (AllSigned execution policy, AppLocker, App Control for Business). The devices trust the signature
+    /// only when they trust the certificate: its public part goes to Trusted Publishers (and to Trusted Root when it is
+    /// self-signed) through an Intune trusted-certificate profile.
     /// </summary>
     public static class PackageSigner
     {
@@ -35,15 +36,6 @@ namespace J365.IntunePSApp.Core
             public string Display => $"{CommonName}  ·  {Thumbprint[..Math.Min(12, Thumbprint.Length)]}...  ({NotAfter:yyyy-MM-dd})";
         }
 
-        public sealed class SignResult
-        {
-            public bool Success { get; init; }
-            public int SignedCount { get; init; }
-            public string SignerSubject { get; init; } = "";
-            public string Error { get; init; } = "";
-            public List<string> SignedFiles { get; } = new List<string>();
-        }
-
         /// <summary>Lists valid, non-expired code-signing certificates with private keys in CurrentUser\My (and LocalMachine\My if accessible).</summary>
         public static List<SigningCertInfo> ListCodeSigningCertificates(bool includeExpired = false)
         {
@@ -57,7 +49,8 @@ namespace J365.IntunePSApp.Core
                     store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
                     foreach (var cert in store.Certificates)
                     {
-                        using (cert)
+                        // One unreadable certificate does not hide the others of the store.
+                        try
                         {
                             if (!cert.HasPrivateKey) continue;
                             if (!includeExpired && cert.NotAfter <= DateTime.Now) continue;
@@ -75,6 +68,8 @@ namespace J365.IntunePSApp.Core
                                 StoreLocation = loc
                             });
                         }
+                        catch { }
+                        finally { cert.Dispose(); }
                     }
                 }
                 catch { }
@@ -178,37 +173,78 @@ namespace J365.IntunePSApp.Core
             finally { key.Dispose(); }
         }
 
-        /// <summary>Exports the public certificate (.cer DER) and writes an Intune Trusted Publisher rollout guide next to it.</summary>
+        /// <summary>The text of the script carries an Authenticode signature block.</summary>
+        public static bool HasSignatureBlock(string scriptPath)
+        {
+            try { return File.Exists(scriptPath) && File.ReadAllText(scriptPath).Contains("# SIG # Begin signature block", StringComparison.Ordinal); }
+            catch { return false; }
+        }
+
+        /// <summary>The detection script of the package's Intune folder is signed.</summary>
+        public static bool DetectionScriptSigned(string intuneFolder)
+        {
+            if (string.IsNullOrEmpty(intuneFolder) || !Directory.Exists(intuneFolder)) return false;
+            return Directory.GetFiles(intuneFolder, PackageLayout.DetectionPrefix + "*.ps1").Any(HasSignatureBlock);
+        }
+
+        /// <summary>Exports the public certificate (.cer, DER) and writes the Intune guide (<see cref="IntuneGuide"/>) next to it.</summary>
         public static string ExportPublicCerAndGuide(string thumbprint, string destCerPath)
         {
             using var cert = FindCodeSigningCert(thumbprint) ?? throw new InvalidOperationException(T("Trust_CertNotFound"));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destCerPath)));
             File.WriteAllBytes(destCerPath, cert.Export(X509ContentType.Cert));
-
             string guidePath = Path.ChangeExtension(destCerPath, ".Intune-Guide.txt");
-            var sb = new StringBuilder();
-            sb.AppendLine("J365 IntunePSApp - Enterprise Script Code Signing & Intune Trusted Publisher Guide");
-            sb.AppendLine("===================================================================================");
-            sb.AppendLine($"Subject    : {cert.Subject}");
-            sb.AppendLine($"Thumbprint : {cert.Thumbprint}");
-            sb.AppendLine($"Valid From : {cert.NotBefore:yyyy-MM-dd}");
-            sb.AppendLine($"Valid To   : {cert.NotAfter:yyyy-MM-dd}");
-            sb.AppendLine($"Public CER : {Path.GetFileName(destCerPath)}");
-            sb.AppendLine();
-            sb.AppendLine("HOW TO TRUST THIS CERTIFICATE ON WINDOWS ENDPOINTS VIA MICROSOFT INTUNE:");
-            sb.AppendLine("1. Sign in to https://intune.microsoft.com -> Devices -> Configuration -> Create -> New policy.");
-            sb.AppendLine("2. Platform: Windows 10 and later | Profile type: Templates -> Trusted certificate.");
-            sb.AppendLine("3. Upload this .cer file and select Destination store: Computer certificate store - Trusted Publishers.");
-            sb.AppendLine("   (If this certificate is self-signed, also create a second Trusted certificate profile targeting");
-            sb.AppendLine("    Computer certificate store - Root, or issue a Code Signing cert from your internal ADCS / Enterprise PKI.)");
-            sb.AppendLine("4. Assign to your Windows device groups.");
-            sb.AppendLine("5. Once deployed, Windows Defender, WDAC/Smart App Control, PowerShell AllSigned policy,");
-            sb.AppendLine("   and Intune 'Enforce script signature check' will natively trust all J365 signed packages.");
-            File.WriteAllText(guidePath, sb.ToString(), TextFiles.Utf8NoBom);
+            File.WriteAllText(guidePath, IntuneGuide(cert, Path.GetFileName(destCerPath)), TextFiles.Utf8NoBom);
             return guidePath;
         }
 
-        /// <summary>Authenticode-signs a single PowerShell script (.ps1) with SHA-256 and optional RFC 3161 timestamping.</summary>
+        /// <summary>
+        /// How the devices come to trust the certificate through Intune: Trusted Root with a trusted-certificate profile (only
+        /// for a self-signed certificate; Intune has no Trusted Publishers store in that profile) and Trusted Publishers with
+        /// a custom profile of the RootCATrustedCertificates CSP, whose value (the certificate in Base64) goes in the guide.
+        /// </summary>
+        public static string IntuneGuide(X509Certificate2 cert, string cerFileName)
+        {
+            bool selfSigned = string.Equals(cert.Subject, cert.Issuer, StringComparison.OrdinalIgnoreCase);
+            var sb = new StringBuilder();
+            string title = AppInfo.Name + " - script signing certificate";
+            sb.AppendLine(title);
+            sb.AppendLine(new string('=', title.Length));
+            sb.AppendLine($"Subject    : {cert.Subject}");
+            sb.AppendLine($"Issuer     : {cert.Issuer}{(selfSigned ? "  (self-signed)" : "")}");
+            sb.AppendLine($"Thumbprint : {cert.Thumbprint}");
+            sb.AppendLine($"Valid      : {cert.NotBefore:yyyy-MM-dd} to {cert.NotAfter:yyyy-MM-dd}");
+            sb.AppendLine($"Public CER : {cerFileName}");
+            sb.AppendLine();
+            sb.AppendLine("HOW THE DEVICES TRUST THE SIGNED SCRIPTS (MICROSOFT INTUNE ADMIN CENTER)");
+            sb.AppendLine();
+            sb.AppendLine("1. Trusted Root" + (selfSigned ? " (needed: this certificate is self-signed)" : " (not needed: the root of your company PKI is already trusted)"));
+            sb.AppendLine("   Devices > Configuration > Create > New policy > Windows 10 and later > Templates > Trusted certificate.");
+            sb.AppendLine("   Upload " + cerFileName + " with Destination store: Computer certificate store - Root.");
+            sb.AppendLine();
+            sb.AppendLine("2. Trusted Publishers (always)");
+            sb.AppendLine("   Devices > Configuration > Create > New policy > Windows 10 and later > Templates > Custom > Add:");
+            sb.AppendLine("   OMA-URI   : ./Device/Vendor/MSFT/RootCATrustedCertificates/TrustedPublisher/" + cert.Thumbprint + "/EncodedCertificate");
+            sb.AppendLine("   Data type : String");
+            sb.AppendLine("   Value     : the line below, whole");
+            sb.AppendLine(Convert.ToBase64String(cert.Export(X509ContentType.Cert)));
+            sb.AppendLine();
+            sb.AppendLine("3. Assign the profiles to the device groups that receive the signed packages.");
+            sb.AppendLine();
+            sb.AppendLine("Devices that trust the certificate run the signed scripts under the AllSigned execution policy, AppLocker and");
+            sb.AppendLine("App Control for Business. Turn on 'Enforce script signature check' (publication > advanced options) only after");
+            sb.AppendLine("the profiles reached the devices: a device that does not trust the certificate fails the detection and reports");
+            sb.AppendLine("the app as not installed. A signature does not exempt a script from antivirus scanning.");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Signs a PowerShell script (Authenticode, SHA-256) with the code-signing certificate of this computer, with an RFC 3161
+        /// timestamp when <paramref name="timestampUrl"/> answers (the signature then stays valid after the certificate expires).
+        /// Success is a signature of that certificate in the file, Valid or UnknownError: on the computer that signs, a
+        /// self-signed certificate not trusted there is reported as UnknownError, and the signature is still the right one.
+        /// NotTrusted (a certificate in Untrusted Certificates) is a failure.
+        /// </summary>
         public static (bool Ok, string Signer, string Error) SignScriptFile(string scriptPath, string thumbprint, string timestampUrl = DefaultTimestampUrl)
         {
             if (string.IsNullOrWhiteSpace(scriptPath) || !File.Exists(scriptPath))
@@ -217,7 +253,7 @@ namespace J365.IntunePSApp.Core
             if (norm.Length == 0)
                 return (false, "", T("Trust_CertNotFound"));
 
-            // Ensure UTF-8 with BOM before signing so Windows PowerShell 5.1 validates signature bytes consistently.
+            // UTF-8 with BOM before signing, so Windows PowerShell 5.1 reads the signed text the same way on every device.
             try
             {
                 var (text, hasBom) = TextFiles.Read(scriptPath);
@@ -225,72 +261,51 @@ namespace J365.IntunePSApp.Core
             }
             catch { }
 
-            string psCode =
-                "$ErrorActionPreference='Stop';" +
-                "$tp=$env:J365_SIGN_TP;" +
-                "$file=$env:J365_SIGN_FILE;" +
-                "$tsa=$env:J365_SIGN_TSA;" +
-                "$cert=Get-ChildItem Cert:\\CurrentUser\\My,$('Cert:\\LocalMachine\\My') -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $tp -and $_.HasPrivateKey } | Select-Object -First 1;" +
-                "if(-not $cert){ throw 'Code signing certificate not found in CurrentUser\\My or LocalMachine\\My.' };" +
-                "$r=$null;" +
-                "if($tsa){ try { $r=Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa } catch { $r=$null } };" +
-                "if(-not $r -or $r.Status -eq 'UnknownError'){ $r=Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 };" +
-                "if($r.Status -ne 'Valid' -and $r.Status -ne 'UnknownError'){ Write-Output ('STATUS:'+$r.Status+':'+$r.StatusMessage) }" +
-                "else { Write-Output ('OK:'+$cert.Subject) }";
-
-            var psi = ToolsService.PowerShellStartInfo("-NoLogo -NoProfile -NonInteractive -Command \"" + psCode + "\"");
+            var psi = ToolsService.PowerShellStartInfo("-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + SignCommand + "\"");
             psi.Environment["J365_SIGN_TP"] = norm;
             psi.Environment["J365_SIGN_FILE"] = scriptPath;
             psi.Environment["J365_SIGN_TSA"] = string.IsNullOrWhiteSpace(timestampUrl) ? "" : timestampUrl.Trim();
-            var run = ToolsService.RunPowerShell(psi, 60000);
+            var run = ToolsService.RunPowerShell(psi, 90000);
             string output = (run.Output ?? "").Trim();
             if (run.TimedOut) return (false, "", "Signing timed out.");
             foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Reverse())
             {
-                if (line.StartsWith("OK:", StringComparison.Ordinal))
-                    return (true, line.Substring(3).Trim(), "");
-                if (line.StartsWith("STATUS:", StringComparison.Ordinal))
-                {
-                    // Self-signed certs without local Root trust report Status=UnknownError or UntrustedRoot on the authoring machine
-                    // even though the Authenticode signature block was embedded properly into the script.
-                    if (line.Contains("UntrustedRoot", StringComparison.OrdinalIgnoreCase) || line.Contains("NotTrusted", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using var cert = FindCodeSigningCert(norm);
-                        return (true, cert?.Subject ?? norm, "");
-                    }
-                    return (false, "", line);
-                }
+                if (line.StartsWith("OK:", StringComparison.Ordinal)) return (true, line.Substring(3).Trim(), "");
+                if (line.StartsWith("FAIL:", StringComparison.Ordinal)) return (false, "", line.Substring(5).Trim());
             }
             return (false, "", string.IsNullOrWhiteSpace(output) ? $"Exit code {run.ExitCode}" : output);
         }
 
-        /// <summary>Signs all J365-generated PowerShell scripts inside a package directory (excluding PSAppDeployToolkit vendor signed files).</summary>
-        public static SignResult SignPackageScripts(string packageRoot, string thumbprint, string timestampUrl = DefaultTimestampUrl)
-        {
-            var targets = new List<string>();
-            string mainDeploy = Path.Combine(packageRoot, PackageLayout.PackageDir, "Invoke-AppDeployToolkit.ps1");
-            if (File.Exists(mainDeploy)) targets.Add(mainDeploy);
-
-            foreach (var sub in new[] { PackageLayout.IntuneDir, PackageLayout.SandboxDir, "Tests" })
-            {
-                string dir = Path.Combine(packageRoot, sub);
-                if (!Directory.Exists(dir)) continue;
-                targets.AddRange(Directory.GetFiles(dir, "*.ps1", SearchOption.TopDirectoryOnly));
-            }
-
-            var signed = new List<string>();
-            string signer = "";
-            foreach (var file in targets.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                var r = SignScriptFile(file, thumbprint, timestampUrl);
-                if (!r.Ok)
-                    return new SignResult { Success = false, SignedCount = signed.Count, SignerSubject = signer, Error = $"{Path.GetFileName(file)}: {r.Error}" };
-                signed.Add(file);
-                if (string.IsNullOrEmpty(signer)) signer = r.Signer;
-            }
-            var res = new SignResult { Success = true, SignedCount = signed.Count, SignerSubject = signer };
-            res.SignedFiles.AddRange(signed);
-            return res;
-        }
+        /// <summary>
+        /// The signing, in Windows PowerShell (one line for -Command; the values come in environment variables). With a
+        /// timestamp server it signs with the timestamp first and signs again without it only when the file did not get
+        /// that signature (server down, no internet); the result is read back from the file with Get-AuthenticodeSignature.
+        /// </summary>
+        internal const string SignCommand =
+            "$ErrorActionPreference='Stop';" +
+            "try {" +
+            " $tp=$env:J365_SIGN_TP; $file=$env:J365_SIGN_FILE; $tsa=$env:J365_SIGN_TSA;" +
+            // The signing cmdlets from the module of this PowerShell, whatever PSModulePath was inherited.
+            " Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1') -ErrorAction SilentlyContinue;" +
+            // The stores opened directly, not through the Cert: drive (which needs that module loaded first).
+            " $cert=$null;" +
+            " foreach ($loc in 'CurrentUser','LocalMachine') {" +
+            "  $store=New-Object System.Security.Cryptography.X509Certificates.X509Store('My',$loc);" +
+            "  try { $store.Open('ReadOnly'); $cert=@($store.Certificates | Where-Object { $_.Thumbprint -eq $tp })[0] } catch { } finally { $store.Close() };" +
+            "  if ($cert) { break }" +
+            " };" +
+            " if (-not $cert) { throw ('Code-signing certificate ' + $tp + ' not found in CurrentUser\\My or LocalMachine\\My.') };" +
+            " if (-not $cert.HasPrivateKey) { throw ('The private key of certificate ' + $tp + ' is not on this computer.') };" +
+            " $done=$false;" +
+            " if ($tsa) {" +
+            "  try { [void](Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa -ErrorAction Stop) } catch { };" +
+            "  $sig=Get-AuthenticodeSignature -LiteralPath $file;" +
+            "  $done=[bool]($sig.SignerCertificate -and $sig.SignerCertificate.Thumbprint -eq $tp -and $sig.TimeStamperCertificate)" +
+            " };" +
+            " if (-not $done) { [void](Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop) };" +
+            " $sig=Get-AuthenticodeSignature -LiteralPath $file;" +
+            " if ($sig.SignerCertificate -and $sig.SignerCertificate.Thumbprint -eq $tp -and ($sig.Status -eq 'Valid' -or $sig.Status -eq 'UnknownError')) { 'OK:' + $cert.Subject }" +
+            " else { 'FAIL:' + $sig.Status + ' ' + $sig.StatusMessage }" +
+            "} catch { 'FAIL:' + $_.Exception.Message }";
     }
 }

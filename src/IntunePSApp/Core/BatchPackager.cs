@@ -81,7 +81,6 @@ namespace J365.IntunePSApp.Core
             AssignTo = AssignTo is "AllDevices" or "Group" ? AssignTo : "AllUsers",
             GroupId = (GroupId ?? "").Trim(),
             ExcludeGroupId = (ExcludeGroupId ?? "").Trim(),
-            EnforceSignatureCheck = SignScripts,
             CertificateThumbprint = certificate ? IntuneConnection.CertificateThumbprint : ""
         };
     }
@@ -246,11 +245,7 @@ namespace J365.IntunePSApp.Core
                 s.ForceReinstall = true;
                 s.ReinstallRound = string.IsNullOrWhiteSpace(o.ReinstallRound) ? ScriptGenerator.NewReinstallRound() : o.ReinstallRound.Trim();
             }
-            if (o.SignScripts)
-            {
-                s.SignScripts = true;
-                s.EnforceSignatureCheck = true;
-            }
+            if (o.SignScripts) s.SignScripts = true;
         }
 
         /// <summary>

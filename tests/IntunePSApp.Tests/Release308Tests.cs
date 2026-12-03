@@ -5,34 +5,19 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Xml.Linq;
 using J365.IntunePSApp.Core;
 using Xunit;
 
 namespace J365.IntunePSApp.Tests;
 
 /// <summary>
-/// 3.0.8: Defender Shield (Authenticode signing, static/PSScriptAnalyzer auditing, anti-false-positive hardening),
-/// PSAppDeployToolkit 4.2 .7z &amp; offline suite support, WiX Portable-to-MSI wrapper, composite Registry+File
-/// detection, 5 new enterprise actions (23 total), parallel Intune upload + Exclusion Group + Uninstall intent +
-/// Delivery Optimization + enforceSignatureCheck, 250+ curated apps, 5 Starter Kits and 20 Proactive Remediations.
+/// 3.0.8 features kept in 3.0.9: scripts without antivirus triggers, .7z templates and archives (zip-slip blocked),
+/// composite Registry + File detection, 5 more ready-made actions, publication with exclusion group, uninstall intent,
+/// Delivery Optimization priority and an explicit signature check, and the larger curated database. What 3.0.9 removed
+/// or changed (offline suite, MSIX, kits, remediations, MSI wrapper, preview toolkit, score) is in Release309Tests.
 /// </summary>
 public class Release308Tests
 {
-    [Fact]
-    public void Version_manifest_and_W11_25H2_are_consistent()
-    {
-        Assert.Contains("W11_25H2", PackageBuilder.MinimumOsOptions);
-        string root = Repo.Root;
-        Assert.NotNull(root);
-        string csproj = File.ReadAllText(Path.Combine(root, "src", "IntunePSApp", "IntunePSApp.csproj"));
-        string manifest = File.ReadAllText(Path.Combine(root, "src", "IntunePSApp", "app.manifest"));
-        Assert.Contains("<Version>3.0.8</Version>", csproj);
-        Assert.Contains("<CETCompat>true</CETCompat>", csproj);
-        Assert.Contains("<Deterministic>true</Deterministic>", csproj);
-        Assert.Contains("version=\"3.0.8.0\"", manifest);
-    }
-
     [Fact]
     public void Anti_false_positive_invariants_hold_across_source_and_embedded_scripts()
     {
@@ -57,42 +42,6 @@ public class Release308Tests
             Assert.DoesNotContain("-EncodedCommand", txt, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("ping -n 2 127.0.0.1", txt, StringComparison.OrdinalIgnoreCase);
         }
-    }
-
-    [Fact]
-    public void Psadt_release_parser_supports_4_2_7z_and_excludes_ZeroConfig()
-    {
-        const string json = """
-        [
-          {
-            "tag_name": "4.2.0-rc2",
-            "prerelease": true,
-            "draft": false,
-            "assets": [
-              { "name": "PSAppDeployToolkit_Template_v4_ZeroConfig_4.2.0-RC2.7z", "browser_download_url": "https://example.test/zc.7z" },
-              { "name": "PSAppDeployToolkit_Template_v4_4.2.0-RC2.7z", "browser_download_url": "https://example.test/v4.7z" }
-            ]
-          },
-          {
-            "tag_name": "4.1.8",
-            "prerelease": false,
-            "draft": false,
-            "assets": [
-              { "name": "PSAppDeployToolkit_Template_v4.zip", "browser_download_url": "https://example.test/v4.zip" }
-            ]
-          }
-        ]
-        """;
-
-        var stable = ToolsService.ParsePsadtReleases(json, includePrerelease: false);
-        Assert.NotNull(stable);
-        Assert.Equal("4.1.8", stable.Value.Version);
-        Assert.EndsWith("v4.zip", stable.Value.Url);
-
-        var preview = ToolsService.ParsePsadtReleases(json, includePrerelease: true);
-        Assert.NotNull(preview);
-        Assert.Equal("4.2.0-rc2", preview.Value.Version);
-        Assert.EndsWith("v4.7z", preview.Value.Url);
     }
 
     [Fact]
@@ -159,7 +108,9 @@ public class Release308Tests
         string script = ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe");
         Ps.AssertParses(script);
         Assert.Contains("New-NetFirewallRule -DisplayName 'Contoso HTTPS'", script);
-        Assert.Contains("Remove-NetFirewallRule -DisplayName 'Contoso HTTPS'", script);
+        Assert.Contains("-Protocol 'TCP' -LocalPort @('443')", script);
+        // Removal by the exact name: -DisplayName of the cmdlet takes wildcards ([ ] * ?) and would remove other rules.
+        Assert.Contains("Where-Object { $_.DisplayName -eq 'Contoso HTTPS' } | Remove-NetFirewallRule", script);
         Assert.Contains("Import-Certificate -FilePath $j365Cert -CertStoreLocation 'Cert:\\LocalMachine\\TrustedPublisher'", script);
         Assert.Contains("Corp Sans (TrueType)", script);
         Assert.Contains("Remove-AppxProvisionedPackage", script);
@@ -170,45 +121,13 @@ public class Release308Tests
     {
         var clean = SecurityAuditor.AuditScriptText(ScriptGenerator.DeployScript(Fakes.Template, Fakes.Settings(), "setup.exe"));
         Assert.False(clean.HasErrors);
-        Assert.Equal(100, clean.Score);
+        Assert.Empty(clean.Findings);
 
         var risky = SecurityAuditor.AuditScriptText("Invoke-Expression (New-Object Net.WebClient).DownloadString('https://x.test/a.ps1')\nSet-ItemProperty 'HKCU:\\Software\\Test' -Name X -Value 1", "System");
         Assert.True(risky.HasErrors);
-        Assert.True(risky.Score < 70);
         Assert.Contains(risky.Findings, f => f.RuleId == "J365-SEC001");
         Assert.Contains(risky.Findings, f => f.RuleId == "J365-SEC004");
         Assert.Contains(risky.Findings, f => f.RuleId == "J365-SEC006");
-    }
-
-    [Fact]
-    public void MsiWrapperBuilder_produces_deterministic_UpgradeCode_and_valid_WiX_xml()
-    {
-        var g1 = MsiWrapperBuilder.DeterministicUpgradeCode("Jornada 365", "Portable Tool");
-        var g2 = MsiWrapperBuilder.DeterministicUpgradeCode("jornada 365", "portable tool");
-        var g3 = MsiWrapperBuilder.DeterministicUpgradeCode("Jornada 365", "Other Tool");
-        Assert.Equal(g1, g2);
-        Assert.NotEqual(g1, g3);
-        Assert.Equal("2.4.10", MsiWrapperBuilder.NormalizeMsiVersion("v2.4.10-beta"));
-
-        using var tmp = new TempFolder();
-        tmp.File("tool.exe", "MZ");
-        tmp.File(@"sub\config.json", "{}");
-        string xml = MsiWrapperBuilder.BuildWxsXml(new MsiWrapperBuilder.WrapperOptions
-        {
-            AppName = "Portable Tool",
-            Publisher = "Jornada 365",
-            Version = "1.2.3",
-            MainExeRelativePath = "tool.exe",
-            CreateStartMenuShortcut = true,
-            CreateDesktopShortcut = true,
-            Is64Bit = true
-        }, tmp.Path);
-
-        var doc = XDocument.Parse(xml);
-        Assert.Contains(g1.ToString("D").ToUpperInvariant(), xml);
-        Assert.Contains("StartMenuShortcut", xml);
-        Assert.Contains("DesktopShortcut", xml);
-        Assert.NotNull(doc.Root);
     }
 
     [Fact]
@@ -252,38 +171,11 @@ public class Release308Tests
     }
 
     [Fact]
-    public void Curated_catalog_Starter_Kits_and_20_Proactive_Remediations_are_valid()
+    public void Curated_catalog_keeps_the_larger_database()
     {
         string root = Repo.Root;
         var curated = JsonSerializer.Deserialize<CuratedFile>(File.ReadAllText(Path.Combine(root, "catalog", "curated.json"), Encoding.UTF8), Json.Options);
         Assert.NotNull(curated?.Apps);
         Assert.True(curated.Apps.Count >= 240, $"Expected >= 240 curated apps, got {curated.Apps.Count}");
-
-        var kits = RemediationsService.LoadStarterKits(Path.Combine(root, "assets", "kits"));
-        Assert.True(kits.Count >= 5);
-        foreach (var k in kits) Assert.True(k.AppCount >= 5);
-
-        var rems = RemediationsService.LoadRemediations(Path.Combine(root, "assets", "remediations"));
-        Assert.Equal(20, rems.Count);
-        foreach (var r in rems)
-        {
-            Assert.True(File.Exists(r.DetectPath), r.DetectPath);
-            Assert.True(File.Exists(r.RemediatePath), r.RemediatePath);
-            string d = File.ReadAllText(r.DetectPath);
-            string m = File.ReadAllText(r.RemediatePath);
-            Assert.True(Ps.IsAscii(d), r.DetectScript);
-            Assert.True(Ps.IsAscii(m), r.RemediateScript);
-            Ps.AssertParses(d);
-            Ps.AssertParses(m);
-        }
-    }
-
-    [Fact]
-    public void Automated_Package_Tests_script_is_pure_ASCII_and_parses()
-    {
-        string testScript = PackageBuilder.BuildPackageTestsScript(Fakes.Settings(), new BuildResult());
-        Assert.True(Ps.IsAscii(testScript));
-        Ps.AssertParses(testScript);
-        Assert.Contains("PackageHashManifest.json", testScript);
     }
 }

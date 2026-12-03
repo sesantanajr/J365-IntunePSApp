@@ -1,11 +1,11 @@
 <p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
 
-<p align="center"><img src="docs/assets/hero-en.svg" alt="J365 IntunePSApp 3.0.8 — from installer to Intune, with control at every step" width="100%"></p>
+<p align="center"><img src="docs/assets/hero-en.svg" alt="J365 IntunePSApp 3.0.9 — from installer to Intune, with control at every step" width="100%"></p>
 
-<p align="center"><b>Fewer repetitive tasks. More consistent deployment packages.</b><br>An all-in-one offline enterprise suite to prepare, wrap, audit, sign, test and publish Windows applications for Microsoft Intune.</p>
-<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.8/J365-IntunePSApp-3.0.8-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.8 — Windows x64" width="400"></a></p>
-<p align="center"><a href="#new-in-308">What's new in 3.0.8</a> · <a href="#features">Explore the features</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="docs/MICROSOFT-STORE.md">Microsoft Store (MSIX)</a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.8">Release notes</a></p>
-<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml"><img alt="Build and tests" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml/badge.svg"></a> <a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml/badge.svg"></a> <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-315CF5?style=flat-square"></a> <img alt="Windows x64 · Portable & MSIX" src="https://img.shields.io/badge/Windows-x64%20%C2%B7%20Portable%20%26%20MSIX-0A5CA8?style=flat-square"></p>
+<p align="center"><b>Fewer repetitive tasks. More consistent deployment packages.</b><br>A visual workspace to prepare, customize, test and publish Windows applications to Microsoft Intune.</p>
+<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.9/J365-IntunePSApp-3.0.9-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.9 — Windows x64" width="400"></a></p>
+<p align="center"><a href="#new-in-309">What's new in 3.0.9</a> · <a href="#features">Explore the features</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.9">Release notes</a></p>
+<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml"><img alt="Build and tests" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml/badge.svg"></a> <a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml/badge.svg"></a> <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-315CF5?style=flat-square"></a> <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0A5CA8?style=flat-square"></p>
 
 ## Your next deployment package starts here
 
@@ -15,7 +15,7 @@ Turn an MSI or EXE installer — or any application of the winget catalog and th
 | --- | --- | --- |
 | A catalog of winget and the Microsoft Store, installer analysis, silent-switch suggestions and batch deploy. | Silent installation or with notification, company logo, colors, messages and reusable defaults. | Review before building, tests, logs and protection against stale package publishing. |
 
-<a href="docs/screenshots/en/home-dark.png"><img src="docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp 3.0.8: database, packages, toolkit and Intune connection at a glance" width="100%"></a>
+<a href="docs/screenshots/en/home-dark.png"><img src="docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp 3.0.9: database, packages, toolkit and Intune connection at a glance" width="100%"></a>
 
 **One complete workflow:** catalog or installer → application → experience → actions → uninstall → detection → branding → build → test → publish. Every screen is explained in the **[user manual](docs/USER-GUIDE.md)**.
 
@@ -26,11 +26,11 @@ Turn an MSI or EXE installer — or any application of the winget catalog and th
 <a id="features"></a>
 ## Explore the features
 
-Actual **3.0.8** captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click images to enlarge. The Intune connection is a sample: nothing was published to a tenant.
+Actual **3.0.9** captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click images to enlarge. The Intune connection is a sample: nothing was published to a tenant.
 
 ### 01 · Find any application
 
-Search more than 16,500 applications of winget by name, publisher or ID — pre-bundled for offline first-run — with quick filter pills (**All**, **Curated**, **MSI**, **EXE**), every installer, the silent switches that will be used and **254 enterprise applications curated by Jornada 365** — plus the Microsoft Store live, by name or product ID. **Download and package** checks the installer against its SHA256 and opens it in the editor already filled in.
+Search more than 16,500 applications of winget by name, publisher or ID — with quick filter pills (**All**, **Curated**, **MSI**, **EXE**), every installer, the silent switches that will be used and **254 enterprise applications curated by Jornada 365** — plus the Microsoft Store live, by name or product ID. **Download and package** checks the installer against its SHA256 and opens it in the editor already filled in.
 
 <a href="docs/screenshots/en/catalog.png"><img src="docs/screenshots/en/catalog.png" alt="Catalog search with installers, silent switches and curation" width="100%"></a>
 
@@ -42,13 +42,13 @@ The installer is analysed and recognised; name, version, architecture, context a
 
 ### 03 · Shape the installation experience
 
-Choose between an installation **with notification** (the windows of the package and the notifications of Intune) and a **silent** one (nothing shows), set app closing and messages, with a live preview of the real PSAppDeployToolkit dialog. The installation cannot be deferred. Add pre/post-install actions for files, registry, services, dependencies and custom commands.
+Choose between an installation **with notification** (the windows of the package and the notifications of Intune) and a **silent** one (nothing shows), set app closing and messages, with a live preview of the real PSAppDeployToolkit dialog. The installation cannot be deferred. Add pre/post-install actions — 23 ready-made ones for files, registry, services, firewall rules, certificates, fonts, dependencies and custom commands — with PowerShell highlighting and a check of your own script code.
 
 <table><tr><td width="50%"><b>Silent installation or with notification</b><br><a href="docs/screenshots/en/experience.png"><img src="docs/screenshots/en/experience.png" alt="Silent installation or with notification" width="100%"></a></td><td width="50%"><b>Ready-made actions and extra files</b><br><a href="docs/screenshots/en/actions.png"><img src="docs/screenshots/en/actions.png" alt="Ready-made actions and extra files" width="100%"></a></td></tr></table>
 
 ### 04 · Plan updates and detection
 
-Choose what each package does with the versions already installed: **remove any version** (older, the same or newer) and install again, **keep a newer version**, or **install over** what is there. Shared components (Visual C++ and .NET runtimes, WebView2, Edge) are never removed, and if a copy cannot be removed the installation stops instead of leaving two versions side by side. With **Reinstall also where the app is already installed**, Intune runs the package once on every device, also where an earlier package installed the app. Detect by name/version, product code or file, with the package mark, and test the rule on your computer.
+Choose what each package does with the versions already installed: **remove any version** (older, the same or newer) and install again, **keep a newer version**, or **install over** what is there. Shared components (Visual C++ and .NET runtimes, WebView2, Edge) are never removed, and if a copy cannot be removed the installation stops instead of leaving two versions side by side. With **Reinstall also where the app is already installed**, Intune runs the package once on every device, also where an earlier package installed the app. Detect by name/version, product code, file, or name and file together, with the package mark, and test the rule on your computer.
 
 <table><tr><td width="50%"><b>Previous and kept versions</b><br><a href="docs/screenshots/en/uninstall.png"><img src="docs/screenshots/en/uninstall.png" alt="Previous version handling" width="100%"></a></td><td width="50%"><b>Detection rules and local checks</b><br><a href="docs/screenshots/en/detection.png"><img src="docs/screenshots/en/detection.png" alt="Detection rules and local checks" width="100%"></a></td></tr></table>
 
@@ -66,7 +66,7 @@ One click builds the PSAppDeployToolkit package, the detection script and the `.
 
 ### 07 · Connect, publish and follow the installation
 
-Connect with your account, an app certificate kept in the TPM, an existing registration or Azure Cloud Shell. Create or update the app in Intune with the upload percentage and time left, the icon, detection, requirements and an optional assignment — or, new in 2.8, publish the new version as a new app that **supersedes** the earlier one and roll it out group by group. **Status in Intune** then shows the devices installed, failed and pending, with every error code explained. [Publishing guide](docs/INTUNE-PUBLISH.md).
+Connect with your account, an app certificate kept in the TPM, an existing registration or Azure Cloud Shell. Create or update the app in Intune with the upload percentage and time left, the icon, detection, requirements and an optional assignment (available, required or uninstall, with an excluded group) — or, new in 2.8, publish the new version as a new app that **supersedes** the earlier one and roll it out group by group. **Status in Intune** then shows the devices installed, failed and pending, with every error code explained. [Publishing guide](docs/INTUNE-PUBLISH.md).
 
 <table><tr><td width="50%"><b>Ways to connect</b><br><a href="docs/screenshots/en/connection.png"><img src="docs/screenshots/en/connection.png" alt="Microsoft Intune connection options" width="100%"></a></td><td width="50%"><b>Publish to Intune</b><br><a href="docs/screenshots/en/publish.png"><img src="docs/screenshots/en/publish.png" alt="Publishing dialog" width="100%"></a></td></tr><tr><td width="50%"><b>A new version that supersedes the earlier one</b><br><a href="docs/screenshots/en/publish-supersede.png"><img src="docs/screenshots/en/publish-supersede.png" alt="Update an earlier version, supersede it, or create another app" width="100%"></a></td><td width="50%"><b>Status in Intune</b><br><a href="docs/screenshots/en/status.png"><img src="docs/screenshots/en/status.png" alt="Devices installed, failed and pending, with the error codes explained" width="100%"></a></td></tr></table>
 
@@ -96,7 +96,8 @@ English or Portuguese, light or dark, portable or installed for your user, updat
 | **PSAppDeployToolkit package** | Installation, uninstallation, actions and user experience. |
 | **Detection script** | Check installation against your configured rule. |
 | **Commands and instructions** | Installation/uninstallation reference and Intune field guidance. |
-| **Metadata, tests and project** | Application information, Pester verification suite (`Tests\Package.Tests.ps1`), SHA-256 manifest (`PackageHashManifest.json`) and reusable project settings. |
+| **Metadata and project** | Application information and reusable project settings. |
+| **Signed scripts (optional)** | With your code-signing certificate, the package script and the detection script are signed before the `.intunewin` is sealed. |
 
 Test locally or in **Windows Sandbox**, where available, with results and logs. Command-line options support automation. [Documentation](docs/BUILDING.md).
 
@@ -107,18 +108,26 @@ Test locally or in **Windows Sandbox**, where available, with results and logs. 
 2. Open **`J365.IntunePSApp.exe`** and complete tool preparation. The runtime is included; no .NET SDK is required.
 3. Select an installer or a catalog application, configure the project and review before building — or tick several applications (winget or Microsoft Store) and deploy them together. Validate in a pilot group before distribution. The [user manual](docs/USER-GUIDE.md) walks through every screen.
 
-<a id="new-in-308"></a>
-## New in 3.0.8 (Major Enterprise Offline Suite Update)
+<a id="new-in-309"></a>
+## New in 3.0.9 (fine-tuning)
 
-- **All-in-one 100% open-source offline suite (~200–300 MB, zero dummy padding):** bundles Microsoft-signed **PowerShell 7.7**, **PSScriptAnalyzer 1.25**, **Pester 5.7**, Patch My PC-signed **PSAppDeployToolkit 4.1.8 (Stable)** + **4.2.0-rc2 (Preview `.7z`)**, **WiX Toolset 3.14.1 RTM** (MS-RL), **7-Zip 26.06**, **lessmsi 2.12**, the offline **16,500+ winget catalog**, **5 Enterprise Starter Kits**, **20 Intune Proactive Remediations**, and an SPDX 2.3 SBOM (`sbom.spdx.json`). Everything runs offline on first launch with zero downloads required.
-- **Anti-false-positive hardening & Defender Shield:** removed the plaintext `CI\Policy` (`VerifiedAndReputablePolicyState`) registry edit and `CiTool.exe` call from `Sandbox-Test.ps1`, replaced the hidden `cmd.exe /c ... ping` self-delete loop with clean PowerShell, enabled deterministic builds and hardware `<CETCompat>true</CETCompat>`, added **Defender Shield** (built-in + `PSScriptAnalyzer` script auditor, Trust & Antivirus Diagnostics window, one-click Defender workspace exclusion snippet, and direct Microsoft Security Intelligence submission), and added **Authenticode package script signing** (list code-signing certificates, create a local RSA-3072 CNG test cert, export `.cer` + Intune Trusted Publisher deployment guide, and auto-sign scripts before `.intunewin` creation).
-- **Portable-to-MSI Wrapper & deep installer intelligence:** convert any portable `.zip`, `.7z`, `.exe` or folder into a native Windows Installer `.msi` via the bundled **WiX 3.14** compiler (deterministic `UpgradeCode`, Start Menu shortcut, clean uninstall), extract `.7z`/NSIS inner program icons automatically, and detect silent switches for **Velopack**, **7-Zip SFX**, **Qt Installer**, **Squirrel**, **InstallShield**, **Caphyon**, **WiX Burn**, **Install4j**, **Inno Setup**, and **NSIS** across both ASCII and UTF-16LE buffers.
-- **Evolved install, uninstall, detection & Intune deployment:**
-  - **23 ready-made PSADT 4 actions** (added **Add/Remove Windows Firewall rule**, **Install certificate**, **Install font**, and **Remove AppX/MSIX package**) with **AvalonEdit** PowerShell syntax highlighting and Defender Shield audit inside the script viewer and action editor.
-  - **Composite `RegistryAndFile` detection** (combine Installed Apps registry + file/version check), $O(1)$ MSI `ProductCode` detection, fixed `0.0.0.0` version fallback, deterministic `try/finally` registry handle cleanup, and `1618` busy-installer retry inside uninstall too.
-  - **4× faster parallel Intune upload** on PowerShell 7 (chunked 4-way parallel Azure Blob upload with PS 5.1 fallback), OData type-cast `$select` lookup, **`uninstall` assignment intent**, **Entra ID exclusion group** (`exclusionGroupAssignmentTarget`), **Delivery Optimization priority**, **Windows 11 25H2**, and **`EnforceSignatureCheck`** for signed detection scripts.
-  - **254 curated enterprise apps**, **5 Enterprise Starter Kits**, **20 Proactive Remediation script pairs** (40 pure-ASCII scripts ready for Intune), and automatic **Pester + SHA-256 hash manifest** generation for every package.
-- **Microsoft Store MSIX & supply-chain security:** every release now ships a Store-ready **`J365-IntunePSApp-3.0.8-win-x64.msix`** package alongside the portable ZIP, `msstore.yml` Partner Center publish workflow ([Microsoft Store guide](docs/MICROSOFT-STORE.md)), **CodeQL** static security analysis, **Dependabot**, **SPDX 2.3 SBOM**, and **GitHub Artifact Attestations**. New CLI diagnostics: `--doctor`, `--audit`, `--sign`, and `--catalog-search`.
+3.0.9 keeps what 3.0.8 added to packages and to Intune, and takes back what did not belong in a packaging tool.
+
+- **The download is the application again (about 60 MB):** the offline suite of 3.0.8 (a 250 MB zip with PowerShell 7, PSScriptAnalyzer, Pester, WiX, 7-Zip, lessmsi, a preview toolkit and a copy of the database) is gone. PSAppDeployToolkit and the database download on first use, as in 3.0.7, and the folders 3.0.8 left next to the executable are removed on the first start.
+- **Removed:** the five preset kits (*Enterprise Starter Kits*) and the library of 20 Proactive Remediations of the home screen, both outside the job of packaging an application; the portable-to-MSI wrapper (WiX); the preview channel of PSAppDeployToolkit (4.2.0-rc2); the MSIX package and the Microsoft Store workflow; the Pester tests and hash manifest written into every package; the score and the "Defender Shield" name of the script check; the `--doctor` and `--sign` options. Your own batch kits (`.j365batch.json`) stay.
+- **PSAppDeployToolkit 4.1.8 is 4.1.8 again:** 3.0.8 read an example line the toolkit leaves commented in its manifest and called the stable 4.1.8 "4.1.8-alpha1"; copies saved under that name get their name back. Only stable releases are downloaded, and a `.7z` template (4.2) is extracted in one pass.
+- **Script signing that holds in Intune:** with a code-signing certificate chosen in *Settings › Components*, the package script and the detection script are signed before the `.intunewin` is sealed (3.0.8 signed the detection script after copying it, so Intune received it unsigned), with a timestamp when the service answers. The signature check of Intune is never turned on by itself: *Publish* offers it only for a signed detection script. *Export .cer and Intune guide* writes a guide with profiles that exist in Intune (Trusted Root, and Trusted Publishers through the OMA-URI of the RootCATrustedCertificates CSP).
+- **Publication with Windows PowerShell 5.1 again**, as in 3.0.7 (3.0.8 depended on the PowerShell 7 it carried). An *uninstall* assignment to all users or all devices now asks first, as a *required* one already did, and the batch applies the signing, the excluded group and the supersedence saved in a kit.
+- **A script check without false alarms:** `HKCU` inside `Invoke-ADTAllUsersRegistryAction` or with `-SID`, packages installed for the user, comments and the toolkit's own module are no longer flagged, and every point shows its line. `--audit <script|folder>` runs it from the command line.
+- **Corrections:** firewall rules take TCP/UDP ports and ranges (3.0.8 dropped a port set with protocol *Any*, which opened the rule to every port, and filtered the local port of outbound rules) and are removed by their exact name; a font whose file is in use is installed under another name instead of failing; file detection uses the product version only when the file version follows another numbering; switches that were guesses (uninstall of InstallShield and Advanced Installer, install of 7-Zip SFX) were removed; removing the per-user installation waits for the application to close; *Settings* keeps a chosen certificate that went missing instead of clearing it; Dependabot opens one grouped pull request a month.
+
+## New in 3.0.8
+
+- **23 ready-made PSAppDeployToolkit 4 actions:** added **Add/Remove a Windows Firewall rule**, **Install a certificate**, **Install a font** and **Remove an AppX/MSIX package**, with PowerShell highlighting in the script viewer and the action editor.
+- **Detection by name and file together** (`RegistryAndFile`), the MSI product code read directly, and the 1618 retry (another installation running) also during removal.
+- **Publishing:** the *uninstall* intent, an Entra ID group excluded from the assignment, Delivery Optimization priority, Windows 11 25H2 as minimum OS and an optional signature check for signed detection scripts.
+- **Installers:** silent switches of Velopack and Qt Installer, 7-Zip SFX recognised, installer markers found in UTF-16 text too, and program icons from inside NSIS and 7z installers when 7-Zip is installed on the computer.
+- **254 curated enterprise applications**, deterministic builds compatible with CET shadow stacks, **CodeQL** analysis and build provenance attestations for the release files.
 
 ## New in 3.0.7 (Big Update)
 
@@ -147,13 +156,13 @@ Test locally or in **Windows Sandbox**, where available, with results and logs. 
 2.8 brought supersedence (a new version, group by group) and the install status in Intune; 2.7, update checks that work on company networks and the [user manual](docs/USER-GUIDE.md). All changes: [CHANGELOG](CHANGELOG.md).
 ## Quality as the product evolves
 
-Every release passes **538 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including composite `RegistryAndFile`, pre-release version comparison, custom return codes, Defender Shield security audit, WiX MSI wrapper, 7z archive safety, Authenticode signing config, 23 ready-made actions, 254 curated entries, 5 Starter Kits, 20 Proactive Remediations, publication end to end against a local stand-in of Microsoft Graph, install status and CSV export, Microsoft Store parsing, batch planning and `.j365batch.json` kits, localization), plus **CodeQL** static analysis, `--doctor` smoke checks, bundle integrity verification, and interface checks that render the editor, settings, connection, publishing, status and batch windows in both languages and themes. See the [quality review](docs/QUALITY.md).
+Every release passes **549 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile`, pre-release version comparison, custom return codes, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, the publication end to end against a local stand-in of Microsoft Graph, the install status and CSV export, the Microsoft Store parsing, batch planning and `.j365batch.json` kits, 254 curated entries, localization) plus **CodeQL** analysis and interface checks that render the editor, settings, connection, publishing, status and batch windows in both languages and themes. See the [quality review](docs/QUALITY.md).
 
 Existing projects remain readable. Updating the editor does not change existing tenant applications. New packages carry a revision record; regenerate legacy packages to create one.
 
 **Compatibility:** WPF/.NET 10 editor for Windows x64. ARM64 package settings do not imply a native ARM64 editor. Silent switches, detection and restart behavior depend on the installer and require testing. Publishing to a live tenant (packages and Microsoft Store apps) should be validated with a pilot group.
 
-**Signing & Microsoft Store:** portable GitHub releases are not Authenticode-signed yet until SignPath Foundation onboarding completes (3.0.8 includes Defender Shield, local script signing, SBOM, CodeQL, provenance attestation, and a Store-ready `.msix` package that Microsoft signs upon Store certification). See the [code signing policy](#code-signing-policy), [signing guidance](docs/SIGNING.md), and [Microsoft Store publishing guide](docs/MICROSOFT-STORE.md).
+**Signing:** releases are not Authenticode-signed yet (3.0.9 included). See the [code signing policy](#code-signing-policy) below and the [signing guidance](docs/SIGNING.md) if Windows policy blocks execution; the same guide shows how to sign the scripts of your packages with your own certificate.
 
 ## Code signing policy
 
@@ -167,9 +176,9 @@ Signed releases start with the first version published after the project is acce
 
 ## Documentation & community
 
-[User manual](docs/USER-GUIDE.md) · [Microsoft Store (MSIX)](docs/MICROSOFT-STORE.md) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
+[User manual](docs/USER-GUIDE.md) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
 
-[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.8/SHA256SUMS.txt) · [SBOM (SPDX)](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.8/sbom.spdx.json)
+[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.9/SHA256SUMS.txt)
 
 ---
 

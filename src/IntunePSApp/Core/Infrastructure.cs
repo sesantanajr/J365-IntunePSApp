@@ -112,46 +112,15 @@ namespace J365.IntunePSApp.Core
         public static string Data { get; }
         public static bool IsPortable { get; }
         public static bool IsInstalledCopy { get; }
-        public static bool IsMsixPackaged { get; }
-
-        // Read-only bundled open-source engines and catalogs shipped alongside the executable.
-        public static string BundledRoot => Path.Combine(ExeDir, "bundled");
-        public static string RuntimeRoot => Path.Combine(ExeDir, "runtime");
-        public static string BundledPwshExe => Path.Combine(RuntimeRoot, "pwsh", "pwsh.exe");
-        public static string BundledModulesDir => Path.Combine(RuntimeRoot, "modules");
-        public static string BundledPsadtRoot => Path.Combine(BundledRoot, "psadt");
-        public static string BundledPsadtStableDir => Path.Combine(BundledPsadtRoot, "4.1.8");
-        public static string BundledPsadtPreviewDir => Path.Combine(BundledPsadtRoot, "4.2.0-rc2");
-        public static string BundledCatalogGz => Path.Combine(BundledRoot, "catalog", "catalog.json.gz");
-        public static string BundledCatalogMeta => Path.Combine(BundledRoot, "catalog", "catalog-meta.json");
-        public static string Bundled7ZipExe => Path.Combine(BundledRoot, "tools", "7zip", "7z.exe");
-        public static string BundledLessMsiExe => Path.Combine(BundledRoot, "tools", "lessmsi", "lessmsi.exe");
-        public static string BundledWixDir => Path.Combine(BundledRoot, "tools", "wix314");
-        public static string BundledKitsDir => Path.Combine(BundledRoot, "kits");
-        public static string BundledRemediationsDir => Path.Combine(BundledRoot, "remediations");
 
         static AppPaths()
         {
-            IsMsixPackaged = DetectMsixPackage();
-            IsInstalledCopy = !IsMsixPackaged && string.Equals(ExeDir, InstallDir, StringComparison.OrdinalIgnoreCase);
+            IsInstalledCopy = string.Equals(ExeDir, InstallDir, StringComparison.OrdinalIgnoreCase);
             string env = Environment.GetEnvironmentVariable("J365_INTUNEPSAPP_DATA");
             if (!string.IsNullOrWhiteSpace(env)) { Data = env; IsPortable = true; }
-            else if (!IsMsixPackaged && !IsInstalledCopy && CanWrite(ExeDir)) { Data = Path.Combine(ExeDir, "IntunePSApp-Data"); IsPortable = true; }
+            else if (!IsInstalledCopy && CanWrite(ExeDir)) { Data = Path.Combine(ExeDir, "IntunePSApp-Data"); IsPortable = true; }
             else { Data = UserDataDir; IsPortable = false; }
             Directory.CreateDirectory(Data);
-        }
-
-        private static bool DetectMsixPackage()
-        {
-            if (!OperatingSystem.IsWindows()) return false;
-            try
-            {
-                uint len = 0;
-                int rc = NativeMethods.GetCurrentPackageFullName(ref len, null);
-                if (rc != NativeMethods.APPMODEL_ERROR_NO_PACKAGE && len > 0) return true;
-            }
-            catch { }
-            return ExeDir.Contains("\\WindowsApps\\", StringComparison.OrdinalIgnoreCase);
         }
 
         public static string Tools => Ensure(Path.Combine(Data, "tools"));

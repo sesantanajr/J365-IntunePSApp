@@ -2,6 +2,40 @@
 
 All notable changes to J365 IntunePSApp. Versions follow [Semantic Versioning](https://semver.org).
 
+## 3.0.9 - 2026-12-03
+
+A fine-tuning of 3.0.8: it keeps what 3.0.8 added to packages and to Intune (the five new actions, name-and-file detection, the publishing options, the script check, script signing, the 254 curated applications), takes back what did not belong in a packaging tool, and fixes script signing, the version of the toolkit and the firewall actions.
+
+### Removed
+
+- **The offline suite** (`bundled/` and `runtime/`, a 250 MB zip): PowerShell 7.7, PSScriptAnalyzer, Pester, WiX 3.14, 7-Zip, lessmsi, PSAppDeployToolkit 4.2.0-rc2 and the copy of the database. The release zip is the application again (about 60 MB); the toolkit and the database download on first use, as in 3.0.7. At start, the folders, `bundle-manifest.json` and `LICENSES` that 3.0.8 left next to the executable are removed (`AppUpdater.RemoveOfflineSuite`: only items with exactly what 3.0.8 put in them).
+- ***Enterprise Starter Kits* and *Proactive Remediations (20)* of the home screen** (`assets/kits`, `assets/remediations`, `RemediationsService`): presets and remediation scripts are outside the job of packaging an application. Batch kits of your own (`.j365batch.json`) stay.
+- **The portable-to-MSI wrapper** (`MsiWrapperBuilder`, WiX), **the preview channel of PSAppDeployToolkit**, **the `Tests\Package.Tests.ps1` and `PackageHashManifest.json` written into every package** (and their step in the Sandbox test), **the score, the Trust Diagnostics window and the "Defender Shield" name** of the script check, and **`--doctor` and `--sign`**.
+- **MSIX and the Microsoft Store workflow** (`store/`, `tools/Build-Msix.ps1`, `msstore.yml`, `docs/MICROSOFT-STORE.md`): the package was unsigned and its Store identity never reserved. Also the SBOM of the suite (`tools/Stage-Bundle.ps1`) and the 200-300 MB size check of the release.
+
+### Changed
+
+- **Script signing:** with *Sign the scripts of new packages* and a certificate chosen in *Settings › Components*, `Invoke-AppDeployToolkit.ps1` and the detection script are signed after the detection check and before the `.intunewin` is created (3.0.8 signed the detection script of the package folder after copying it to the Intune folder, so Intune received it unsigned). The timestamp (RFC 3161) is kept for self-signed certificates and left out only when the service fails. Success is a signature of the chosen certificate with status `Valid` or `UnknownError` (not trusted on the signing computer); `NotTrusted` is a failure. Nothing turns `enforceSignatureCheck` on by itself: *Publish* offers it only when the detection script is signed.
+- ***Export .cer and Intune guide*:** the guide uses profiles that exist in Intune: a *Trusted certificate* profile (Computer certificate store - Root) for a self-signed certificate, and for Trusted Publishers a custom profile with the OMA-URI `./Device/Vendor/MSFT/RootCATrustedCertificates/TrustedPublisher/<thumbprint>/EncodedCertificate` (the trusted-certificate profile has no Trusted Publishers store).
+- **Publication with Windows PowerShell 5.1** again, as in 3.0.7 (3.0.8 ran it with the bundled PowerShell 7). The parallel upload of `Publish-ToIntune.ps1` still applies when the script is run by hand with PowerShell 7.
+- **Script check:** rules J365-SEC001 to SEC007 with texts in both languages and the line of each finding; `HKCU\` of the toolkit's registry functions is recognised, and nothing is reported inside `Invoke-ADTAllUsersRegistryAction` blocks, on lines with `-SID`, for packages installed for the user, or in comments. `--audit <script|folder>` takes `--user` and `--out`, and skips the toolkit's own module in a package folder.
+- **Batch:** a kit applies `SignScripts`, `ExcludeGroupId`, `SupersedenceType` and an *uninstall* assignment, and the confirmation of the batch is marked as risky for *uninstall* as for *required*. In the publish dialog an *uninstall* assignment to all users or all devices asks for confirmation, as a *required* one did.
+- **Firewall actions:** ports and ranges (`443, 8080-8090`) become a list, a port requires TCP or UDP, outbound rules filter the remote port, and rules are removed by their exact display name (`-DisplayName` of the cmdlet takes wildcards). TCP is the first protocol of the list.
+- **Dependabot:** one grouped pull request a month for NuGet and one for GitHub Actions.
+
+### Fixed
+
+- **PSAppDeployToolkit 4.1.8 shown as "4.1.8-alpha1":** the version was read from the commented example `# Prerelease = 'alpha1'` of the manifest. Comment lines are ignored, folders saved under the wrong name are renamed, and pre-releases are never picked for a package or downloaded.
+- **`.7z` templates** are extracted in one pass of the solid archive (once per file before).
+- **Font action:** a font file in use is installed under a name with its hash instead of failing, and the registry points to the file actually written.
+- **File detection:** the product version is used only when the file version has another major version than the minimum and the product version has the same one (the fallback of 3.0.8 could compare unrelated numbers). The summary describes *name and file* detection as it works: the registry entry and the file.
+- **Installer switches:** no guessed uninstall switches for InstallShield (`/s /sms`) and Advanced Installer (`/x // /qn`), and no `-y` for 7-Zip SFX (it answers the extraction, not the setup it starts).
+- **Uninstaller scan of the detection script:** the UTF-16 tail starts at an even offset.
+- **Signing certificates:** one unreadable certificate no longer hides the others, and a chosen certificate that is missing or expired stays selected in *Settings* (the build warns) instead of being cleared on save.
+- **Removing the per-user installation** waits for the application to exit (up to two minutes) before deleting its folder.
+- **Intune lookups:** a cancelled search stops instead of trying again without the type filter.
+- **Sandbox test:** Smart App Control is left as the sandbox starts it, and the message says so.
+
 ## 3.0.8 - 2026-12-03
 
 A major enterprise milestone expanding J365 IntunePSApp into a self-contained ~255 MB 100% OSI open-source offline packaging suite with Defender Shield & Authenticode script signing, PSAppDeployToolkit 4.2 (`.7z`), Portable-to-MSI WiX wrapping, 23 ready-made actions, 254 curated apps, 5 Starter Kits, 20 Intune Proactive Remediations, parallel Intune uploads, Microsoft Store MSIX packaging, and SPDX 2.3 SBOM supply-chain transparency.

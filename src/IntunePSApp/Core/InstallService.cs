@@ -45,7 +45,6 @@ namespace J365.IntunePSApp.Core
         /// <summary>Installs (or updates) the per-user copy and returns the path of the installed executable.</summary>
         public static string Install(bool desktopShortcut)
         {
-            if (AppPaths.IsMsixPackaged) return AppPaths.ExePath;
             Directory.CreateDirectory(AppPaths.InstallDir);
             string target = InstalledExe;
             if (!string.Equals(Path.GetFullPath(AppPaths.ExePath), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
@@ -152,7 +151,6 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public static void Uninstall(bool removeData)
         {
-            if (AppPaths.IsMsixPackaged) return;
             TryDelete(StartMenuShortcut);
             TryDelete(DesktopShortcut);
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
@@ -185,10 +183,10 @@ namespace J365.IntunePSApp.Core
             }
             foreach (var folder in folders)
             {
-                // A running executable cannot delete itself immediately: wait briefly in a clean PowerShell process
-                // until this process has exited, then remove the per-user folder without cmd/ping loops.
+                // A running executable cannot delete itself: a hidden PowerShell waits for this process to exit (up to two
+                // minutes), then removes the folder, trying again for a minute while a file is still in use.
                 string escaped = folder.Replace("'", "''");
-                string psCmd = $"-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Start-Sleep -Seconds 2; for ($i = 0; $i -lt 30; $i++) {{ if (-not (Test-Path -LiteralPath '{escaped}')) {{ break }}; Remove-Item -LiteralPath '{escaped}' -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }}\"";
+                string psCmd = $"-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Wait-Process -Id {Environment.ProcessId} -Timeout 120 -ErrorAction SilentlyContinue; for ($i = 0; $i -lt 60; $i++) {{ if (-not (Test-Path -LiteralPath '{escaped}')) {{ break }}; Remove-Item -LiteralPath '{escaped}' -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }}\"";
                 Process.Start(new ProcessStartInfo(ToolsService.WindowsPowerShell, psCmd)
                 {
                     CreateNoWindow = true,

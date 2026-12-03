@@ -57,14 +57,8 @@
                 <Button Style="{StaticResource HeroButton}" Margin="0,8,12,0" Click="Catalog_Click">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Margin="0,0,10,0"/><TextBlock Text="{l:T Home_SearchCatalog}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource HeroOutlineButton}" Margin="0,8,12,0" Click="Package_Click">
+                <Button Style="{StaticResource HeroOutlineButton}" Margin="0,8,0,0" Click="Package_Click">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8E5;" Style="{StaticResource Icon}" Margin="0,0,10,0"/><TextBlock Text="{l:T Home_PackageInstaller}"/></StackPanel>
-                </Button>
-                <Button Style="{StaticResource HeroOutlineButton}" Margin="0,8,12,0" Click="StarterKits_Click">
-                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B8;" Style="{StaticResource Icon}" Margin="0,0,10,0"/><TextBlock Text="{l:T Home_StarterKits}"/></StackPanel>
-                </Button>
-                <Button Style="{StaticResource HeroOutlineButton}" Margin="0,8,0,0" Click="Remediations_Click">
-                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" Margin="0,0,10,0"/><TextBlock Text="{l:T Home_Remediations}"/></StackPanel>
                 </Button>
               </WrapPanel>
               <WrapPanel Margin="0,20,0,0">

@@ -61,24 +61,6 @@ namespace J365.IntunePSApp.Views
 
         private void Blog_Click(object sender, RoutedEventArgs e) => MainWindow.OpenUrl(AppInfo.BlogUrl);
 
-        private async void StarterKits_Click(object sender, RoutedEventArgs e)
-        {
-            var dlg = new StarterKitsDialog();
-            Ui.SetOwner(dlg);
-            if (dlg.ShowDialog() == true && dlg.SelectedKit != null)
-            {
-                MainWindow.Current.Navigate("catalog");
-                await MainWindow.Current.Catalog.LoadBatchKitFileAsync(dlg.SelectedKit.FilePath);
-            }
-        }
-
-        private void Remediations_Click(object sender, RoutedEventArgs e)
-        {
-            var dlg = new RemediationsDialog();
-            Ui.SetOwner(dlg);
-            dlg.ShowDialog();
-        }
-
         private void BuildSteps()
         {
             Steps.ItemsSource = new[]

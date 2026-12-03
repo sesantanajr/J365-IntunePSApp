@@ -129,9 +129,6 @@
               <Button Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="GoCatalog_Click">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE719;" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="{l:T Ed_PickCatalog}"/></StackPanel>
               </Button>
-              <Button Style="{StaticResource SecondaryButton}" Margin="10,0,0,0" Click="WrapPortable_Click">
-                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B8;" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="{l:T Ed_WrapPortable}"/></StackPanel>
-              </Button>
             </StackPanel>
 
             <Border x:Name="AnalysisCard" Style="{StaticResource Section}" Margin="0,16,0,16" Visibility="Collapsed">

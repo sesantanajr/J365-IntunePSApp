@@ -143,7 +143,7 @@ namespace J365.IntunePSApp.Core
             finally { try { File.Delete(work); } catch { } }
         }
 
-        /// <summary>Icon of an installer: the resources of an .exe (falling back to inner archive .exe via bundled 7-Zip); for an .msi the product icon, else the icon of the program it installs.</summary>
+        /// <summary>Icon of an installer: the resources of an .exe (else, with 7-Zip installed, of the program inside it); for an .msi the product icon, else the icon of the program it installs.</summary>
         public static bool SaveInstallerIcon(string installerPath, string destination)
         {
             if (!Path.GetExtension(installerPath).Equals(".msi", StringComparison.OrdinalIgnoreCase))

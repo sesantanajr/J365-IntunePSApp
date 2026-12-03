@@ -1158,7 +1158,7 @@ namespace J365.IntunePSApp.Core
                 string current = path;
                 JsonNode data;
                 try { data = await AskIntuneAsync(() => g.GetAsync(current, ct)); }
-                catch when (page == 0 && !usedFallback)
+                catch (Exception ex) when (page == 0 && !usedFallback && ex is not OperationCanceledException)
                 {
                     usedFallback = true;
                     current = "/beta/deviceAppManagement/mobileApps?$filter=" + Uri.EscapeDataString("isof('microsoft.graph.win32LobApp')") + "&$top=999";
