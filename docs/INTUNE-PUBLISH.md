@@ -118,8 +118,11 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 | `-IfExists Ask\|Fail\|Update\|Supersede\|CreateNew` | What to do when an app with the same name exists or, when none has it, an app of the same product under another name (the package mark in its notes, packages made since 3.0.6). `Ask` (default) asks in the window; with `-Force` it stops instead. `Update` sends new content and settings to the existing app and keeps its assignments. `Supersede` creates a new app that supersedes the newest of them (see [below](#a-new-version-update-or-supersede-and-follow-the-installation-28)). |
 | `-SupersedenceType Update\|Replace` | With `Supersede`: `Update` (default) installs over the earlier version; `Replace` makes Intune uninstall it first. |
 | `-AppId <id>` | The app to update, or with `Supersede` the app to supersede, instead of looking it up by name. |
-| `-AssignIntent none\|available\|required` | Optional assignment, only for an app created by this run. Default `none`. |
+| `-AssignIntent none\|available\|required\|uninstall` | Optional assignment, only for an app created by this run. Default `none`. `uninstall` (3.0.8) assigns an uninstall intent. |
 | `-AssignTo AllUsers\|AllDevices\|Group` and `-GroupId` | Target of the assignment. Intune has no "available" for all devices. |
+| `-ExcludeGroupId <id>` | Optional Entra ID group excluded from the assignment (`exclusionGroupAssignmentTarget`, 3.0.8). |
+| `-DeliveryOptimizationPriority notConfigured\|foreground` | Delivery Optimization priority on Win32 app assignments (3.0.8). |
+| `-EnforceSignatureCheck` | Instructs Intune to require a valid Authenticode signature on the detection script (3.0.8, auto-enabled when package scripts are signed). |
 | `-Force` | Does not ask for confirmation. |
 | `-GraphUrl`, `-LoginUrl` | Endpoints of national clouds. |
 
@@ -128,7 +131,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 1. Reads `intune-app.json`, checks that the files exist, that the `.intunewin` matches the SHA256 recorded when it was generated and that its `Detection.xml` carries the encryption data.
 2. Signs in: authorization code with PKCE in your browser, answered on a local port (or a device code).
 3. Looks for an app with exactly the same name; when there is none, for an app of the same product under another name (the line `J365 package mark: ...` of its notes, written since 3.0.6). Two apps of one product assigned to the same devices compete for Windows Installer and satisfy each other's detection, so creating another one anyway is said in the output. (Inside the application, the list of earlier versions shows the apps named like the application as a whole word, "Git 2.45" but never "GitHub Desktop"; only an app with exactly this name is preselected. An app of the same name that J365 IntunePSApp did not create is updated only when chosen, and the script says so.)
-4. Creates the app, creates a content version, uploads the encrypted content in blocks, commits it and waits until Intune confirms it. Throttling and temporary errors are retried.
+4. Creates the app, creates a content version, uploads the encrypted content in blocks (up to 4× parallel block upload on bundled PowerShell 7 in 3.0.8, with sequential fallback on Windows PowerShell 5.1), commits it and waits until Intune confirms it. Throttling and temporary errors are retried.
 5. If anything fails after the app was created, **the incomplete app is deleted again**: no empty entry is left in the tenant.
 6. With `-IfExists Supersede`, links the new app to the earlier version (supersedence) once its content is active. A refused link leaves the new app published and says why.
 7. Optionally assigns it.
@@ -312,8 +315,11 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 | `-IfExists Ask\|Fail\|Update\|Supersede\|CreateNew` | O que fazer quando já existe um app com o mesmo nome ou, quando nenhum tem esse nome, um app do mesmo produto com outro nome (a marca do pacote nas observações, em pacotes gerados a partir da 3.0.6). `Ask` (padrão) pergunta na janela; com `-Force` ele para. `Update` envia novo conteúdo e configurações para o app existente e mantém as atribuições. `Supersede` cria um app novo que substitui o mais novo deles (veja [abaixo](#uma-versão-nova-atualizar-ou-substituir-e-acompanhar-a-instalação-28)). |
 | `-SupersedenceType Update\|Replace` | Com `Supersede`: `Update` (padrão) instala por cima da versão anterior; `Replace` faz o Intune desinstalá-la antes. |
 | `-AppId <id>` | O app a atualizar ou, com `Supersede`, o app a substituir, em vez de procurá-lo pelo nome. |
-| `-AssignIntent none\|available\|required` | Atribuição opcional, só para um app criado nesta execução. Padrão `none`. |
+| `-AssignIntent none\|available\|required\|uninstall` | Atribuição opcional, só para um app criado nesta execução. Padrão `none`. `uninstall` (3.0.8) atribui intenção de desinstalação. |
 | `-AssignTo AllUsers\|AllDevices\|Group` e `-GroupId` | Destino da atribuição. O Intune não tem "disponível" para todos os dispositivos. |
+| `-ExcludeGroupId <id>` | Grupo opcional do Entra ID excluído da atribuição (`exclusionGroupAssignmentTarget`, 3.0.8). |
+| `-DeliveryOptimizationPriority notConfigured\|foreground` | Prioridade da Otimização de Entrega nas atribuições Win32 (3.0.8). |
+| `-EnforceSignatureCheck` | Pede ao Intune que exija assinatura Authenticode válida no script de detecção (3.0.8, ativado automaticamente quando os scripts do pacote são assinados). |
 | `-Force` | Não pede confirmação. |
 | `-GraphUrl`, `-LoginUrl` | Endereços das nuvens nacionais. |
 

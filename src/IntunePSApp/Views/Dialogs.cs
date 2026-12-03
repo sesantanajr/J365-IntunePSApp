@@ -274,20 +274,21 @@ namespace J365.IntunePSApp.Views
         public TextViewerWindow(string title, string text)
         {
             Title = title;
-            Width = 1000; Height = 720;
+            Width = 1040; Height = 740;
             var dock = new DockPanel { Margin = new Thickness(18) };
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
+            bar.Children.Add(MakeButton(T("Trust_AuditBtn"), "SecondaryButton", (s, e) =>
+            {
+                var rep = SecurityAuditor.AuditScriptText(text);
+                if (rep.Findings.Count == 0) Ui.Info(T("Trust_AuditClean", rep.Score));
+                else Ui.Warn(T("Trust_AuditFindings", rep.Score, string.Join("\n", rep.Findings.Select(f => $"[{f.Severity}] L{f.Line} {f.RuleId}: {f.Message}"))));
+            }));
             bar.Children.Add(MakeButton(T("Dlg_CopyAll"), "SecondaryButton", (s, e) => { Ui.CopyText(text); Ui.FlashButtonText((Button)s, T("Common_Copied")); }));
             bar.Children.Add(Cancel(MakeButton(T("Common_Close"), "PrimaryButton", (s, e) => Close())));
-            var tb = new TextBox
-            {
-                Text = text, IsReadOnly = true, FontFamily = Ui.Font("MonoFont"), FontSize = 12.5,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                TextWrapping = TextWrapping.NoWrap, AcceptsReturn = true, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(10)
-            };
+            var editor = CodeEditors.CreatePowerShellEditor(text, isReadOnly: true, minHeight: 400);
             dock.Children.Add(bar);
-            dock.Children.Add(tb);
+            dock.Children.Add(editor);
             Content = dock;
         }
     }
@@ -338,7 +339,7 @@ namespace J365.IntunePSApp.Views
     public class ActionEditorWindow : DialogWindow
     {
         /// <summary>Fields whose value is the name of an extra file of the package.</summary>
-        private static readonly HashSet<string> PackageFileFields = new HashSet<string> { "InstallDependency.Source", "CopyFile.Source", "CopyToUserProfiles.Source", "ImportRegFile.Source", "ExtractArchive.Source" };
+        private static readonly HashSet<string> PackageFileFields = new HashSet<string> { "InstallDependency.Source", "CopyFile.Source", "CopyToUserProfiles.Source", "ImportRegFile.Source", "ExtractArchive.Source", "InstallCertificate.Source", "InstallFont.Source" };
 
         private readonly ListBox _types;
         private readonly StackPanel _form;
@@ -488,16 +489,32 @@ namespace J365.IntunePSApp.Views
                             _form.Children.Add(pick);
                             break;
                         }
+                        if (f.Kind == "code")
+                        {
+                            var ed = CodeEditors.CreatePowerShellEditor(val ?? "", isReadOnly: false, minHeight: 200);
+                            ed.Height = 220;
+                            input = ed;
+                            _form.Children.Add(ed);
+                            var auditBtn = MakeButton(T("Trust_AuditBtn"), "GhostButton", (s, e) =>
+                            {
+                                var rep = SecurityAuditor.AuditScriptText(ed.Text);
+                                if (rep.Findings.Count == 0) Ui.Info(T("Trust_AuditClean", rep.Score));
+                                else Ui.Warn(T("Trust_AuditFindings", rep.Score, string.Join("\n", rep.Findings.Select(x => $"[{x.Severity}] L{x.Line} {x.RuleId}: {x.Message}"))));
+                            }, 0);
+                            auditBtn.HorizontalAlignment = HorizontalAlignment.Left;
+                            auditBtn.Margin = new Thickness(-8, 4, 0, 0);
+                            _form.Children.Add(auditBtn);
+                            break;
+                        }
                         var tb = new TextBox { Text = val ?? "" };
-                        if (f.Kind == "multiline" || f.Kind == "code")
+                        if (f.Kind == "multiline")
                         {
                             tb.AcceptsReturn = true;
-                            tb.MinHeight = f.Kind == "code" ? 180 : 80;
-                            tb.TextWrapping = f.Kind == "code" ? TextWrapping.NoWrap : TextWrapping.Wrap;
+                            tb.MinHeight = 80;
+                            tb.TextWrapping = TextWrapping.Wrap;
                             tb.VerticalContentAlignment = VerticalAlignment.Top;
                             tb.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                             tb.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
-                            if (f.Kind == "code") { tb.FontFamily = Ui.Font("MonoFont"); tb.AcceptsTab = true; }
                         }
                         input = tb;
                         _form.Children.Add(tb);
@@ -536,6 +553,7 @@ namespace J365.IntunePSApp.Views
                     CheckBox c => c.IsChecked == true ? "true" : "false",
                     ComboBox c when c.IsEditable => (c.Text ?? "").Trim(),
                     ComboBox c => (c.SelectedItem as ComboBoxItem)?.Tag as string ?? "",
+                    ICSharpCode.AvalonEdit.TextEditor ed => ed.Text,
                     TextBox t => t.Text,
                     _ => ""
                 };
@@ -555,7 +573,8 @@ namespace J365.IntunePSApp.Views
     public class PublishDialog : DialogWindow
     {
         private readonly ComboBox _group, _ifExists, _assign, _supersedeMode;
-        private readonly TextBox _groupName, _command;
+        private readonly TextBox _groupName, _command, _excludeGroup;
+        private readonly CheckBox _doForeground, _enforceSig;
         private readonly StackPanel _groupPanel, _connection, _advanced, _matches, _supersedePanel;
         private readonly TextBlock _status, _existsNote;
         private readonly Button _publish, _toggleAdvanced;
@@ -625,7 +644,8 @@ namespace J365.IntunePSApp.Views
             foreach (var (tag, key) in new[]
             {
                 ("none|AllUsers", "Publish_AssignNone"), ("available|Group", "Publish_AssignAvailableGroup"), ("available|AllUsers", "Publish_AssignAvailableAll"),
-                ("required|Group", "Publish_AssignRequiredGroup"), ("required|AllUsers", "Publish_AssignRequiredUsers"), ("required|AllDevices", "Publish_AssignRequiredDevices")
+                ("required|Group", "Publish_AssignRequiredGroup"), ("required|AllUsers", "Publish_AssignRequiredUsers"), ("required|AllDevices", "Publish_AssignRequiredDevices"),
+                ("uninstall|Group", "Publish_AssignUninstallGroup"), ("uninstall|AllDevices", "Publish_AssignUninstallDevices")
             })
                 _assign.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _assign.SelectedIndex = 0;
@@ -659,6 +679,14 @@ namespace J365.IntunePSApp.Views
             _toggleAdvanced.Margin = new Thickness(-8, 14, 0, 0);
             root.Children.Add(_toggleAdvanced);
             _advanced = new StackPanel { Visibility = Visibility.Collapsed };
+            _advanced.Children.Add(Label(T("Publish_ExcludeGroup")));
+            _excludeGroup = new TextBox { FontFamily = Ui.Font("MonoFont") };
+            _advanced.Children.Add(_excludeGroup);
+            _advanced.Children.Add(Hint(T("Publish_ExcludeGroupHint")));
+            _doForeground = new CheckBox { Style = S("Switch"), Content = T("Publish_DoForeground"), Margin = new Thickness(0, 12, 0, 0) };
+            _enforceSig = new CheckBox { Style = S("Switch"), Content = T("Publish_EnforceSig"), Margin = new Thickness(0, 6, 0, 0) };
+            _advanced.Children.Add(_doForeground);
+            _advanced.Children.Add(_enforceSig);
             _advanced.Children.Add(Label(T("Publish_Command")));
             _command = new TextBox { IsReadOnly = true, FontFamily = Ui.Font("MonoFont"), FontSize = 12, TextWrapping = TextWrapping.Wrap, MinHeight = 58, VerticalContentAlignment = VerticalAlignment.Top };
             _advanced.Children.Add(_command);
@@ -705,6 +733,11 @@ namespace J365.IntunePSApp.Views
             _ifExists.SelectionChanged += (s, e) => { _existsNote.Visibility = Visibility.Collapsed; _matches.Visibility = Visibility.Collapsed; UpdateCommand(); };
             _assign.SelectionChanged += (s, e) => UpdateCommand();
             _supersedeMode.SelectionChanged += (s, e) => UpdateCommand();
+            _excludeGroup.TextChanged += (s, e) => UpdateCommand();
+            _doForeground.Checked += (s, e) => UpdateCommand();
+            _doForeground.Unchecked += (s, e) => UpdateCommand();
+            _enforceSig.Checked += (s, e) => UpdateCommand();
+            _enforceSig.Unchecked += (s, e) => UpdateCommand();
             Closed += (s, e) => { _cts?.Cancel(); _cts?.Dispose(); _cts = null; };
             UpdateCommand();
             RenderConnection();
@@ -876,6 +909,9 @@ namespace J365.IntunePSApp.Views
                 AssignIntent = assign[0],
                 AssignTo = assign.Length > 1 ? assign[1] : "AllUsers",
                 GroupId = Ui.ExtractGroupId(_group.Text),
+                ExcludeGroupId = Ui.ExtractGroupId(_excludeGroup?.Text),
+                DeliveryOptimizationPriority = _doForeground?.IsChecked == true ? "foreground" : "notConfigured",
+                EnforceSignatureCheck = _enforceSig?.IsChecked == true,
                 // The command copied or run in a window connects the same way as the application.
                 CertificateThumbprint = IntuneConnection.UsesCertificate ? IntuneConnection.CertificateThumbprint : ""
             };

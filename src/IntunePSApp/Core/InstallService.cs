@@ -45,6 +45,7 @@ namespace J365.IntunePSApp.Core
         /// <summary>Installs (or updates) the per-user copy and returns the path of the installed executable.</summary>
         public static string Install(bool desktopShortcut)
         {
+            if (AppPaths.IsMsixPackaged) return AppPaths.ExePath;
             Directory.CreateDirectory(AppPaths.InstallDir);
             string target = InstalledExe;
             if (!string.Equals(Path.GetFullPath(AppPaths.ExePath), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
@@ -151,6 +152,7 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public static void Uninstall(bool removeData)
         {
+            if (AppPaths.IsMsixPackaged) return;
             TryDelete(StartMenuShortcut);
             TryDelete(DesktopShortcut);
             try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
@@ -183,10 +185,11 @@ namespace J365.IntunePSApp.Core
             }
             foreach (var folder in folders)
             {
-                // A running executable cannot delete itself: a detached cmd keeps trying (about two minutes)
-                // until this process has exited and the folder is gone.
-                string cmd = $"/c for /l %i in (1,1,120) do @(rmdir /s /q \"{folder}\" 2>nul & if not exist \"{folder}\" exit 0 & ping -n 2 127.0.0.1 >nul)";
-                Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+                // A running executable cannot delete itself immediately: wait briefly in a clean PowerShell process
+                // until this process has exited, then remove the per-user folder without cmd/ping loops.
+                string escaped = folder.Replace("'", "''");
+                string psCmd = $"-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -Command \"Start-Sleep -Seconds 2; for ($i = 0; $i -lt 30; $i++) {{ if (-not (Test-Path -LiteralPath '{escaped}')) {{ break }}; Remove-Item -LiteralPath '{escaped}' -Recurse -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1 }}\"";
+                Process.Start(new ProcessStartInfo(ToolsService.WindowsPowerShell, psCmd)
                 {
                     CreateNoWindow = true,
                     UseShellExecute = false,

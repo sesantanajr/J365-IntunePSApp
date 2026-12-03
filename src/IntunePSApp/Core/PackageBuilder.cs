@@ -23,6 +23,9 @@ namespace J365.IntunePSApp.Core
         public const string PackageDir = "Package";
         public const string IntuneDir = "Intune";
         public const string SandboxDir = "Sandbox";
+        public const string TestsDir = "Tests";
+        public const string TestsScript = "Package.Tests.ps1";
+        public const string HashManifestFile = "PackageHashManifest.json";
         public const string ProjectFile = "project.json";
         public const string BuildLog = "build.log";
         public const string MetadataFile = "intune-app.json";
@@ -95,6 +98,7 @@ namespace J365.IntunePSApp.Core
         public bool AllowAvailableUninstall { get; set; } = true;
         public string Architecture { get; set; }
         public string MinimumSupportedWindowsRelease { get; set; }
+        public bool EnforceSignatureCheck { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<int> ExtraSuccessCodes { get; set; }
     }
@@ -102,7 +106,7 @@ namespace J365.IntunePSApp.Core
     /// <summary>Orchestrates a build: PSADT template + installer + actions + branding + detection + .intunewin + instructions.</summary>
     public static class PackageBuilder
     {
-        public static readonly string[] MinimumOsOptions = { "W10_1607", "W10_1809", "W10_1909", "W10_2004", "W10_21H2", "W10_22H2", "W11_21H2", "W11_22H2", "W11_23H2", "W11_24H2" };
+        public static readonly string[] MinimumOsOptions = { "W10_1607", "W10_1809", "W10_1909", "W10_2004", "W10_21H2", "W10_22H2", "W11_21H2", "W11_22H2", "W11_23H2", "W11_24H2", "W11_25H2" };
 
         private static readonly JsonSerializerOptions MetadataJson = new JsonSerializerOptions(Json.Options) { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -236,6 +240,12 @@ namespace J365.IntunePSApp.Core
                     else if (s.InstallBehavior != "User" && Regex.IsMatch(s.DetectionFilePath, "%(LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|HOMEPATH)%", RegexOptions.IgnoreCase))
                         v.Warnings.Add(T("Val_Warn_DetUserPath"));
                     break;
+                case "RegistryAndFile":
+                    if (Regex.Replace(s.DetectionNamePattern ?? "", @"[\*\?\s]", "").Length < 2) v.Errors.Add(T("Val_DetName"));
+                    if (string.IsNullOrWhiteSpace(s.DetectionFilePath)) v.Errors.Add(T("Val_DetFile"));
+                    else if (s.InstallBehavior != "User" && Regex.IsMatch(s.DetectionFilePath, "%(LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|HOMEPATH)%", RegexOptions.IgnoreCase))
+                        v.Warnings.Add(T("Val_Warn_DetUserPath"));
+                    break;
                 default: v.Errors.Add(T("Val_DetUnknown")); break;
             }
             if (s.DetectionCheckVersion && !Regex.IsMatch(s.DetectionVersion ?? "", @"\d")) v.Errors.Add(T("Val_DetVersion"));
@@ -279,6 +289,8 @@ namespace J365.IntunePSApp.Core
                 case "ExtractArchive":
                 case "CopyToUserProfiles":
                 case "ImportRegFile":
+                case "InstallCertificate":
+                case "InstallFont":
                     if (!string.IsNullOrWhiteSpace(a.P("Source"))) yield return a.P("Source").Trim();
                     break;
                 case "RunProgram":
@@ -462,6 +474,29 @@ namespace J365.IntunePSApp.Core
                 if (detErr.Length > 0) throw new InvalidDataException(T("Err_DetectionSyntax", detErr[0]));
                 Log.Ok(T("Log_DetectionOk", Path.GetFileName(detPath)));
 
+                // Optional Defender Shield Authenticode signing of Invoke-AppDeployToolkit.ps1 BEFORE sealing into .intunewin.
+                bool wantSign = s.SignScripts && !string.IsNullOrWhiteSpace(ConfigStore.Current.SigningCertThumbprint);
+                string signingThumb = wantSign ? AppCertificate.Normalize(ConfigStore.Current.SigningCertThumbprint) : "";
+                string signingTsa = ConfigStore.Current.SigningUseTimestamp ? ConfigStore.Current.SigningTimestampUrl : "";
+                bool scriptsSigned = false;
+                string signerSubject = "";
+                if (wantSign && signingThumb.Length > 0 && OperatingSystem.IsWindows())
+                {
+                    var mainSign = await Task.Run(() => PackageSigner.SignScriptFile(scriptPath, signingThumb, signingTsa), ct);
+                    if (mainSign.Ok)
+                    {
+                        scriptsSigned = true;
+                        signerSubject = mainSign.Signer;
+                        Log.Ok(T("Log_ScriptSigned", Path.GetFileName(scriptPath), signerSubject));
+                    }
+                    else
+                    {
+                        string warn = T("Log_ScriptSignFailed", mainSign.Error);
+                        Log.Warn(warn);
+                        check.Warnings.Add(warn);
+                    }
+                }
+
                 Log.Step(T("Log_CreatingIntuneWin"));
                 bp.Begin("intunewin", T("Log_CreatingIntuneWin"));
                 string iwPath = Path.Combine(intuneDir, name + ".intunewin");
@@ -491,9 +526,21 @@ namespace J365.IntunePSApp.Core
                     UninstallCommand = cmds.Uninstall,
                     PsadtVersion = psadtVersion,
                     ProjectFile = Path.Combine(pkgRoot, PackageLayout.ProjectFile),
+                    ScriptsSigned = scriptsSigned,
+                    SignerSubject = signerSubject,
                     Warnings = check.Warnings
                 };
                 WriteCompanions(s, result);
+                if (wantSign && signingThumb.Length > 0 && OperatingSystem.IsWindows())
+                {
+                    var rest = await Task.Run(() => PackageSigner.SignPackageScripts(pkgRoot, signingThumb, signingTsa), ct);
+                    if (rest.Success)
+                    {
+                        result.ScriptsSigned = true;
+                        result.SignerSubject = rest.SignerSubject;
+                        Log.Ok(T("Log_PackageScriptsSigned", rest.SignedCount, rest.SignerSubject));
+                    }
+                }
                 var (html, txt) = SummaryWriter.Write(s, result, intuneDir);
                 result.SummaryHtml = html;
                 result.SummaryTxt = txt;
@@ -547,6 +594,7 @@ namespace J365.IntunePSApp.Core
                 Notifications = IntuneNotifications(s),
                 Architecture = IntuneArchitecture(s),
                 MinimumSupportedWindowsRelease = string.IsNullOrEmpty(s.MinimumOs) ? MinimumOsOptions[0] : s.MinimumOs,
+                EnforceSignatureCheck = s.EnforceSignatureCheck && r.ScriptsSigned,
                 ExtraSuccessCodes = extraCodes.Count > 0 ? extraCodes : null,
             };
             r.MetadataFile = Path.Combine(r.IntuneFolder, PackageLayout.MetadataFile);
@@ -558,6 +606,97 @@ namespace J365.IntunePSApp.Core
             string sandboxDir = Path.Combine(r.PackageFolder, PackageLayout.SandboxDir);
             Directory.CreateDirectory(sandboxDir);
             File.WriteAllText(Path.Combine(sandboxDir, PackageLayout.SandboxScript), CompanionScript(PackageLayout.SandboxScript), Encoding.ASCII);
+
+            if (ConfigStore.Current.GeneratePesterTests)
+            {
+                string testsDir = Path.Combine(r.PackageFolder, PackageLayout.TestsDir);
+                Directory.CreateDirectory(testsDir);
+                WritePackageHashManifest(r.PsadtFolder, Path.Combine(testsDir, PackageLayout.HashManifestFile));
+                r.TestsScript = Path.Combine(testsDir, PackageLayout.TestsScript);
+                File.WriteAllText(r.TestsScript, BuildPackageTestsScript(s, r), Encoding.ASCII);
+            }
+        }
+
+        private static void WritePackageHashManifest(string psadtFolder, string manifestPath)
+        {
+            var hashes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(psadtFolder))
+            {
+                foreach (var sub in new[] { "Files", "SupportFiles" })
+                {
+                    string dir = Path.Combine(psadtFolder, sub);
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                    {
+                        string rel = Path.GetRelativePath(psadtFolder, f).Replace('\\', '/');
+                        try { hashes[rel] = Hashing.Sha256File(f); } catch { }
+                    }
+                }
+            }
+            File.WriteAllText(manifestPath, JsonSerializer.Serialize(hashes, MetadataJson), TextFiles.Utf8NoBom);
+        }
+
+        /// <summary>Generates a pure-ASCII automated package quality and integrity check script (Pester-compatible and standalone).</summary>
+        public static string BuildPackageTestsScript(PackageSettings s, BuildResult r)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("<#");
+            sb.AppendLine(".SYNOPSIS");
+            sb.AppendLine("    Automated package integrity, syntax, hash and security verification for J365 IntunePSApp.");
+            sb.AppendLine("#>");
+            sb.AppendLine("param([string]$PackageRoot = (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)))");
+            sb.AppendLine("$ErrorActionPreference = 'Stop'");
+            sb.AppendLine("$passed = 0; $failed = 0");
+            sb.AppendLine("function Assert-Check([string]$Name, [bool]$Condition, [string]$Detail = '') {");
+            sb.AppendLine("    if ($Condition) { $script:passed++; Write-Host ('  [PASS] ' + $Name) -ForegroundColor Green }");
+            sb.AppendLine("    else { $script:failed++; Write-Host ('  [FAIL] ' + $Name + $(if ($Detail) { ' - ' + $Detail } else { '' })) -ForegroundColor Red }");
+            sb.AppendLine("}");
+            sb.AppendLine("Write-Host 'J365 Package Quality Suite' -ForegroundColor Cyan");
+            sb.AppendLine("$pkgDir = Join-Path $PackageRoot 'Package'");
+            sb.AppendLine("$intuneDir = Join-Path $PackageRoot 'Intune'");
+            sb.AppendLine("$deployPs1 = Join-Path $pkgDir 'Invoke-AppDeployToolkit.ps1'");
+            sb.AppendLine("$metaFile = Join-Path $intuneDir 'intune-app.json'");
+            sb.AppendLine("Assert-Check 'Invoke-AppDeployToolkit.ps1 exists' (Test-Path -LiteralPath $deployPs1)");
+            sb.AppendLine("Assert-Check 'PSAppDeployToolkit module exists' (Test-Path -LiteralPath (Join-Path $pkgDir 'PSAppDeployToolkit\\PSAppDeployToolkit.psd1'))");
+            sb.AppendLine("Assert-Check 'intune-app.json exists' (Test-Path -LiteralPath $metaFile)");
+            sb.AppendLine("if (Test-Path -LiteralPath $deployPs1) {");
+            sb.AppendLine("    $t = $null; $e = $null");
+            sb.AppendLine("    [void][System.Management.Automation.Language.Parser]::ParseFile($deployPs1, [ref]$t, [ref]$e)");
+            sb.AppendLine("    Assert-Check 'Invoke-AppDeployToolkit.ps1 syntax valid' ($e.Count -eq 0) (($e | ForEach-Object { $_.Message }) -join '; ')");
+            sb.AppendLine("}");
+            sb.AppendLine("if (Test-Path -LiteralPath $metaFile) {");
+            sb.AppendLine("    $meta = Get-Content -LiteralPath $metaFile -Raw -Encoding UTF8 | ConvertFrom-Json");
+            sb.AppendLine("    $det = Join-Path $intuneDir $meta.detectionScript");
+            sb.AppendLine("    Assert-Check 'Detection script exists' (Test-Path -LiteralPath $det)");
+            sb.AppendLine("    if (Test-Path -LiteralPath $det) {");
+            sb.AppendLine("        $t = $null; $e = $null");
+            sb.AppendLine("        [void][System.Management.Automation.Language.Parser]::ParseFile($det, [ref]$t, [ref]$e)");
+            sb.AppendLine("        Assert-Check 'Detection script syntax valid' ($e.Count -eq 0)");
+            sb.AppendLine("    }");
+            sb.AppendLine("    $iw = Join-Path $intuneDir $meta.intuneWinFile");
+            sb.AppendLine("    Assert-Check '.intunewin file exists' (Test-Path -LiteralPath $iw)");
+            sb.AppendLine("    if (Test-Path -LiteralPath $iw -and $meta.intuneWinSha256) {");
+            sb.AppendLine("        $fs = [System.IO.File]::OpenRead($iw)");
+            sb.AppendLine("        try { $h = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($fs)).Replace('-', '') } finally { $fs.Close() }");
+            sb.AppendLine("        Assert-Check '.intunewin SHA-256 matches metadata' ($h -ieq $meta.intuneWinSha256)");
+            sb.AppendLine("    }");
+            sb.AppendLine("}");
+            sb.AppendLine("$hashFile = Join-Path $PackageRoot 'Tests\\PackageHashManifest.json'");
+            sb.AppendLine("if (Test-Path -LiteralPath $hashFile) {");
+            sb.AppendLine("    $manifest = Get-Content -LiteralPath $hashFile -Raw -Encoding UTF8 | ConvertFrom-Json");
+            sb.AppendLine("    $allOk = $true");
+            sb.AppendLine("    foreach ($prop in $manifest.PSObject.Properties) {");
+            sb.AppendLine("        $fp = Join-Path $pkgDir ($prop.Name -replace '/', '\\')");
+            sb.AppendLine("        if (-not (Test-Path -LiteralPath $fp)) { $allOk = $false; break }");
+            sb.AppendLine("        $fs = [System.IO.File]::OpenRead($fp)");
+            sb.AppendLine("        try { $h = [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($fs)).Replace('-', '') } finally { $fs.Close() }");
+            sb.AppendLine("        if ($h -ine [string]$prop.Value) { $allOk = $false; break }");
+            sb.AppendLine("    }");
+            sb.AppendLine("    Assert-Check 'Installer and SupportFiles SHA-256 manifest matches' $allOk");
+            sb.AppendLine("}");
+            sb.AppendLine("Write-Host (\"Summary: $passed passed, $failed failed\") -ForegroundColor $(if ($failed -eq 0) { 'Green' } else { 'Red' })");
+            sb.AppendLine("if ($failed -gt 0) { exit 1 } else { exit 0 }");
+            return ScriptGenerator.Ascii(sb.ToString());
         }
 
         /// <summary>Embedded companion script with the product name and repository of this build (forks get their own links).</summary>

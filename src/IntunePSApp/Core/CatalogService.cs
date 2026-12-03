@@ -38,6 +38,16 @@ namespace J365.IntunePSApp.Core
         public async Task LoadAsync()
         {
             LoadCurated();
+            // Offline-first: seed the 16k+ application database from the bundled offline archive on first run.
+            if (!File.Exists(CachePath) && File.Exists(AppPaths.BundledCatalogGz))
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(CachePath));
+                    File.Copy(AppPaths.BundledCatalogGz, CachePath, false);
+                }
+                catch { }
+            }
             if (File.Exists(CachePath))
             {
                 try { await Task.Run(() => LoadFile(CachePath)); }

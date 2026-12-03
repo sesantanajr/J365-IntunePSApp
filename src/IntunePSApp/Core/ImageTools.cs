@@ -143,11 +143,25 @@ namespace J365.IntunePSApp.Core
             finally { try { File.Delete(work); } catch { } }
         }
 
-        /// <summary>Icon of an installer: the resources of an .exe; for an .msi the product icon, else the icon of the program it installs.</summary>
+        /// <summary>Icon of an installer: the resources of an .exe (falling back to inner archive .exe via bundled 7-Zip); for an .msi the product icon, else the icon of the program it installs.</summary>
         public static bool SaveInstallerIcon(string installerPath, string destination)
         {
-            if (!Path.GetExtension(installerPath).Equals(".msi", StringComparison.OrdinalIgnoreCase)) return SaveAppExeIcon(installerPath, destination);
+            if (!Path.GetExtension(installerPath).Equals(".msi", StringComparison.OrdinalIgnoreCase))
+                return SaveAppExeIcon(installerPath, destination) || SaveArchiveProgramIcon(installerPath, destination);
             return SaveMsiTableIcon(installerPath, destination) || SaveMsiProgramIcon(installerPath, destination);
+        }
+
+        private static bool SaveArchiveProgramIcon(string installerPath, string destination)
+        {
+            string work = Path.Combine(AppPaths.Temp, "exeicon_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var innerExe in ArchiveHelper.ExtractInnerExecutables(installerPath, work, 3))
+                    if (SaveAppExeIcon(innerExe, destination)) return true;
+                return false;
+            }
+            catch { return false; }
+            finally { try { if (Directory.Exists(work)) Directory.Delete(work, true); } catch { } }
         }
 
         private static bool SaveMsiTableIcon(string msiPath, string destination)

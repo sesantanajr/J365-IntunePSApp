@@ -45,6 +45,8 @@ namespace J365.IntunePSApp.Core
         /// <summary>AllUsers | AllDevices | Group</summary>
         public string AssignTo { get; set; } = "AllUsers";
         public string GroupId { get; set; } = "";
+        public string ExcludeGroupId { get; set; } = "";
+        public bool SignScripts { get; set; }
         /// <summary>
         /// What every package does with the copies already installed (<see cref="Core.ExistingVersions"/>): RemoveAll removes
         /// any version, the same and newer ones included, and installs again; null keeps the company default.
@@ -75,9 +77,11 @@ namespace J365.IntunePSApp.Core
             ClientId = IntuneConnection.ClientId,
             IfExists = Choice(IfExists, "CreateNew", "Fail", "Supersede") ?? "Update",
             SupersedenceType = Choice(SupersedenceType, "Replace") ?? "Update",
-            AssignIntent = AssignIntent is "available" or "required" ? AssignIntent : "none",
+            AssignIntent = AssignIntent is "available" or "required" or "uninstall" ? AssignIntent : "none",
             AssignTo = AssignTo is "AllDevices" or "Group" ? AssignTo : "AllUsers",
             GroupId = (GroupId ?? "").Trim(),
+            ExcludeGroupId = (ExcludeGroupId ?? "").Trim(),
+            EnforceSignatureCheck = SignScripts,
             CertificateThumbprint = certificate ? IntuneConnection.CertificateThumbprint : ""
         };
     }
@@ -241,6 +245,11 @@ namespace J365.IntunePSApp.Core
             {
                 s.ForceReinstall = true;
                 s.ReinstallRound = string.IsNullOrWhiteSpace(o.ReinstallRound) ? ScriptGenerator.NewReinstallRound() : o.ReinstallRound.Trim();
+            }
+            if (o.SignScripts)
+            {
+                s.SignScripts = true;
+                s.EnforceSignatureCheck = true;
             }
         }
 
@@ -532,7 +541,15 @@ namespace J365.IntunePSApp.Core
                 Owner = o?.Owner ?? "",
                 DeployMode = DeployModes.Normalize(o?.DeployMode),
                 ExistingVersions = o?.ExistingVersions,
-                ForceReinstall = o?.ForceReinstall == true
+                ForceReinstall = o?.ForceReinstall == true,
+                SignScripts = o?.SignScripts == true,
+                Publish = o?.Publish == true,
+                IfExists = o?.IfExists ?? "",
+                SupersedenceType = o?.SupersedenceType ?? "",
+                AssignIntent = o?.AssignIntent ?? "",
+                AssignTo = o?.AssignTo ?? "",
+                GroupId = o?.GroupId ?? "",
+                ExcludeGroupId = o?.ExcludeGroupId ?? ""
             };
             Json.Save(path, manifest);
         }

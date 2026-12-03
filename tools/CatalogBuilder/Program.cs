@@ -50,7 +50,7 @@ public static class Program
 
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
         {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0.7");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0.8");
             Stream input = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 ? await http.GetStreamAsync(source)
                 : File.OpenRead(source);

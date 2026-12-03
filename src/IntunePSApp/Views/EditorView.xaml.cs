@@ -152,12 +152,14 @@ namespace J365.IntunePSApp.Views
                 RbDetName.IsChecked = s.DetectionMethod == "Registry";
                 RbDetCode.IsChecked = s.DetectionMethod == "ProductCode";
                 RbDetFile.IsChecked = s.DetectionMethod == "File";
+                RbDetComposite.IsChecked = s.DetectionMethod == "RegistryAndFile";
                 TxtDetName.Text = s.DetectionNamePattern;
                 TxtDetCode.Text = s.MsiProductCode;
                 TxtDetFile.Text = s.DetectionFilePath;
                 ChkDetVersion.IsChecked = s.DetectionCheckVersion;
                 TxtDetVersion.Text = s.DetectionVersion;
                 ChkDetMark.IsChecked = s.DetectionRequireMark;
+                ChkSignScripts.IsChecked = s.SignScripts;
                 _followedPattern = s.UninstallPattern ?? "";
                 _followedVersion = s.AppVersion ?? "";
                 TxtCompany.Text = s.CompanyName;
@@ -361,13 +363,15 @@ namespace J365.IntunePSApp.Views
             if (!s.ForceReinstall) s.ReinstallRound = "";
             s.UninstallPattern = TxtPattern.Text.Trim();
             s.UninstallExeArgs = TxtUninstallArgs.Text.Trim();
-            s.DetectionMethod = RbDetCode.IsChecked == true ? "ProductCode" : RbDetFile.IsChecked == true ? "File" : "Registry";
+            s.DetectionMethod = RbDetCode.IsChecked == true ? "ProductCode" : RbDetFile.IsChecked == true ? "File" : RbDetComposite.IsChecked == true ? "RegistryAndFile" : "Registry";
             s.DetectionNamePattern = TxtDetName.Text.Trim();
             s.MsiProductCode = TxtDetCode.Text.Trim();
             s.DetectionFilePath = TxtDetFile.Text.Trim();
             s.DetectionCheckVersion = ChkDetVersion.IsChecked == true;
             s.DetectionVersion = TxtDetVersion.Text.Trim();
             s.DetectionRequireMark = ChkDetMark.IsChecked == true;
+            s.SignScripts = ChkSignScripts.IsChecked == true;
+            s.EnforceSignatureCheck = s.SignScripts;
             s.CompanyName = TxtCompany.Text.Trim();
             s.LogoPath = TxtLogo.Text.Trim().Trim('"');
             s.AccentColor = NormalizeHex(TxtAccent.Text);
@@ -404,6 +408,14 @@ namespace J365.IntunePSApp.Views
         {
             var dlg = new OpenFileDialog { Title = T("Ed_SelectInstaller"), Filter = T("Filter_Installers") + "|*.msi;*.exe|" + T("Filter_All") + "|*.*" };
             if (dlg.ShowDialog(Window.GetWindow(this)) == true) _ = AnalyzeFileAsync(dlg.FileName);
+        }
+
+        private async void WrapPortable_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new MsiWrapperDialog();
+            Ui.SetOwner(dlg);
+            if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.GeneratedMsiPath) && File.Exists(dlg.GeneratedMsiPath))
+                await AnalyzeFileAsync(dlg.GeneratedMsiPath);
         }
 
         /// <summary>
@@ -1140,7 +1152,11 @@ namespace J365.IntunePSApp.Views
 
             if (!_extraFiles.Contains(file, StringComparer.OrdinalIgnoreCase)) _extraFiles.Add(file);
             var codes = new List<string> { "0", "1638", "3010" };
-            foreach (var c in inst.SuccessCodes ?? new List<long>()) if (!codes.Contains(c.ToString())) codes.Add(c.ToString());
+            foreach (var c in inst.SuccessCodes ?? new List<long>())
+            {
+                string norm = (c > int.MaxValue && c <= uint.MaxValue ? unchecked((int)c) : c).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (!codes.Contains(norm)) codes.Add(norm);
+            }
             var action = new PackageAction { Type = "InstallDependency", Phase = "PreInstall", ContinueOnError = false };
             action.Params["Source"] = Path.GetFileName(file);
             action.Params["Arguments"] = CatalogService.SilentArgsFor(inst);
@@ -1253,9 +1269,10 @@ namespace J365.IntunePSApp.Views
         private void UpdateDetectionPanels()
         {
             if (PnlDetName == null || DetMarkHint == null) return;
-            PnlDetName.Visibility = RbDetName.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            bool composite = RbDetComposite?.IsChecked == true;
+            PnlDetName.Visibility = (RbDetName.IsChecked == true || composite) ? Visibility.Visible : Visibility.Collapsed;
             PnlDetCode.Visibility = RbDetCode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            PnlDetFile.Visibility = RbDetFile.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            PnlDetFile.Visibility = (RbDetFile.IsChecked == true || composite) ? Visibility.Visible : Visibility.Collapsed;
             TxtDetVersion.IsEnabled = ChkDetVersion.IsChecked == true;
             var who = new PackageSettings { AppName = TxtName.Text.Trim(), InstallBehavior = TagOf(CmbBehavior), CatalogId = _s?.CatalogId ?? "" };
             DetMarkHint.Text = ChkDetMark.IsChecked == true ? T("Ed_DetMarkHint", ScriptGenerator.MarkDisplayPath(who)) : T("Ed_DetMarkOffHint");
@@ -1317,7 +1334,7 @@ namespace J365.IntunePSApp.Views
                     : T(s.KeepNewerVersion ? "Rev_V_Removes" : "Rev_V_RemovesAll", s.UninstallPattern) + T(s.InstallIfRemovalFails ? "Rev_V_RemovesOrOver" : "Rev_V_RemovesOrStops"))
                     + (ScriptGenerator.Reinstalls(s) ? T("Rev_V_Reinstall", ScriptGenerator.RoundLabel(s.ReinstallRound)) : "")),
                 Tuple.Create(T("Rev_Actions"), s.Actions.Count == 0 ? T("Rev_V_None") : string.Join("; ", s.Actions.Select(a => a.TypeLabel))),
-                Tuple.Create(T("Rev_Detection"), s.DetectionMethod switch { "File" => s.DetectionFilePath, "ProductCode" => s.MsiProductCode, _ => s.DetectionNamePattern } + (s.DetectionCheckVersion ? $"  ≥ {s.DetectionVersion}" : "") + (s.DetectionRequireMark ? T("Rev_V_Mark") : "")),
+                Tuple.Create(T("Rev_Detection"), s.DetectionMethod switch { "File" => s.DetectionFilePath, "ProductCode" => s.MsiProductCode, "RegistryAndFile" => $"{s.DetectionNamePattern} + {s.DetectionFilePath}", _ => s.DetectionNamePattern } + (s.DetectionCheckVersion ? $"  ≥ {s.DetectionVersion}" : "") + (s.DetectionRequireMark ? T("Rev_V_Mark") : "")),
                 Tuple.Create(T("Rev_Branding"), $"{(string.IsNullOrEmpty(s.CompanyName) ? T("Rev_V_NoCompany") : s.CompanyName)} · {s.DialogStyle} · {s.AccentColor}"),
                 Tuple.Create(T("Sum_F_InstallCmd"), cmds.Install),
             };

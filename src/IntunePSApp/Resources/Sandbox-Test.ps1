@@ -17,10 +17,9 @@
     the detection rule; always finish with a pilot group in Intune.
 
     What the script does before installing:
-      - Turns off the Smart App Control evaluation of the sandbox. Windows Sandbox starts with it in
-        evaluation mode, which makes installers (MSI above all) take minutes instead of seconds.
-        The change only exists inside this disposable Windows. Use -KeepSmartAppControl to skip it.
-      - Turns off QuickEdit in this window, so a click on it no longer pauses the test.
+      - Checks the Windows Sandbox environment (read-only) and turns off QuickEdit in this window,
+        so a click on it no longer pauses the test.
+      - Runs the bundled package quality verification (Tests\Package.Tests.ps1) when present.
 
     While the package runs, one line shows the elapsed time and the last entry of the
     PSAppDeployToolkit log. The result and the logs are copied to the Sandbox\Results folder of the
@@ -31,6 +30,7 @@
         Test-Uninstall    runs the uninstall command and checks that the app is no longer detected
         (both take -AsUser to run as the administrator of the sandbox instead of SYSTEM)
         Test-Detection    runs the Intune detection script
+        Test-PackageSuite runs the automated package integrity and syntax checks
         Show-Log          opens the last PSAppDeployToolkit log
 
 .PARAMETER PackageRoot
@@ -49,7 +49,7 @@
     Only prepares the test; nothing is installed until you type Test-Install.
 
 .PARAMETER KeepSmartAppControl
-    Leaves the Smart App Control state of the sandbox untouched (installers may take several minutes).
+    Retained for backward compatibility; this script never alters Windows security policies.
 
 .PARAMETER AsUser
     Runs the package as the administrator of the sandbox, not as SYSTEM.
@@ -106,22 +106,35 @@ function global:Disable-J365QuickEdit
 
 function global:Optimize-J365Sandbox
 {
-    # Windows Sandbox signs in as WDAGUtilityAccount; nothing is changed on any other computer.
-    if ($global:J365Test.KeepSmartAppControl) { Write-Host '  Smart App Control left as it is (-KeepSmartAppControl): installers may take several minutes.' -ForegroundColor Yellow; return }
-    if ($env:USERNAME -ne 'WDAGUtilityAccount') { Write-Host '  Not running inside Windows Sandbox: nothing was changed on this computer.' -ForegroundColor Gray; return }
+    # Read-only environment check: J365 IntunePSApp never alters Windows security or CI policies.
+    if ($env:USERNAME -ne 'WDAGUtilityAccount')
+    {
+        Write-Host '  Not running inside Windows Sandbox: environment left untouched.' -ForegroundColor Gray
+        return
+    }
+    Write-Host '  Windows Sandbox ready (Windows security policies preserved unmodified).' -ForegroundColor Gray
+    if ($global:J365Test.KeepSmartAppControl)
+    {
+        Write-Host '  Note: -KeepSmartAppControl is now the default safe behavior.' -ForegroundColor Gray
+    }
+}
+
+function global:Test-PackageSuite
+{
+    $suite = Join-Path $PackageRoot 'Tests\Package.Tests.ps1'
+    if (-not (Test-Path -LiteralPath $suite))
+    {
+        Write-Host '  No automated package test suite found in Tests\Package.Tests.ps1.' -ForegroundColor Gray
+        return
+    }
+    Write-Host 'Running automated package checks (Tests\Package.Tests.ps1)...' -ForegroundColor Cyan
     try
     {
-        $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
-        $state = (Get-ItemProperty -LiteralPath $key -ErrorAction Stop).VerifiedAndReputablePolicyState
-        if ($state -eq 0) { Write-Host '  Smart App Control is already off.' -ForegroundColor Gray; return }
-        Set-ItemProperty -LiteralPath $key -Name 'VerifiedAndReputablePolicyState' -Value 0 -Type DWord
-        $ciTool = Join-Path $env:windir 'System32\CiTool.exe'
-        if (Test-Path -LiteralPath $ciTool) { $null = & $ciTool --refresh --json 2>&1 }
-        Write-Host '  Smart App Control evaluation turned off in this sandbox (it makes installers take minutes here).' -ForegroundColor Gray
+        & $suite -PackageRoot $PackageRoot
     }
     catch
     {
-        Write-Host ('  Smart App Control could not be turned off (' + $_.Exception.Message + '). The installation may take several minutes.') -ForegroundColor Yellow
+        Write-Host ('  Package check warning: ' + $_.Exception.Message) -ForegroundColor Yellow
     }
 }
 
@@ -435,6 +448,9 @@ try
     Copy-Item -LiteralPath $source -Destination $WorkRoot -Recurse -Force
 
     Write-Host ''
+    Test-PackageSuite
+
+    Write-Host ''
     Write-Host 'Detection before installing (expected: not detected)' -ForegroundColor Cyan
     Test-Detection
 
@@ -446,6 +462,7 @@ try
     Write-Host '  Test-Uninstall    runs the uninstall command and checks that the app is no longer detected'
     if ($global:J365Test.AsSystem) { Write-Host '                    both run the package as SYSTEM, like Intune; add -AsUser to run it as the administrator' }
     Write-Host '  Test-Detection    runs the Intune detection script'
+    Write-Host '  Test-PackageSuite runs the automated package integrity and syntax checks'
     Write-Host '  Show-Log          opens the last PSAppDeployToolkit log'
     Write-Host ''
     Write-Host 'PSAppDeployToolkit logs: C:\ProgramData\Microsoft\IntuneManagementExtension\Logs or C:\Windows\Logs\Software'

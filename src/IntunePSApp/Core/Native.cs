@@ -59,6 +59,11 @@ namespace J365.IntunePSApp.Core
         /// <summary>PF_VIRT_FIRMWARE_ENABLED: hardware virtualization is enabled in the firmware.</summary>
         public const uint PF_VIRT_FIRMWARE_ENABLED = 21;
         [DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint processorFeature);
+
+        /// <summary>APPMODEL_ERROR_NO_PACKAGE (15700) when not running inside an MSIX package container.</summary>
+        public const int APPMODEL_ERROR_NO_PACKAGE = 15700;
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        public static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, StringBuilder packageFullName);
     }
 
     public static class MsiReader

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -19,19 +20,74 @@ namespace J365.IntunePSApp.Core
     {
         private const string FallbackVersion = "4.1.8";
         private const string FallbackUrl = "https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip";
+        private const string PreviewFallbackVersion = "4.2.0-rc2";
+        private const string PreviewFallbackUrl = "https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/4.2.0-rc2/PSAppDeployToolkit_Template_v4_4.2.0-RC2.7z";
         private const string ReleasesApi = "https://api.github.com/repos/PSAppDeployToolkit/PSAppDeployToolkit/releases?per_page=20";
         private const string IntuneWinAppUtilUrl = "https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool/raw/master/IntuneWinAppUtil.exe";
 
         public static string PsadtBase => Path.Combine(AppPaths.Tools, "PSAppDeployToolkit");
         public static string IntuneWinAppUtilPath => Path.Combine(AppPaths.Tools, "IntuneWinAppUtil.exe");
 
-        public static string LocalPsadt()
+        public static string LocalPsadt() => LocalPsadt(ConfigStore.Current?.PsadtChannel);
+
+        public static string LocalPsadt(string channel)
         {
             if (!Directory.Exists(PsadtBase)) return null;
-            return Directory.GetDirectories(PsadtBase)
+            var dirs = Directory.GetDirectories(PsadtBase)
                 .Where(d => File.Exists(Path.Combine(d, "Invoke-AppDeployToolkit.ps1")) && File.Exists(Path.Combine(d, "PSAppDeployToolkit", "PSAppDeployToolkit.psd1")))
-                .OrderByDescending(d => Version.TryParse(Path.GetFileName(d), out var v) ? v : new Version(0, 0))
-                .FirstOrDefault();
+                .ToList();
+            if (dirs.Count == 0) return null;
+            bool wantPreview = string.Equals(channel, "preview", StringComparison.OrdinalIgnoreCase);
+            if (wantPreview)
+            {
+                var pre = dirs.Where(d => Path.GetFileName(d).Contains('-', StringComparison.Ordinal) || VersionUtil.Compare(Path.GetFileName(d), "4.2.0-rc1") >= 0)
+                    .OrderByDescending(d => Path.GetFileName(d), Comparer<string>.Create(VersionUtil.Compare))
+                    .FirstOrDefault();
+                if (pre != null) return pre;
+            }
+            else
+            {
+                var stable = dirs.Where(d => !Path.GetFileName(d).Contains('-', StringComparison.Ordinal))
+                    .OrderByDescending(d => Path.GetFileName(d), Comparer<string>.Create(VersionUtil.Compare))
+                    .FirstOrDefault();
+                if (stable != null) return stable;
+            }
+            return dirs.OrderByDescending(d => Path.GetFileName(d), Comparer<string>.Create(VersionUtil.Compare)).FirstOrDefault();
+        }
+
+        public static bool HasBundledPsadt(string channel = null)
+        {
+            string dir = string.Equals(channel, "preview", StringComparison.OrdinalIgnoreCase) ? AppPaths.BundledPsadtPreviewDir : AppPaths.BundledPsadtStableDir;
+            return File.Exists(Path.Combine(dir, "Invoke-AppDeployToolkit.ps1")) && File.Exists(Path.Combine(dir, "PSAppDeployToolkit", "PSAppDeployToolkit.psd1"));
+        }
+
+        /// <summary>Seeds the selected PSAppDeployToolkit channel from the offline bundled folder next to the executable.</summary>
+        public static string SeedBundledPsadt(string channel = null)
+        {
+            bool wantPreview = string.Equals(channel ?? ConfigStore.Current?.PsadtChannel, "preview", StringComparison.OrdinalIgnoreCase);
+            string src = wantPreview ? AppPaths.BundledPsadtPreviewDir : AppPaths.BundledPsadtStableDir;
+            if (!File.Exists(Path.Combine(src, "Invoke-AppDeployToolkit.ps1")) || !File.Exists(Path.Combine(src, "PSAppDeployToolkit", "PSAppDeployToolkit.psd1")))
+                return null;
+            string ver = Path.GetFileName(src);
+            string dest = Path.Combine(PsadtBase, ver);
+            if (!File.Exists(Path.Combine(dest, "Invoke-AppDeployToolkit.ps1")))
+            {
+                Directory.CreateDirectory(PsadtBase);
+                string tmp = dest + ".seed_" + Guid.NewGuid().ToString("N")[..8];
+                try
+                {
+                    foreach (var f in Directory.GetFiles(src, "*", SearchOption.AllDirectories))
+                    {
+                        string target = Path.Combine(tmp, Path.GetRelativePath(src, f));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target));
+                        File.Copy(f, target, true);
+                    }
+                    if (Directory.Exists(dest)) Directory.Delete(dest, true);
+                    Directory.Move(tmp, dest);
+                }
+                finally { try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { } }
+            }
+            return dest;
         }
 
         public static string PsadtVersion => LocalPsadt() is string p ? Path.GetFileName(p) : null;
@@ -88,30 +144,36 @@ namespace J365.IntunePSApp.Core
 
         public static async Task<string> EnsurePsadtAsync(CancellationToken ct, IProgress<(long, long?)> progress = null)
         {
-            var local = LocalPsadt();
+            string channel = ConfigStore.Current?.PsadtChannel ?? "stable";
+            var local = LocalPsadt(channel);
             if (local != null) return local;
-            // Offline use: a template zip dropped into the tools folder is installed without any download.
-            var zip = Directory.GetFiles(AppPaths.Tools, "PSAppDeployToolkit_Template_v4*.zip").OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
-            if (zip != null)
+            // Offline-first: seed immediately from the bundled PSADT templates shipped with the 3.0.8 suite.
+            var seeded = await Task.Run(() => SeedBundledPsadt(channel), ct);
+            if (seeded != null) return seeded;
+            // Offline fallback: a template .zip or .7z dropped into the tools folder is installed without any download.
+            var archive = Directory.GetFiles(AppPaths.Tools, "PSAppDeployToolkit_Template_v4*.*")
+                .Where(f => (f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
+                    && !Path.GetFileName(f).Contains("ZeroConfig", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(File.GetLastWriteTime)
+                .FirstOrDefault();
+            if (archive != null)
             {
-                Log.Info(T("Log_PsadtLocalZip", Path.GetFileName(zip)));
-                return InstallFromZip(zip);
+                Log.Info(T("Log_PsadtLocalZip", Path.GetFileName(archive)));
+                return InstallFromArchive(archive);
             }
             return await UpdatePsadtAsync(ct, progress);
         }
 
         /// <summary>
-        /// Latest stable 4.x release of the toolkit template, or null when GitHub cannot be reached. The API first; when it
-        /// does not answer (its limit of 60 requests an hour is shared by everyone behind the same company address), the
-        /// page of the latest release, which redirects to its tag (the template has the same name in every 4.x release).
+        /// Latest 4.x release of the toolkit template (supports both .zip for 4.1.x and .7z for 4.2.x+), or null when GitHub cannot be reached.
         /// </summary>
-        public static async Task<(string Version, string Url)?> GetLatestPsadtReleaseAsync(CancellationToken ct)
-            => ParsePsadtReleases(await Http.TryGetStringAsync(ReleasesApi, 30, ct))
-               ?? PsadtReleaseFromUrl(await Http.FinalUrlAsync(LatestPsadtPage, 30, ct));
+        public static async Task<(string Version, string Url)?> GetLatestPsadtReleaseAsync(CancellationToken ct, bool includePrerelease = false)
+            => ParsePsadtReleases(await Http.TryGetStringAsync(ReleasesApi, 30, ct), includePrerelease)
+               ?? (includePrerelease ? null : PsadtReleaseFromUrl(await Http.FinalUrlAsync(LatestPsadtPage, 30, ct)));
 
         private const string LatestPsadtPage = "https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/latest";
 
-        /// <summary>".../releases/tag/4.1.8" → ("4.1.8", ".../releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip"); null for anything but 4.x.</summary>
+        /// <summary>".../releases/tag/4.1.8" -> ("4.1.8", ".../releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip"); null for anything but 4.x.</summary>
         internal static (string Version, string Url)? PsadtReleaseFromUrl(string url)
         {
             var m = Regex.Match(url ?? "", @"/PSAppDeployToolkit/releases/tag/(?<tag>v?(?<v>4\.\d+(\.\d+){0,2}))/?(\?.*)?$", RegexOptions.IgnoreCase);
@@ -119,8 +181,11 @@ namespace J365.IntunePSApp.Core
             return (m.Groups["v"].Value, $"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{m.Groups["tag"].Value}/PSAppDeployToolkit_Template_v4.zip");
         }
 
-        /// <summary>The newest stable 4.x release with a template zip in the JSON of the releases API, or null.</summary>
-        internal static (string Version, string Url)? ParsePsadtReleases(string json)
+        /// <summary>The newest stable 4.x release with a template zip or 7z in the JSON of the releases API, or null.</summary>
+        internal static (string Version, string Url)? ParsePsadtReleases(string json) => ParsePsadtReleases(json, includePrerelease: false);
+
+        /// <summary>The newest 4.x release with a v4 template archive (.zip or .7z, excluding ZeroConfig), optionally including prereleases.</summary>
+        internal static (string Version, string Url)? ParsePsadtReleases(string json, bool includePrerelease)
         {
             if (string.IsNullOrEmpty(json)) return null;
             try
@@ -128,14 +193,16 @@ namespace J365.IntunePSApp.Core
                 using var doc = JsonDocument.Parse(json);
                 foreach (var r in doc.RootElement.EnumerateArray())
                 {
-                    if (r.GetProperty("prerelease").GetBoolean() || r.GetProperty("draft").GetBoolean()) continue;
+                    if (r.GetProperty("draft").GetBoolean()) continue;
+                    if (!includePrerelease && r.GetProperty("prerelease").GetBoolean()) continue;
                     string tag = r.GetProperty("tag_name").GetString() ?? "";
                     if (!Regex.IsMatch(tag, @"^v?4\.")) continue;
                     foreach (var a in r.GetProperty("assets").EnumerateArray())
                     {
                         string name = a.GetProperty("name").GetString() ?? "";
-                        if (Regex.IsMatch(name, @"^PSAppDeployToolkit_Template_v4.*\.zip$", RegexOptions.IgnoreCase))
-                            return (tag.TrimStart('v'), a.GetProperty("browser_download_url").GetString());
+                        if (name.Contains("ZeroConfig", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (Regex.IsMatch(name, @"^PSAppDeployToolkit_Template_v4.*\.(zip|7z)$", RegexOptions.IgnoreCase))
+                            return (tag.TrimStart('v', 'V'), a.GetProperty("browser_download_url").GetString());
                     }
                 }
             }
@@ -145,37 +212,47 @@ namespace J365.IntunePSApp.Core
 
         public static async Task<string> UpdatePsadtAsync(CancellationToken ct, IProgress<(long, long?)> progress = null)
         {
-            var latest = await GetLatestPsadtReleaseAsync(ct);
-            if (latest == null) Log.Warn(T("Log_PsadtGitHubFailed", FallbackVersion));
-            string ver = latest?.Version ?? FallbackVersion;
-            string url = latest?.Url ?? FallbackUrl;
+            bool preview = string.Equals(ConfigStore.Current?.PsadtChannel, "preview", StringComparison.OrdinalIgnoreCase);
+            var latest = await GetLatestPsadtReleaseAsync(ct, includePrerelease: preview);
+            string fbVer = preview ? PreviewFallbackVersion : FallbackVersion;
+            string fbUrl = preview ? PreviewFallbackUrl : FallbackUrl;
+            if (latest == null) Log.Warn(T("Log_PsadtGitHubFailed", fbVer));
+            string ver = latest?.Version ?? fbVer;
+            string url = latest?.Url ?? fbUrl;
 
-            var local = LocalPsadt();
-            if (local != null && Path.GetFileName(local) == ver) { Log.Ok(T("Log_PsadtUpToDate", ver)); return local; }
+            var local = LocalPsadt(preview ? "preview" : "stable");
+            if (local != null && string.Equals(Path.GetFileName(local), ver, StringComparison.OrdinalIgnoreCase)) { Log.Ok(T("Log_PsadtUpToDate", ver)); return local; }
             // Without GitHub's answer we never replace a working local copy with the (possibly older) fallback.
             if (local != null && latest == null) return local;
             Log.Step(T("Log_PsadtDownloading", ver));
-            string zipPath = Path.Combine(AppPaths.Tools, $"PSAppDeployToolkit_Template_v4_{ver}.zip");
-            await Http.DownloadAsync(url, zipPath, progress, ct);
-            var dest = await Task.Run(() => InstallFromZip(zipPath), ct);
-            try { File.Delete(zipPath); } catch { }
+            string ext = url.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) ? ".7z" : ".zip";
+            string archivePath = Path.Combine(AppPaths.Tools, $"PSAppDeployToolkit_Template_v4_{Names.Safe(ver)}{ext}");
+            await Http.DownloadAsync(url, archivePath, progress, ct);
+            var dest = await Task.Run(() => InstallFromArchive(archivePath, ver), ct);
+            try { File.Delete(archivePath); } catch { }
             Log.Ok(T("Log_PsadtReady", Path.GetFileName(dest)));
             return dest;
         }
 
-        private static string InstallFromZip(string zip)
+        private static string InstallFromArchive(string archivePath, string tagHint = null)
         {
             string tmp = Path.Combine(AppPaths.Tools, "_tmp_" + Guid.NewGuid().ToString("N"));
             try
             {
-                ZipFile.ExtractToDirectory(zip, tmp, true);
+                ArchiveHelper.ExtractToDirectory(archivePath, tmp, true);
                 var launcher = Directory.GetFiles(tmp, "Invoke-AppDeployToolkit.ps1", SearchOption.AllDirectories).FirstOrDefault()
                     ?? throw new InvalidDataException(T("Err_NotPsadtTemplate"));
                 string root = Path.GetDirectoryName(launcher);
                 string psd1 = Path.Combine(root, "PSAppDeployToolkit", "PSAppDeployToolkit.psd1");
                 if (!File.Exists(psd1)) throw new InvalidDataException(T("Err_PsadtModuleMissing"));
-                var m = Regex.Match(File.ReadAllText(psd1), @"ModuleVersion\s*=\s*'([^']+)'");
+                string psd1Text = File.ReadAllText(psd1);
+                var m = Regex.Match(psd1Text, @"ModuleVersion\s*=\s*'([^']+)'");
                 string version = m.Success ? m.Groups[1].Value : "4.0.0";
+                var pre = Regex.Match(psd1Text, @"Prerelease\s*=\s*'([^']+)'");
+                if (pre.Success && !string.IsNullOrWhiteSpace(pre.Groups[1].Value))
+                    version = version + "-" + pre.Groups[1].Value.Trim().TrimStart('-');
+                else if (!string.IsNullOrWhiteSpace(tagHint) && tagHint.Contains('-', StringComparison.Ordinal) && tagHint.StartsWith(version, StringComparison.OrdinalIgnoreCase))
+                    version = tagHint;
                 if (!version.StartsWith("4.")) throw new InvalidDataException(T("Err_PsadtUnsupported", version));
                 // The toolkit runs as SYSTEM on every device: only the official release, signed by its publisher, goes in.
                 Log.Info(T("Log_PsadtSignatureOk", VerifyPsadt(root)));
@@ -249,6 +326,43 @@ namespace J365.IntunePSApp.Core
         }
 
         public static bool HasWindowsPowerShell => File.Exists(WindowsPowerShell);
+
+        /// <summary>
+        /// Bundled PowerShell 7.7 runtime shipped inside runtime\pwsh\pwsh.exe (Microsoft-signed, MIT license),
+        /// or a system-installed pwsh.exe on PATH, or null when only Windows PowerShell 5.1 is present.
+        /// </summary>
+        public static string PreferredPwsh
+        {
+            get
+            {
+                if (File.Exists(AppPaths.BundledPwshExe))
+                {
+                    if (!OperatingSystem.IsWindows() || Signature.IsValid(AppPaths.BundledPwshExe))
+                        return AppPaths.BundledPwshExe;
+                }
+                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                if (!string.IsNullOrEmpty(pf))
+                {
+                    string installed = Path.Combine(pf, "PowerShell", "7", "pwsh.exe");
+                    if (File.Exists(installed)) return installed;
+                }
+                return null;
+            }
+        }
+
+        public static ProcessStartInfo CreatePwshStartInfo(string pwshExe, string arguments)
+        {
+            var psi = new ProcessStartInfo(pwshExe, arguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            if (Directory.Exists(AppPaths.BundledModulesDir))
+                psi.Environment["PSModulePath"] = AppPaths.BundledModulesDir;
+            return psi;
+        }
 
         /// <summary>
         /// Starts Windows PowerShell 5.1 for one of our own generated scripts. PSModulePath is cleared so modules of
@@ -388,7 +502,23 @@ namespace J365.IntunePSApp.Core
                 var run = ToolsService.RunPowerShell(psi);
                 if (run.TimedOut) throw new TimeoutException(ToolsService.WindowsPowerShell);
                 var lines = run.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-                if (!lines.Remove(done)) throw new InvalidOperationException(lines.FirstOrDefault() ?? ("exit code " + run.ExitCode));
+                if (!lines.Remove(done))
+                {
+                    // Fallback to bundled PowerShell 7 when Windows PowerShell 5.1 is restricted by WDAC/CLM.
+                    string pwsh = ToolsService.PreferredPwsh;
+                    if (!string.IsNullOrEmpty(pwsh))
+                    {
+                        var psi7 = ToolsService.CreatePwshStartInfo(pwsh, "-NoLogo -NoProfile -NonInteractive -Command \"" + script + "\"");
+                        psi7.Environment["J365_PS_FILE"] = file;
+                        var run7 = ToolsService.RunPowerShell(psi7);
+                        if (!run7.TimedOut)
+                        {
+                            var lines7 = run7.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                            if (lines7.Remove(done)) return lines7.ToArray();
+                        }
+                    }
+                    throw new InvalidOperationException(lines.FirstOrDefault() ?? ("exit code " + run.ExitCode));
+                }
                 return lines.ToArray();
             }
             catch (Exception ex)

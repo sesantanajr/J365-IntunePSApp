@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — Manual de uso
 
-De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.7** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip.
+De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.8** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip.
 
 | Você quer… | Vá para |
 | --- | --- |
@@ -24,11 +24,11 @@ De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app
 
 1. Baixe o `J365-IntunePSApp-<versão>-win-x64.zip` da [versão mais recente](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest), extraia e execute o **`J365.IntunePSApp.exe`**. O runtime do .NET já vem junto; não é preciso instalar mais nada. Se quiser, confira o arquivo pelo `SHA256SUMS.txt` da versão.
 2. O executável ainda não tem assinatura de código: o SmartScreen pode dizer *O Windows protegeu o computador* — **Mais informações > Executar assim mesmo**. O Controle Inteligente de Aplicativos ou uma política de App Control podem bloqueá-lo; veja o [SIGNING.md](SIGNING.md).
-3. Na primeira execução o aplicativo baixa e confere o que precisa: o **banco de dados de aplicativos** (gerado todos os dias a partir do winget), o template oficial do **PSAppDeployToolkit** (a assinatura Authenticode é verificada) e o **IntuneWinAppUtil** da Microsoft (também com a assinatura verificada; opcional — o aplicativo tem um empacotador compatível próprio).
+3. Na primeira execução o aplicativo já funciona offline de fábrica: o **banco de dados com 16.500+ aplicativos**, **PSAppDeployToolkit 4.1.8 (Estável)** + **4.2.0-rc2 (Preview)**, **PowerShell 7.7**, **PSScriptAnalyzer**, **Pester**, **WiX 3.14**, **7-Zip**, **lessmsi**, **5 Kits Iniciais** e **20 Remediações Proativas** vêm embarcados e são inicializados automaticamente na sua pasta de dados. O **IntuneWinAppUtil** opcional da Microsoft continua podendo ser baixado se preferir (o empacotador interno dispensa downloads).
 
 ![Primeira execução: cada dependência baixada e verificada](screenshots/pt-BR/setup.png)
 
-**Portátil ou instalado.** Extraído numa pasta com permissão de escrita, o aplicativo é *portátil*: os dados ficam em `IntunePSApp-Data`, ao lado do executável. **Configurações > Geral > Instalar para o meu usuário** copia o aplicativo para `%LOCALAPPDATA%\Programs\J365 IntunePSApp` (Menu Iniciar e *Aplicativos instalados*, sem precisar de administrador), com os dados em `%LOCALAPPDATA%\J365\IntunePSApp`.
+**Portátil, instalado ou Microsoft Store (MSIX).** Extraído numa pasta com permissão de escrita, o aplicativo é *portátil*: os dados ficam em `IntunePSApp-Data`, ao lado do executável. **Configurações > Geral > Instalar para o meu usuário** copia o aplicativo para `%LOCALAPPDATA%\Programs\J365 IntunePSApp` (Menu Iniciar e *Aplicativos instalados*, sem precisar de administrador), com os dados em `%LOCALAPPDATA%\J365\IntunePSApp`. Quando instalado via **Microsoft Store / MSIX** ([MICROSOFT-STORE.md](MICROSOFT-STORE.md)), os dados do usuário ficam automaticamente em `%LOCALAPPDATA%\J365\IntunePSApp` e as atualizações são gerenciadas pelo Windows.
 
 **Idioma e tema** mudam na hora, no rodapé da barra lateral (**EN / PT**, sol/lua).
 
@@ -38,7 +38,7 @@ De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app
 
 ![Início: banco de dados, pacotes, toolkit e conexão com o Intune num relance](screenshots/pt-BR/home.png)
 
-- **Buscar no catálogo** ou **Empacotar um instalador** (você também pode arrastar um `.msi`/`.exe` para a janela).
+- **Buscar no catálogo**, **Empacotar um instalador** (arraste um `.msi`/`.exe` para a janela), **Kits Iniciais** (5 pacotes corporativos em lote prontos para uso) ou **Remediações Proativas** (20 pares Detectar+Remediar prontos para o Intune).
 - Quatro indicadores: aplicativos no banco de dados, pacotes criados, versão do PSAppDeployToolkit e a conexão com o Intune.
 - Avisos aparecem aqui quando algo pede atenção: uma versão nova do aplicativo, um toolkit mais novo, pacotes cujo aplicativo tem versão mais nova no banco de dados.
 - **Pacotes recentes** reabre o seu último trabalho.
@@ -50,7 +50,7 @@ Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo · **Ct
 ![Catálogo: resultados, instaladores e a curadoria do 7-Zip](screenshots/pt-BR/catalog.png)
 
 1. Digite um nome, fabricante ou ID do winget e filtre por **Todos**, **Curados**, **MSI** ou **EXE**. **Somente compatíveis** esconde formatos que não podem ser empacotados (MSIX, ZIP, portátil) e os aplicativos cujo link do fabricante está fora do ar (o banco de dados confere os links todos os dias e, quando a versão mais nova do winget tem o link quebrado, usa a anterior que funciona); a linha acima dos resultados diz quantos foram escondidos.
-2. Escolha um resultado: os detalhes listam cada **instalador** (arquitetura, tipo, escopo, idioma e os **parâmetros silenciosos** que serão usados), a licença, a curadoria do Jornada 365 (175 aplicativos corporativos com processos a fechar, nome em *Aplicativos instalados*, parâmetros silenciosos de instalação/desinstalação e observações) e as dependências. Clique no selo do ID do winget para copiá-lo.
+2. Escolha um resultado: os detalhes listam cada **instalador** (arquitetura, tipo, escopo, idioma e os **parâmetros silenciosos** que serão usados), a licença, a curadoria do Jornada 365 (254 aplicativos corporativos com processos a fechar, nome em *Aplicativos instalados*, parâmetros silenciosos de instalação/desinstalação e observações) e as dependências. Clique no selo do ID do winget para copiá-lo.
 3. **Baixar e empacotar** baixa o instalador do endereço oficial do fabricante, confere o SHA256 com o manifesto do winget e abre tudo no editor já preenchido. **Adicionar ao lote** coloca o aplicativo na fila do [deploy em lote](#8-deploy-em-lote), e **Carregar kit** reabre uma seleção salva em `.j365batch.json`.
 
 **Apps da Microsoft Store.** A busca também consulta a Microsoft Store ao vivo, pelo nome ou pelo ID do produto (por exemplo `9PM860492SZD`). Esses apps não são empacotados: são publicados no Intune como **Aplicativo da Microsoft Store (novo)** — o Intune os instala pela Store e os mantém atualizados —, sozinhos ou em lote.
@@ -63,7 +63,7 @@ O editor tem oito etapas. O cabeçalho mostra o aplicativo, o arquivo do projeto
 
 ![Etapa 1: o instalador analisado e reconhecido no banco de dados](screenshots/pt-BR/installer.png)
 
-Arraste um `.msi`/`.exe`, use **Procurar arquivo...** ou **Escolher no catálogo**. A análise lê as propriedades do MSI ou a tecnologia do instalador (Inno Setup, NSIS, WiX Burn, InstallShield…), confere a assinatura digital e procura o arquivo no banco de dados pelo SHA256 (arquivo idêntico), pelo código do produto ou pelo nome. Um instalador reconhecido preenche automaticamente parâmetros, processos, detecção e desinstalação.
+Arraste um `.msi`/`.exe`, use **Procurar arquivo...**, **Escolher no catálogo** ou clique em **Converter portátil → MSI** para transformar um `.zip`, `.7z`, `.exe` portátil ou pasta em um instalador `.msi` nativo usando o compilador WiX 3.14 embutido. A análise lê as propriedades do MSI ou a tecnologia do instalador (Inno Setup, NSIS, WiX Burn, InstallShield, Install4j, Squirrel, Velopack, 7-Zip SFX, Qt Installer…), confere a assinatura digital e procura o arquivo no banco de dados pelo SHA256 (arquivo idêntico), pelo código do produto ou pelo nome. Um instalador reconhecido preenche automaticamente parâmetros, processos, detecção e desinstalação.
 
 Ligue **Incluir todos os arquivos da pasta do instalador** para instaladores que precisam dos seus `.cab`, `.mst` ou arquivos de configuração.
 
@@ -96,7 +96,7 @@ A prévia alterna entre os momentos da instalação — **Programa aberto**, **P
 
 ![Etapa 4: ações prontas antes e depois de instalar ou desinstalar](screenshots/pt-BR/actions.png)
 
-Ações prontas (18 na 3.0.7), cada uma na sua fase (*antes/depois da instalação*, *antes/depois da desinstalação*): instalar uma dependência, desinstalar outro aplicativo, remover ou criar atalhos, copiar arquivos (inclusive para todos os perfis de usuário), extrair um arquivo `.zip`, apagar arquivos e pastas, criar ou remover valores no registro (inclusive no `HKCU` de todos os perfis de usuário e do perfil padrão via `Invoke-ADTAllUsersRegistryAction`), importar um `.reg`, parar processos, parar ou iniciar serviços (e definir o modo de inicialização), desativar uma tarefa agendada, definir variáveis de ambiente, executar um programa ou PowerShell, mostrar uma mensagem, aguardar. Dê duplo clique numa ação para editá-la ou filtre a janela de ações por palavra-chave. Arquivos extras vão junto com o pacote (`SupportFiles`).
+Ações prontas (23 na 3.0.8), cada uma na sua fase (*antes/depois da instalação*, *antes/depois da desinstalação*): instalar uma dependência, desinstalar outro aplicativo, remover ou criar atalhos, copiar arquivos (inclusive para todos os perfis de usuário), extrair um arquivo `.zip`, apagar arquivos e pastas, criar ou remover valores no registro (inclusive no `HKCU` de todos os perfis de usuário e do perfil padrão via `Invoke-ADTAllUsersRegistryAction`), importar um `.reg`, parar processos, parar ou iniciar serviços (e definir o modo de inicialização), desativar uma tarefa agendada, definir variáveis de ambiente, **adicionar ou remover regras do Firewall do Windows**, **instalar certificado** (`.cer`/`.crt`), **instalar fonte** (`.ttf`/`.otf`), **remover pacote AppX/MSIX**, executar um programa ou PowerShell (com realce de sintaxe AvalonEdit e auditoria Defender Shield), mostrar uma mensagem, aguardar. Dê duplo clique numa ação para editá-la ou filtre a janela de ações por palavra-chave. Arquivos extras vão junto com o pacote (`SupportFiles`).
 
 ### Etapa 5 — Desinstalação
 
@@ -114,7 +114,7 @@ Ações prontas (18 na 3.0.7), cada uma na sua fase (*antes/depois da instalaç�
 
 ![Etapa 6: detecção por nome e versão, código do produto ou arquivo, e a marca do pacote](screenshots/pt-BR/detection.png)
 
-O Intune executa a regra de detecção antes e depois de instalar. Detecte pelo **nome e versão mínima** em *Aplicativos instalados* (recomendado), pelo **código do produto MSI** ou por um **arquivo** (com versão mínima opcional).
+O Intune executa a regra de detecção antes e depois de instalar. Detecte pelo **nome e versão mínima** em *Aplicativos instalados* (recomendado), pelo **código do produto MSI**, por um **arquivo** (com versão mínima opcional) ou pela **regra composta Registro + Arquivo** (`RegistryAndFile`, exigindo ambos simultaneamente).
 
 **Exigir a marca deste pacote (recomendado)**: o pacote grava `HKLM\SOFTWARE\J365\IntunePSApp\Apps\<app>` ao terminar, e a detecção exige essa marca. Assim, uma cópia instalada manualmente ou por outra ferramenta conta como *não instalada* e o Intune executa o seu pacote ali, que trata as versões instaladas conforme a etapa 5. Uma cópia instalada por um pacote anterior deste app já tem a marca e conta como instalada — para reinstalar também nesses dispositivos, ligue **Reinstalar também onde o app já está instalado** (etapa 5). **Testar neste computador** executa a regra aqui; **Ver o script** mostra exatamente o que o Intune vai executar.
 
@@ -138,6 +138,7 @@ Enquanto gera, o editor mostra a porcentagem real e o tempo restante — inclusi
 <Pacotes>\7-Zip_26.06\
   Package\        PSAppDeployToolkit + Invoke-AppDeployToolkit.ps1 + Files\ (instalador)
   Intune\         7-Zip_26.06.intunewin, Detection_*.ps1, instruções (HTML/TXT), intune-app.json, Publish-ToIntune.ps1
+  Tests\          Package.Tests.ps1 (suíte Pester), PackageHashManifest.json (SHA-256)
   Sandbox\        teste no Windows Sandbox
   project.json    todas as opções, para reabrir ou gerar de novo
   build.log
@@ -182,7 +183,7 @@ Quando algo falha, a janela diz o motivo e o que fazer (função não ativa no P
 
 - **Se já existir um app com este nome**: *Perguntar* lista os apps do tenant com esse nome. Escolha **atualizar** um deles (ele mantém as atribuições e recebe o conteúdo novo de uma vez), publicar um **app novo que substitui** a versão anterior (novidade da 2.8) ou criar outro app. Só um app com exatamente este nome vem pré-selecionado.
 - **Um app do mesmo produto com outro nome** também aparece na lista: a partir da 3.0.6 a marca do pacote vai nas observações do app no Intune. Criar outro app pede confirmação, porque dois apps do mesmo produto atribuídos aos mesmos dispositivos disputam o Windows Installer e um satisfaz a detecção do outro.
-- **Atribuição**: nenhuma (atribua depois no Intune — recomendado), *disponível* ou *obrigatória*, para um grupo, todos os usuários ou todos os dispositivos. Uma atribuição obrigatória ampla pede confirmação.
+- **Atribuição**: nenhuma (atribua depois no Intune — recomendado), *disponível*, *obrigatória* ou *desinstalar*, para um grupo, todos os usuários ou todos os dispositivos, com opção de **grupo de exclusão do Entra ID** e **prioridade de Otimização de Entrega** (`notConfigured` ou `foreground`). Uma atribuição obrigatória ampla pede confirmação.
 - **Opções avançadas**: **Executar numa janela do PowerShell**, ou **Copiar comando** para executar o `Publish-ToIntune.ps1` você mesmo (ele funciona também sem o aplicativo).
 - **Validar pacote** confere tudo sem conectar.
 
@@ -235,7 +236,7 @@ Todos os pacotes da pasta de saída, do mais recente ao mais antigo (ou *Nome A�
 | **Empresa** | Nome da empresa, logo, cor de destaque e estilo das janelas dos pacotes novos. |
 | **Padrões** | Tipo de instalação (silenciosa ou com notificação), contagem regressiva, bloqueio, verificação de disco, o que fazer com as versões já instaladas (remover qualquer versão, manter uma mais nova ou instalar por cima) e se a remoção falhar, mensagens, arquitetura e idioma preferidos dos instaladores. |
 | **Microsoft Intune** | A conexão: conta ou certificado, tenant, **Verificar a assinatura**, **Renovar o certificado**, **Desconectar**. |
-| **Componentes** | O banco de dados de aplicativos (**Endereço de atualização**, frequência da verificação, **Baixar novamente**, **Importar arquivo (offline)...**), o PSAppDeployToolkit e o IntuneWinAppUtil. |
+| **Componentes** | O banco de dados de aplicativos (**Endereço de atualização**, frequência da verificação, **Baixar novamente**, **Importar arquivo (offline)...**), **canal do PSAppDeployToolkit** (Estável 4.1.8 ou Preview 4.2 `.7z`), **Defender Shield e Assinatura de Código** (selecionar ou criar certificado Authenticode local, exportar `.cer` para *Trusted Publishers* do Intune, abrir Diagnóstico de Confiança e Antivírus) e o IntuneWinAppUtil. |
 | **Sobre** | Versão, assinatura do executável, autor e licenças. |
 
 ![Configurações > Geral](screenshots/pt-BR/settings.png)
@@ -260,8 +261,9 @@ Uma versão publicada há menos de um ou dois minutos pode ainda não aparecer: 
 J365.IntunePSApp.exe --build <project.json|instalador> [--out <pasta>] [--native]
 J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [--mode Silent|Notify] [--company <nome>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <pasta>]
                      [--publish [--if-exists Update|Supersede|CreateNew|Fail [--supersedence Update|Replace]]
-                                [--assign none|available|required] [--assign-to AllUsers|AllDevices|Group] [--group <id>]]
+                                [--assign none|available|required|uninstall] [--assign-to AllUsers|AllDevices|Group] [--group <id>] [--exclude-group <id>]]
 J365.IntunePSApp.exe --sandbox <pasta do pacote>
+J365.IntunePSApp.exe --doctor | --audit <script.ps1|pasta do pacote> | --sign <pasta do pacote> [--thumbprint <hex>] | --catalog-search <busca>
 J365.IntunePSApp.exe --setup | --update-catalog [--force] | --update [--check]
 J365.IntunePSApp.exe --install [--desktop-shortcut] [--quiet] | --uninstall [--purge] [--quiet]
 J365.IntunePSApp.exe --version | --help
