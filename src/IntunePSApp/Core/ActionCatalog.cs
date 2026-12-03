@@ -95,7 +95,7 @@ namespace J365.IntunePSApp.Core
                 new ActionDef { Type = "SetEnvironment", Category = "System", Glyph = "",
                     Fields = { F("Name", required: true), F("Value") } },
                 new ActionDef { Type = "AddFirewallRule", Category = "System", Glyph = "",
-                    Fields = { F("Name", required: true), F("Direction", "choice", def: "Inbound", options: new[] { "Inbound", "Outbound" }), F("Action", "choice", def: "Allow", options: new[] { "Allow", "Block" }), F("Program"), F("Protocol", "choice", def: "TCP", options: new[] { "Any", "TCP", "UDP" }), F("Port") } },
+                    Fields = { F("Name", required: true), F("Direction", "choice", def: "Inbound", options: new[] { "Inbound", "Outbound" }), F("Action", "choice", def: "Allow", options: new[] { "Allow", "Block" }), F("Program"), F("Protocol", "choice", def: "TCP", options: new[] { "TCP", "UDP", "Any" }), F("Port") } },
                 new ActionDef { Type = "RemoveFirewallRule", Category = "System", Glyph = "", DefaultPhase = "PostUninstall",
                     Fields = { F("Name", required: true) } },
                 new ActionDef { Type = "InstallCertificate", Category = "System", Glyph = "",
@@ -183,8 +183,10 @@ namespace J365.IntunePSApp.Core
             if (a.Type == "RemoveAppxPackage" && Regex.Replace(a.P("PackagePattern"), @"[\*\?\s]", "").Length < 3) errs.Add(T("Val_PatternTooGeneric", a.P("PackagePattern")));
             if (a.Type == "AddFirewallRule" && string.IsNullOrWhiteSpace(a.P("Program")) && string.IsNullOrWhiteSpace(a.P("Port")))
                 errs.Add(T("Val_ActionField", def.Label, def.Fields.First(f => f.Key == "Port").Label));
-            if (a.Type == "AddFirewallRule" && !string.IsNullOrWhiteSpace(a.P("Port")) && !Regex.IsMatch(a.P("Port").Trim(), @"^\d{1,5}(-\d{1,5})?(,\s*\d{1,5}(-\d{1,5})?)*$"))
-                errs.Add(T("Val_ActionField", def.Label, def.Fields.First(f => f.Key == "Port").Label));
+            // A port needs TCP or UDP: with Any, Windows would apply the rule to every port (allow or block everything).
+            if (a.Type == "AddFirewallRule" && !string.IsNullOrWhiteSpace(a.P("Port"))
+                && (FirewallPorts(a.P("Port")) is not { Count: > 0 } || a.P("Protocol") is not ("TCP" or "UDP")))
+                errs.Add(T("Val_FirewallPort", def.Label));
             if (a.Type == "InstallDependency" && !ScriptGenerator.IsCodeList(a.P("SuccessCodes"))) errs.Add(T("Val_SuccessCodes"));
             // A number that cannot be read would silently become 0 in the registry.
             if ((a.Type == "SetRegistry" || a.Type == "SetUserRegistry") && a.P("Type") is "DWord" or "QWord" && !IsRegistryNumber(a.P("Value"))) errs.Add(T("Val_ActionRegistryNumber", a.P("Value")));
@@ -250,6 +252,31 @@ namespace J365.IntunePSApp.Core
         // ------------------------------------------------------------------ code generation
 
         private static string L(string s) => ScriptGenerator.Lit(s);
+
+        /// <summary>
+        /// The ports of a firewall rule, one port or range per element ("443", "8080, 8443", "5000-5010"); null when an
+        /// element is not a port or a range from 1 to 65535.
+        /// </summary>
+        internal static List<string> FirewallPorts(string text)
+        {
+            var list = new List<string>();
+            foreach (var part in (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var m = Regex.Match(part, @"^(\d{1,5})(?:\s*-\s*(\d{1,5}))?$");
+                if (!m.Success) return null;
+                int from = int.Parse(m.Groups[1].Value), to = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : from;
+                if (from < 1 || to > 65535 || to < from) return null;
+                list.Add(m.Groups[2].Success ? $"{from}-{to}" : $"{from}");
+            }
+            return list;
+        }
+
+        /// <summary>
+        /// Removes the firewall rules of exactly this display name: -DisplayName of the firewall cmdlets is a wildcard
+        /// pattern ("App [x64]" would not find itself, "App*" would remove other rules).
+        /// </summary>
+        private static string RemoveFirewallRuleLine(string displayName)
+            => $"Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -eq {L((displayName ?? "").Trim())} }} | Remove-NetFirewallRule -ErrorAction SilentlyContinue";
         private static string Exp(string s) => $"([Environment]::ExpandEnvironmentVariables({L(s)}))";
         private static string Support(string name) => $"(Join-Path -Path $adtSession.DirSupportFiles -ChildPath {L(name)})";
 
@@ -441,17 +468,19 @@ namespace J365.IntunePSApp.Core
                         string act = a.P("Action") == "Block" ? "Block" : "Allow";
                         string proto = a.P("Protocol") is "TCP" or "UDP" ? a.P("Protocol") : "Any";
                         string prog = a.P("Program").Trim();
-                        string port = a.P("Port").Trim();
-                        body.Add($"Remove-NetFirewallRule -DisplayName {name} -ErrorAction SilentlyContinue");
+                        var ports = FirewallPorts(a.P("Port")) ?? new List<string>();
+                        body.Add(RemoveFirewallRuleLine(a.P("Name")));
                         string cmd = $"New-NetFirewallRule -DisplayName {name} -Direction '{dir}' -Action '{act}' -Profile Any -Enabled True";
                         if (prog.Length > 0) cmd += $" -Program {Exp(prog)}";
                         if (proto != "Any") cmd += $" -Protocol '{proto}'";
-                        if (port.Length > 0 && proto != "Any") cmd += $" -LocalPort {L(port)}";
+                        // One port or range per element; inbound filters the port the application listens on, outbound the
+                        // port it connects to. Never dropped: without TCP/UDP the cmdlet fails instead of opening every port.
+                        if (ports.Count > 0) cmd += (dir == "Outbound" ? " -RemotePort " : " -LocalPort ") + "@(" + string.Join(", ", ports.Select(p => L(p))) + ")";
                         body.Add($"$null = {cmd}");
                         break;
                     }
                 case "RemoveFirewallRule":
-                    body.Add($"Remove-NetFirewallRule -DisplayName {L(a.P("Name").Trim())} -ErrorAction SilentlyContinue");
+                    body.Add(RemoveFirewallRuleLine(a.P("Name")));
                     break;
                 case "InstallCertificate":
                     {
@@ -466,10 +495,24 @@ namespace J365.IntunePSApp.Core
                         string disp = string.IsNullOrWhiteSpace(a.P("DisplayName")) ? Path.GetFileNameWithoutExtension(srcName) : a.P("DisplayName").Trim();
                         string suffix = Path.GetExtension(srcName).Equals(".otf", StringComparison.OrdinalIgnoreCase) ? " (OpenType)" : " (TrueType)";
                         string regName = disp.EndsWith("(TrueType)", StringComparison.OrdinalIgnoreCase) || disp.EndsWith("(OpenType)", StringComparison.OrdinalIgnoreCase) ? disp : disp + suffix;
+                        string file = Path.GetFileName(srcName);
                         body.Add($"$j365FontSrc = {Support(srcName)}");
-                        body.Add($"$j365FontDst = Join-Path -Path (Join-Path -Path $env:SystemRoot -ChildPath 'Fonts') -ChildPath {L(Path.GetFileName(srcName))}");
-                        body.Add("Copy-Item -LiteralPath $j365FontSrc -Destination $j365FontDst -Force");
-                        body.Add($"Set-ADTRegistryKey -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name {L(regName)} -Value {L(Path.GetFileName(srcName))} -Type String");
+                        body.Add("$j365FontDir = Join-Path -Path $env:SystemRoot -ChildPath 'Fonts'");
+                        body.Add("$j365FontHash = (Get-FileHash -LiteralPath $j365FontSrc -Algorithm SHA256).Hash");
+                        body.Add($"$j365FontFile = {L(file)}");
+                        body.Add("$j365FontDst = Join-Path -Path $j365FontDir -ChildPath $j365FontFile");
+                        body.Add("if (-not ((Test-Path -LiteralPath $j365FontDst) -and (Get-FileHash -LiteralPath $j365FontDst -Algorithm SHA256).Hash -eq $j365FontHash))");
+                        body.Add("{");
+                        body.Add("    # A font in use cannot be replaced: the new version gets a name of its own, which the registry value points to.");
+                        body.Add("    try { Copy-Item -LiteralPath $j365FontSrc -Destination $j365FontDst -Force -ErrorAction Stop }");
+                        body.Add("    catch");
+                        body.Add("    {");
+                        body.Add($"        $j365FontFile = {L(Path.GetFileNameWithoutExtension(file) + "_")} + $j365FontHash.Substring(0, 8) + {L(Path.GetExtension(file))}");
+                        body.Add("        $j365FontDst = Join-Path -Path $j365FontDir -ChildPath $j365FontFile");
+                        body.Add("        if (-not (Test-Path -LiteralPath $j365FontDst)) { Copy-Item -LiteralPath $j365FontSrc -Destination $j365FontDst -ErrorAction Stop }");
+                        body.Add("    }");
+                        body.Add("}");
+                        body.Add($"Set-ADTRegistryKey -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts' -Name {L(regName)} -Value $j365FontFile -Type String");
                         break;
                     }
                 case "RemoveAppxPackage":

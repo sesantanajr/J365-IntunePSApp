@@ -198,9 +198,8 @@ namespace J365.IntunePSApp.Core
         public string DetectionVersion { get; set; } = "";
         public bool DetectionCheckVersion { get; set; } = true;
         public string DetectionFilePath { get; set; } = "";
-        // Security & Authenticode signing (Defender Shield)
+        /// <summary>The package script and the detection script are signed with the certificate of Settings > Components.</summary>
         public bool SignScripts { get; set; }
-        public bool EnforceSignatureCheck { get; set; }
         /// <summary>
         /// The package writes a registry mark when it finishes and the detection requires it: a copy of the application
         /// installed some other way (by hand, by another tool) is not "installed" for Intune, so the package runs there,
@@ -328,13 +327,11 @@ namespace J365.IntunePSApp.Core
         /// <summary>Saved Entra ID group targets (friendly label + object ID) for quick reuse when publishing.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<EntraGroupPreset> SavedGroups { get; set; }
-        // Toolkit channel & Defender Shield signing defaults
-        public string PsadtChannel { get; set; } = "stable"; // stable (4.1.8+) | preview (4.2.0-rc2+)
+        /// <summary>Script signing (Settings > Components): new packages sign their scripts with this certificate.</summary>
         public bool AutoSignPackages { get; set; }
         public string SigningCertThumbprint { get; set; } = "";
         public string SigningTimestampUrl { get; set; } = "http://timestamp.digicert.com";
         public bool SigningUseTimestamp { get; set; } = true;
-        public bool GeneratePesterTests { get; set; } = true;
 
         public PackageSettings NewPackage()
         {
@@ -358,7 +355,6 @@ namespace J365.IntunePSApp.Core
                 WelcomeMessage = WelcomeMessage,
                 CompletionMessage = CompletionMessage,
                 SignScripts = AutoSignPackages,
-                EnforceSignatureCheck = AutoSignPackages,
                 OutputRoot = OutputFolder,
             };
         }
@@ -425,9 +421,6 @@ namespace J365.IntunePSApp.Core
         public string MetadataFile { get; set; }
         public string PublishScript { get; set; }
         public string ProjectFile { get; set; }
-        public string TestsScript { get; set; }
-        public bool ScriptsSigned { get; set; }
-        public string SignerSubject { get; set; }
         public List<string> Warnings { get; set; } = new List<string>();
     }
 

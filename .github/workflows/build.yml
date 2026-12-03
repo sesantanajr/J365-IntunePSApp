@@ -40,9 +40,6 @@ jobs:
       SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
       SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
       SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
-      # Microsoft Store MSIX identity (set after reserving the app in Partner Center; see docs/MICROSOFT-STORE.md):
-      MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
-      MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
     steps:
       - uses: actions/checkout@v4
 
@@ -216,25 +213,17 @@ jobs:
         shell: pwsh
         run: ./tools/Assert-Signature.ps1 -Path publish/J365.IntunePSApp.exe
 
-      - name: Package the release files (Offline Suite 200-300 MB + MSIX + SBOM)
+      - name: Package the release files
         shell: pwsh
         run: |
           Copy-Item README.md, README.pt-BR.md, LICENSE, NOTICE.md, THIRD-PARTY-NOTICES.md, CHANGELOG.md, SECURITY.md, CODE_SIGNING_POLICY.md publish/
-          New-Item -ItemType Directory -Force dist | Out-Null
-          ./tools/Stage-Bundle.ps1 -PublishDir publish -Version $env:VERSION -OutSbom dist/sbom.spdx.json
+          New-Item -ItemType Directory dist | Out-Null
           $app = "dist/J365-IntunePSApp-$env:VERSION-win-x64.zip"
-          ./publish/bundled/tools/7zip/7z.exe a -tzip -mx=5 $app ./publish/*
-          if ($LASTEXITCODE -ne 0) { throw "7z packaging failed with exit code $LASTEXITCODE" }
-          $zipMb = [math]::Round((Get-Item $app).Length / 1MB, 2)
-          Write-Host "Release zip size: $zipMb MB ($((Get-Item $app).Length) bytes)"
-          if ($zipMb -lt 200 -or $zipMb -gt 300) { throw "Release zip size $zipMb MB is outside the required 200-300 MB suite target." }
-          $idName = if ($env:MSSTORE_IDENTITY_NAME) { $env:MSSTORE_IDENTITY_NAME } else { 'Jornada365.J365IntunePSApp' }
-          $pubName = if ($env:MSSTORE_PUBLISHER) { $env:MSSTORE_PUBLISHER } else { 'CN=Jornada365' }
-          ./tools/Build-Msix.ps1 -PublishDir publish -OutMsix "dist/J365-IntunePSApp-$env:VERSION-win-x64.msix" -Version $env:VERSION -IdentityName $idName -Publisher $pubName
+          Compress-Archive -Path publish/* -DestinationPath $app
           # Source package: exactly the files of this commit (to audit, build or fork).
           $src = "dist/J365-IntunePSApp-$env:VERSION-source.zip"
           git archive --format=zip --prefix="J365-IntunePSApp-$env:VERSION/" -o $src HEAD
-          Get-ChildItem dist/* -Include '*.zip','*.msix','*.json' | Sort-Object Name | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)" } | Out-File dist/SHA256SUMS.txt -Encoding ascii
+          Get-ChildItem dist/*.zip | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)" } | Out-File dist/SHA256SUMS.txt -Encoding ascii
           Get-Content dist/SHA256SUMS.txt
 
       - name: Smoke test of the published executable
@@ -245,11 +234,6 @@ jobs:
           $out = (Get-Content version.txt -Raw).Trim()
           Write-Host "Exit code $($p.ExitCode), version '$out'"
           if ($p.ExitCode -ne 0 -or $out -ne $env:VERSION) { throw "The published executable did not report version $env:VERSION." }
-          $d = Start-Process -FilePath publish/J365.IntunePSApp.exe -ArgumentList '--doctor','--out','doctor.txt' -PassThru
-          if (-not $d.WaitForExit(120000)) { $d.Kill(); throw "The published executable --doctor did not exit." }
-          $doc = Get-Content doctor.txt -Raw
-          Write-Host $doc
-          if ($d.ExitCode -ne 0 -or $doc -notlike '*Bundled PS 7.7: True*' -or $doc -notlike '*WiX 3.14: True*') { throw 'Bundled runtime diagnostics failed.' }
           $sig = Get-AuthenticodeSignature -FilePath publish/J365.IntunePSApp.exe
           Write-Host "Signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
           # What the signing service enforces: the product name of the project and the version of the release, exactly.
@@ -261,7 +245,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: 'dist/J365-IntunePSApp-*'
+          subject-path: 'dist/*.zip'
 
       - uses: actions/upload-artifact@v4
         with:

@@ -371,7 +371,6 @@ namespace J365.IntunePSApp.Views
             s.DetectionVersion = TxtDetVersion.Text.Trim();
             s.DetectionRequireMark = ChkDetMark.IsChecked == true;
             s.SignScripts = ChkSignScripts.IsChecked == true;
-            s.EnforceSignatureCheck = s.SignScripts;
             s.CompanyName = TxtCompany.Text.Trim();
             s.LogoPath = TxtLogo.Text.Trim().Trim('"');
             s.AccentColor = NormalizeHex(TxtAccent.Text);
@@ -408,14 +407,6 @@ namespace J365.IntunePSApp.Views
         {
             var dlg = new OpenFileDialog { Title = T("Ed_SelectInstaller"), Filter = T("Filter_Installers") + "|*.msi;*.exe|" + T("Filter_All") + "|*.*" };
             if (dlg.ShowDialog(Window.GetWindow(this)) == true) _ = AnalyzeFileAsync(dlg.FileName);
-        }
-
-        private async void WrapPortable_Click(object sender, RoutedEventArgs e)
-        {
-            var dlg = new MsiWrapperDialog();
-            Ui.SetOwner(dlg);
-            if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.GeneratedMsiPath) && File.Exists(dlg.GeneratedMsiPath))
-                await AnalyzeFileAsync(dlg.GeneratedMsiPath);
         }
 
         /// <summary>
@@ -1199,7 +1190,7 @@ namespace J365.IntunePSApp.Views
         private void OpenActionEditor(PackageAction existing, string type = null)
         {
             var names = _extraFiles.Select(f => Path.GetFileName(f.TrimEnd('\\'))).ToList();
-            var w = new ActionEditorWindow(existing, type, TxtName.Text.Trim(), names) { Owner = Window.GetWindow(this) };
+            var w = new ActionEditorWindow(existing, type, TxtName.Text.Trim(), names) { Owner = Window.GetWindow(this), InstallBehavior = TagOf(CmbBehavior) };
             if (w.ShowDialog() != true) return;
             if (existing != null)
             {
@@ -1303,7 +1294,7 @@ namespace J365.IntunePSApp.Views
         }
 
         private void ViewDetection_Click(object sender, RoutedEventArgs e)
-            => new TextViewerWindow(T("Ed_DetectionTitle"), ScriptGenerator.DetectionScript(Collect())) { Owner = Window.GetWindow(this) }.ShowDialog();
+            => new TextViewerWindow(T("Ed_DetectionTitle"), ScriptGenerator.DetectionScript(Collect()), installBehavior: TagOf(CmbBehavior)) { Owner = Window.GetWindow(this) }.ShowDialog();
 
         // ------------------------------------------------------------------ review and build
 
@@ -1504,7 +1495,7 @@ namespace J365.IntunePSApp.Views
                 if (string.IsNullOrEmpty(s.InstallerType)) s.InstallerType = "EXE";
                 var (text, _) = TextFiles.Read(Path.Combine(tpl, "Invoke-AppDeployToolkit.ps1"));
                 string name = string.IsNullOrEmpty(s.InstallerPath) ? "setup.exe" : Path.GetFileName(s.InstallerPath);
-                new TextViewerWindow(T("Ed_ScriptPreviewTitle"), ScriptGenerator.DeployScript(text, s, name)) { Owner = Window.GetWindow(this) }.ShowDialog();
+                new TextViewerWindow(T("Ed_ScriptPreviewTitle"), ScriptGenerator.DeployScript(text, s, name), installBehavior: s.InstallBehavior) { Owner = Window.GetWindow(this) }.ShowDialog();
             }
             catch (Exception ex) { Ui.Error(ex.Message); }
         }

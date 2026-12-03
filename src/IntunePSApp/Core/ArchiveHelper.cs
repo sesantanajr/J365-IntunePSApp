@@ -7,12 +7,13 @@ using System.Linq;
 using SharpCompress.Archives;
 using SharpCompress.Archives.SevenZip;
 using SharpCompress.Common;
+using SharpCompress.Readers;
 
 namespace J365.IntunePSApp.Core
 {
     /// <summary>
-    /// Safe multi-format archive extractor (.zip, .7z, .tar, .rar, .cab) with path-traversal (zip-slip)
-    /// protection. Powers PSAppDeployToolkit 4.2+ (.7z) installation and deep EXE/MSI payload inspection.
+    /// Safe archive extractor (.zip, .7z and the other formats of SharpCompress) with path-traversal (zip-slip) protection:
+    /// the templates of PSAppDeployToolkit are .zip up to 4.1 and .7z from 4.2.
     /// </summary>
     public static class ArchiveHelper
     {
@@ -60,11 +61,17 @@ namespace J365.IntunePSApp.Core
             }
         }
 
+        /// <summary>
+        /// Every entry in archive order, through one reader: a solid .7z (the templates of 4.2) is decompressed once, not
+        /// once per file.
+        /// </summary>
         private static void ExtractSharpCompressArchive(IArchive archive, string fullRoot, bool overwrite)
         {
             var opts = new ExtractionOptions { ExtractFullPath = false, Overwrite = overwrite };
-            foreach (var entry in archive.Entries)
+            using var reader = archive.ExtractAllEntries();
+            while (reader.MoveToNextEntry())
             {
+                var entry = reader.Entry;
                 if (string.IsNullOrEmpty(entry.Key)) continue;
                 string dest = ResolveSafePath(fullRoot, entry.Key);
                 if (entry.IsDirectory)
@@ -73,7 +80,7 @@ namespace J365.IntunePSApp.Core
                     continue;
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                entry.WriteToFile(dest, opts);
+                reader.WriteEntryToFile(dest, opts);
             }
         }
 
@@ -87,16 +94,31 @@ namespace J365.IntunePSApp.Core
             return combined;
         }
 
+        /// <summary>7-Zip installed on this computer (Program Files\7-Zip\7z.exe), or null.</summary>
+        public static string InstalledSevenZip
+        {
+            get
+            {
+                foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) })
+                {
+                    if (string.IsNullOrEmpty(root)) continue;
+                    string exe = Path.Combine(root, "7-Zip", "7z.exe");
+                    if (File.Exists(exe)) return exe;
+                }
+                return null;
+            }
+        }
+
         /// <summary>
-        /// Uses bundled 7-Zip (7z.exe) to inspect inside NSIS, 7z-SFX, Squirrel, Burn or ZIP installers and
-        /// extract up to <paramref name="maxCandidates"/> non-helper .exe files into <paramref name="workDir"/>
-        /// for icon extraction or metadata analysis. Never executes the installer.
+        /// When 7-Zip is installed on this computer, looks inside NSIS, 7z-SFX, Squirrel, Burn or ZIP installers and extracts
+        /// up to <paramref name="maxCandidates"/> non-helper .exe files into <paramref name="workDir"/> for their icon. Never
+        /// runs the installer. Without 7-Zip it returns nothing and the icon comes from the installer itself.
         /// </summary>
         public static List<string> ExtractInnerExecutables(string installerPath, string workDir, int maxCandidates = 3)
         {
             var extracted = new List<string>();
-            string sevenZip = AppPaths.Bundled7ZipExe;
-            if (!OperatingSystem.IsWindows() || !File.Exists(sevenZip) || !File.Exists(installerPath)) return extracted;
+            string sevenZip = InstalledSevenZip;
+            if (!OperatingSystem.IsWindows() || sevenZip == null || !File.Exists(installerPath)) return extracted;
 
             try
             {

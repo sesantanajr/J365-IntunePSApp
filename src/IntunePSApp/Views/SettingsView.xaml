@@ -425,12 +425,6 @@
                 <Button x:Name="BtnRefreshTools" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="RefreshTools_Click" Content="{l:T Settings_UpdateAll}"/>
                 <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Click="OpenTools_Click" Content="{l:T Settings_OpenTools}"/>
               </WrapPanel>
-              <TextBlock Text="{l:T Settings_PsadtChannel}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="CmbPsadtChannel" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="PsadtChannel_Changed">
-                <ComboBoxItem Tag="stable" Content="{l:T Settings_PsadtChannelStable}"/>
-                <ComboBoxItem Tag="preview" Content="{l:T Settings_PsadtChannelPreview}"/>
-              </ComboBox>
-              <TextBlock Text="{l:T Settings_PsadtChannelHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             </StackPanel>
           </Border>
 
@@ -439,14 +433,12 @@
               <TextBlock Text="{l:T Trust_CardTitle}" Style="{StaticResource H2}"/>
               <TextBlock Text="{l:T Trust_CardSubtitle}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,8"/>
               <CheckBox x:Name="ChkAutoSign" Style="{StaticResource Switch}" Content="{l:T Trust_AutoSign}" Margin="0,6,0,0"/>
-              <CheckBox x:Name="ChkGenTests" Style="{StaticResource Switch}" Content="{l:T Trust_GenTests}" Margin="0,6,0,0"/>
               <TextBlock Text="{l:T Trust_CertSelect}" Style="{StaticResource Label}"/>
               <ComboBox x:Name="CmbSigningCert" HorizontalAlignment="Stretch"/>
               <WrapPanel Margin="0,12,0,0">
                 <Button Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="CreateSigningCert_Click" Content="{l:T Trust_CreateCert}"/>
                 <Button Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="ExportSigningCer_Click" Content="{l:T Trust_ExportCer}"/>
-                <Button Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="RefreshSigningCerts_Click" Content="{l:T Trust_RefreshCerts}"/>
-                <Button Style="{StaticResource PrimaryButton}" Margin="0,0,8,8" Click="TrustDiagnostics_Click" Content="{l:T Trust_OpenDiagnostics}"/>
+                <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Click="RefreshSigningCerts_Click" Content="{l:T Trust_RefreshCerts}"/>
               </WrapPanel>
             </StackPanel>
           </Border>

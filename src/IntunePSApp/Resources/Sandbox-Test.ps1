@@ -17,9 +17,9 @@
     the detection rule; always finish with a pilot group in Intune.
 
     What the script does before installing:
-      - Checks the Windows Sandbox environment (read-only) and turns off QuickEdit in this window,
-        so a click on it no longer pauses the test.
-      - Runs the bundled package quality verification (Tests\Package.Tests.ps1) when present.
+      - Turns off QuickEdit in this window, so a click on it no longer pauses the test.
+      - Changes no security setting: Smart App Control stays as Windows Sandbox starts it (in
+        evaluation mode installers, MSI above all, may take a few minutes here).
 
     While the package runs, one line shows the elapsed time and the last entry of the
     PSAppDeployToolkit log. The result and the logs are copied to the Sandbox\Results folder of the
@@ -30,7 +30,6 @@
         Test-Uninstall    runs the uninstall command and checks that the app is no longer detected
         (both take -AsUser to run as the administrator of the sandbox instead of SYSTEM)
         Test-Detection    runs the Intune detection script
-        Test-PackageSuite runs the automated package integrity and syntax checks
         Show-Log          opens the last PSAppDeployToolkit log
 
 .PARAMETER PackageRoot
@@ -49,7 +48,7 @@
     Only prepares the test; nothing is installed until you type Test-Install.
 
 .PARAMETER KeepSmartAppControl
-    Retained for backward compatibility; this script never alters Windows security policies.
+    Kept for compatibility: the script no longer changes Smart App Control.
 
 .PARAMETER AsUser
     Runs the package as the administrator of the sandbox, not as SYSTEM.
@@ -106,36 +105,9 @@ function global:Disable-J365QuickEdit
 
 function global:Optimize-J365Sandbox
 {
-    # Read-only environment check: J365 IntunePSApp never alters Windows security or CI policies.
-    if ($env:USERNAME -ne 'WDAGUtilityAccount')
-    {
-        Write-Host '  Not running inside Windows Sandbox: environment left untouched.' -ForegroundColor Gray
-        return
-    }
-    Write-Host '  Windows Sandbox ready (Windows security policies preserved unmodified).' -ForegroundColor Gray
-    if ($global:J365Test.KeepSmartAppControl)
-    {
-        Write-Host '  Note: -KeepSmartAppControl is now the default safe behavior.' -ForegroundColor Gray
-    }
-}
-
-function global:Test-PackageSuite
-{
-    $suite = Join-Path $PackageRoot 'Tests\Package.Tests.ps1'
-    if (-not (Test-Path -LiteralPath $suite))
-    {
-        Write-Host '  No automated package test suite found in Tests\Package.Tests.ps1.' -ForegroundColor Gray
-        return
-    }
-    Write-Host 'Running automated package checks (Tests\Package.Tests.ps1)...' -ForegroundColor Cyan
-    try
-    {
-        & $suite -PackageRoot $PackageRoot
-    }
-    catch
-    {
-        Write-Host ('  Package check warning: ' + $_.Exception.Message) -ForegroundColor Yellow
-    }
+    # Nothing is changed: no security setting of Windows, inside the sandbox or anywhere else.
+    if ($env:USERNAME -ne 'WDAGUtilityAccount') { Write-Host '  Not running inside Windows Sandbox: nothing was changed on this computer.' -ForegroundColor Gray; return }
+    Write-Host '  Smart App Control stays as the sandbox starts it: installers (MSI above all) may take a few minutes here.' -ForegroundColor Gray
 }
 
 function global:Get-J365ToolkitLog([datetime]$Since = [datetime]::MinValue)
@@ -448,9 +420,6 @@ try
     Copy-Item -LiteralPath $source -Destination $WorkRoot -Recurse -Force
 
     Write-Host ''
-    Test-PackageSuite
-
-    Write-Host ''
     Write-Host 'Detection before installing (expected: not detected)' -ForegroundColor Cyan
     Test-Detection
 
@@ -462,7 +431,6 @@ try
     Write-Host '  Test-Uninstall    runs the uninstall command and checks that the app is no longer detected'
     if ($global:J365Test.AsSystem) { Write-Host '                    both run the package as SYSTEM, like Intune; add -AsUser to run it as the administrator' }
     Write-Host '  Test-Detection    runs the Intune detection script'
-    Write-Host '  Test-PackageSuite runs the automated package integrity and syntax checks'
     Write-Host '  Show-Log          opens the last PSAppDeployToolkit log'
     Write-Host ''
     Write-Host 'PSAppDeployToolkit logs: C:\ProgramData\Microsoft\IntuneManagementExtension\Logs or C:\Windows\Logs\Software'

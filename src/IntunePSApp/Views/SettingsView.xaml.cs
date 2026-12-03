@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -394,9 +395,7 @@ namespace J365.IntunePSApp.Views
             TxtData.Text = AppPaths.Data;
             TxtCatalogUrl.Text = c.CatalogUrl;
             TxtCatalogDays.Text = c.CatalogUpdateDays.ToString();
-            SelectTag(CmbPsadtChannel, string.IsNullOrWhiteSpace(c.PsadtChannel) ? "stable" : c.PsadtChannel);
             ChkAutoSign.IsChecked = c.AutoSignPackages;
-            ChkGenTests.IsChecked = c.GeneratePesterTests;
             PopulateSigningCerts(c.SigningCertThumbprint);
             _loading = false;
             UpdateInfo();
@@ -408,7 +407,7 @@ namespace J365.IntunePSApp.Views
         public void OnLanguageChanged()
         {
             _loading = true;
-            RefreshSelection(CmbUiLanguage, CmbStyle, CmbLanguage, CmbMode, CmbArch, CmbExisting, CmbPsadtChannel);
+            RefreshSelection(CmbUiLanguage, CmbStyle, CmbLanguage, CmbMode, CmbArch, CmbExisting);
             _loading = false;
             // The names of the colors (tooltips of the swatches) follow the language too.
             BuildSwatches();
@@ -593,9 +592,7 @@ namespace J365.IntunePSApp.Views
             c.OutputFolder = string.IsNullOrWhiteSpace(TxtOutput.Text) ? AppPaths.DefaultOutput : TxtOutput.Text.Trim().Trim('"');
             c.CatalogUrl = CatalogUrlFromField();
             c.CatalogUpdateDays = int.TryParse(TxtCatalogDays.Text, out var days) ? Math.Clamp(days, 1, 90) : 1;
-            c.PsadtChannel = TagOf(CmbPsadtChannel) is "preview" ? "preview" : "stable";
             c.AutoSignPackages = ChkAutoSign.IsChecked == true;
-            c.GeneratePesterTests = ChkGenTests.IsChecked == true;
             c.SigningCertThumbprint = TagOf(CmbSigningCert);
             // The connection to Intune is not part of these settings: the connection window and Disconnect change it.
             ConfigStore.Save();
@@ -627,7 +624,7 @@ namespace J365.IntunePSApp.Views
         private void OpenLogs_Click(object sender, RoutedEventArgs e) => Ui.OpenPath(AppPaths.Logs);
         private void OpenTools_Click(object sender, RoutedEventArgs e) => Ui.OpenPath(AppPaths.Tools);
 
-        // ------------------------------------------------------------------ PSADT channel & Defender Shield signing
+        // ------------------------------------------------------------------ script signing
 
         private void PopulateSigningCerts(string selectedThumbprint)
         {
@@ -636,18 +633,12 @@ namespace J365.IntunePSApp.Views
             CmbSigningCert.Items.Add(new ComboBoxItem { Tag = "", Content = T("Trust_CertNone") });
             foreach (var cert in PackageSigner.ListCodeSigningCertificates())
                 CmbSigningCert.Items.Add(new ComboBoxItem { Tag = cert.Thumbprint, Content = cert.Display });
-            SelectTag(CmbSigningCert, selectedThumbprint ?? "");
-        }
-
-        private async void PsadtChannel_Changed(object sender, SelectionChangedEventArgs e)
-        {
-            if (_loading || CmbPsadtChannel == null) return;
-            string ch = TagOf(CmbPsadtChannel) == "preview" ? "preview" : "stable";
-            ConfigStore.Current.PsadtChannel = ch;
-            ConfigStore.Save();
-            await Task.Run(() => ToolsService.SeedBundledPsadt(ch));
-            MainWindow.Current.UpdateToolsStatus();
-            UpdateInfo();
+            // The chosen certificate is gone or expired: it stays chosen (and said so), so saving the settings does not
+            // turn signing off without a word; the builds then warn that the scripts could not be signed.
+            string chosen = AppCertificate.Normalize(selectedThumbprint);
+            if (chosen.Length > 0 && !CmbSigningCert.Items.OfType<ComboBoxItem>().Any(i => string.Equals(i.Tag as string, chosen, StringComparison.OrdinalIgnoreCase)))
+                CmbSigningCert.Items.Add(new ComboBoxItem { Tag = chosen, Content = T("Trust_CertMissing", chosen) });
+            SelectTag(CmbSigningCert, chosen);
         }
 
         private void CreateSigningCert_Click(object sender, RoutedEventArgs e)
@@ -682,13 +673,6 @@ namespace J365.IntunePSApp.Views
         }
 
         private void RefreshSigningCerts_Click(object sender, RoutedEventArgs e) => PopulateSigningCerts(TagOf(CmbSigningCert));
-
-        private void TrustDiagnostics_Click(object sender, RoutedEventArgs e)
-        {
-            var dlg = new TrustDiagnosticsDialog();
-            Ui.SetOwner(dlg);
-            dlg.ShowDialog();
-        }
 
         // ------------------------------------------------------------------ database
 

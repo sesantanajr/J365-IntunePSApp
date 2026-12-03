@@ -11,9 +11,10 @@
     <RootNamespace>J365.IntunePSApp</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>3.0.8</Version>
-    <AssemblyVersion>3.0.8.0</AssemblyVersion>
-    <FileVersion>3.0.8.0</FileVersion>
+    <Version>3.0.9</Version>
+    <!-- From the version, so the build of a release (-p:Version=...) stamps the same number everywhere. -->
+    <AssemblyVersion>$(Version).0</AssemblyVersion>
+    <FileVersion>$(Version).0</FileVersion>
     <Deterministic>true</Deterministic>
     <CETCompat>true</CETCompat>
     <!-- The product version of the executable is the version and nothing else ("3.0.0", not "3.0.0+commit"): the signing

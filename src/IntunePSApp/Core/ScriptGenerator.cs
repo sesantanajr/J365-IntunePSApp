@@ -672,6 +672,8 @@ namespace J365.IntunePSApp.Core
                 "            if ($stream.Length -gt $buffer.Length)",
                 "            {",
                 "                $tailLen = [System.Int32][System.Math]::Min($stream.Length - $buffer.Length, 524288)",
+                "                # UTF-16 text starts at even offsets: an odd start would hide every marker of the tail.",
+                "                if ((($stream.Length - $tailLen) % 2) -ne 0) { $tailLen-- }",
                 "                $tail = New-Object -TypeName 'System.Byte[]' -ArgumentList $tailLen",
                 "                $null = $stream.Seek(-$tailLen, [System.IO.SeekOrigin]::End)",
                 "                while ($tailRead -lt $tailLen)",
@@ -699,8 +701,6 @@ namespace J365.IntunePSApp.Core
                 "        if ($text.Contains('Inno Setup') -or $utext.Contains('Inno Setup')) { return " + Lit(InnoSilentSwitches) + " }",
                 "        if ($text.Contains('Velopack') -or $utext.Contains('Velopack')) { return '--uninstall --silent' }",
                 "        if ($text.Contains('Squirrel.Windows') -or $text.Contains('SquirrelSetup') -or $utext.Contains('Squirrel.Windows')) { return '--uninstall -s' }",
-                "        if ($text.Contains('Caphyon') -or $utext.Contains('Caphyon') -or $utext.Contains('Advanced Installer')) { return '/x // /qn' }",
-                "        if ($text.Contains('InstallShield') -or $utext.Contains('InstallShield')) { return '/s /sms' }",
                 "    }",
                 "    catch",
                 "    {",
@@ -988,7 +988,7 @@ function Test-PackageMark
 ");
             if (s.DetectionMethod == "File")
             {
-                sb.AppendLine("# Rule: the file exists (and its file/product version is equal to or higher than the minimum).");
+                sb.AppendLine("# Rule: the file exists (and its version is equal to or higher than the minimum).");
                 sb.AppendLine($"$FilePath = [Environment]::ExpandEnvironmentVariables({AsciiExpression(s.DetectionFilePath)})");
                 sb.AppendLine(@"
 function Find-Application
@@ -1001,8 +1001,19 @@ function Find-Application
         if (-not [string]::IsNullOrWhiteSpace($fv.FileVersion)) { $installed = $fv.FileVersion.Trim() }
         elseif (-not [string]::IsNullOrWhiteSpace($fv.ProductVersion)) { $installed = $fv.ProductVersion.Trim() }
     }
+    # The product version counts only when it follows the numbering of the minimum version and the file version does
+    # not (a file 2.5.0.0 of the product 2024.1): an older file is never taken for a newer product.
+    $product = ([string]$fv.ProductVersion).Trim()
+    $wanted = Get-J365MajorVersion $MinimumVersion
+    if ($CheckVersion -and $product -and $null -ne $wanted -and (Get-J365MajorVersion $installed) -ne $wanted -and (Get-J365MajorVersion $product) -eq $wanted) { $installed = $product }
     if (Test-VersionOk $installed) { return ""$FilePath ($installed)"" }
-    if (-not [string]::IsNullOrWhiteSpace($fv.ProductVersion) -and (Test-VersionOk $fv.ProductVersion.Trim())) { return ""$FilePath ($($fv.ProductVersion.Trim()))"" }
+    return $null
+}
+
+function Get-J365MajorVersion([string]$Version)
+{
+    $m = [regex]::Match(([string]$Version).Trim(), '^[^0-9]*(\d+)')
+    if ($m.Success) { return [decimal]$m.Groups[1].Value }
     return $null
 }");
             }

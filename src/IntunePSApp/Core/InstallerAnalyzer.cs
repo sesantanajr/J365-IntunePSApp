@@ -23,12 +23,15 @@ namespace J365.IntunePSApp.Core
             ["NSIS"] = ("/S", "/S"),
             ["Inno Setup"] = ("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
             ["WiX Burn"] = ("/quiet /norestart", "/uninstall /quiet /norestart"),
-            ["InstallShield"] = ("/s /v\"/qn REBOOT=ReallySuppress\"", "/s /sms"),
-            ["Advanced Installer"] = ("/exenoui /qn /norestart", "/x // /qn"),
+            // No uninstall switches for these two: InstallScript needs a recorded answer file, and the uninstaller of Advanced
+            // Installer needs the product code it registered. Guessed switches would leave a window open under SYSTEM.
+            ["InstallShield"] = ("/s /v\"/qn REBOOT=ReallySuppress\"", ""),
+            ["Advanced Installer"] = ("/exenoui /qn /norestart", ""),
             ["Install4j"] = ("-q", "-q"),
             ["Squirrel"] = ("--silent", "--uninstall -s"),
             ["Velopack"] = ("--silent", "--uninstall --silent"),
-            ["7-Zip SFX"] = ("-y", ""),
+            // -y only answers the extraction; the program it then starts (setup.exe) may still wait for clicks.
+            ["7-Zip SFX"] = ("", ""),
             ["Qt Installer"] = ("--accept-licenses --default-answer --confirm-command install", "--default-answer --confirm-command purge"),
             [TechUnknown] = ("", ""),
         };

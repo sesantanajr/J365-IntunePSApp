@@ -27,7 +27,7 @@ namespace J365.IntunePSApp
         public static bool HasArg(string name) => Args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Command-line switches that run without opening the main window.</summary>
-        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch", "--doctor", "--audit", "--sign", "--catalog-search" };
+        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch", "--audit", "--catalog-search" };
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -149,9 +149,7 @@ namespace J365.IntunePSApp
                 if (HasArg("--install")) return CliInstall();
                 if (HasArg("--uninstall")) return CliUninstall();
                 if (HasArg("--sandbox")) return CliSandbox();
-                if (HasArg("--doctor")) return CliDoctor();
                 if (HasArg("--audit")) return CliAudit();
-                if (HasArg("--sign")) return CliSign();
                 // Network/build work runs off the UI thread: awaiting on the dispatcher while blocking it would deadlock.
                 return Task.Run(RunCliWork).GetAwaiter().GetResult();
             }
@@ -162,51 +160,38 @@ namespace J365.IntunePSApp
             }
         }
 
-        private static int CliDoctor()
-        {
-            var r = SecurityAuditor.DiagnoseEnvironment();
-            string output = HasArg("--json")
-                ? System.Text.Json.JsonSerializer.Serialize(r, Json.Options)
-                : $"J365 IntunePSApp {r.AppVersion}\nMode: {(r.IsMsixPackaged ? "MSIX" : r.IsPortable ? "Portable" : "Installed")}\nBinary signed: {r.AppBinarySigned} ({r.AppSigner})\nPowerShell LanguageMode: {r.PowerShellLanguageMode}\nBundled PS 7.7: {r.HasBundledPwsh} | PSScriptAnalyzer: {r.HasBundledScriptAnalyzer} | Pester: {r.HasBundledPester} | WiX 3.14: {r.HasBundledWix} | 7-Zip: {r.HasBundled7Zip} | lessmsi: {r.HasBundledLessMsi}\nOffline Catalog: {r.HasBundledOfflineCatalog} | Code Signing Certs: {r.AvailableCodeSigningCerts}";
-            WriteCliOutput(output);
-            return 0;
-        }
-
+        /// <summary>
+        /// --audit &lt;script.ps1|folder&gt;: the script check of the editor (rules J365-SEC001 to 007) over a script or every .ps1
+        /// of a folder, as JSON. Exit code 1 when a rule of severity Error matched (pipelines can stop on it).
+        /// </summary>
         private static int CliAudit()
         {
             string target = Arg("--audit");
             if (string.IsNullOrWhiteSpace(target) || (!File.Exists(target) && !Directory.Exists(target)))
             {
-                Console.WriteLine("Usage: --audit <script.ps1|package-folder> [--json] [--out <file>]");
+                Console.WriteLine("Usage: --audit <script.ps1|folder> [--user] [--out <file>]");
                 return 2;
             }
+            string behavior = HasArg("--user") ? "User" : "System";
+            // In a package folder the module of PSAppDeployToolkit (signed by its publisher) is not ours to check.
             var files = Directory.Exists(target)
                 ? Directory.GetFiles(target, "*.ps1", SearchOption.AllDirectories)
+                    .Where(f => !Path.GetRelativePath(target, f).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Contains("PSAppDeployToolkit", StringComparer.OrdinalIgnoreCase)).ToArray()
                 : new[] { target };
-            var allFindings = new List<object>();
-            bool hasErr = false;
-            foreach (var f in files)
+            bool errors = false;
+            var report = new List<object>();
+            foreach (var f in files.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
             {
-                var rep = SecurityAuditor.AuditScriptFile(f);
-                if (rep.HasErrors) hasErr = true;
-                allFindings.Add(new { file = f, score = rep.Score, usedScriptAnalyzer = rep.UsedScriptAnalyzer, findings = rep.Findings });
+                var r = SecurityAuditor.AuditScriptFile(f, behavior);
+                errors |= r.HasErrors;
+                report.Add(new
+                {
+                    file = f,
+                    findings = r.Findings.Select(x => new { rule = x.RuleId, severity = x.Severity.ToString(), line = x.Line, message = x.Message })
+                });
             }
-            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(allFindings, Json.Options));
-            return hasErr ? 1 : 0;
-        }
-
-        private static int CliSign()
-        {
-            string folder = Arg("--sign");
-            string thumb = Arg("--thumbprint") ?? ConfigStore.Current.SigningCertThumbprint;
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder) || string.IsNullOrWhiteSpace(thumb))
-            {
-                Console.WriteLine("Usage: --sign <package-folder> --thumbprint <cert-thumbprint>");
-                return 2;
-            }
-            var res = PackageSigner.SignPackageScripts(folder, thumb, ConfigStore.Current.SigningUseTimestamp ? ConfigStore.Current.SigningTimestampUrl : "");
-            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(res, Json.Options));
-            return res.Success ? 0 : 1;
+            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(report, Json.Options));
+            return errors ? 1 : 0;
         }
 
         private static void WriteCliOutput(string text)
@@ -370,7 +355,8 @@ namespace J365.IntunePSApp
             o.NativePackager = HasArg("--native");
             // --publish: each package goes to Intune with the connection of this computer (the certificate connects without
             // anyone; a user connection needs a session opened in the application before).
-            o.Publish = HasArg("--publish");
+            // A kit that publishes keeps doing so; --publish adds the publication to any batch.
+                if (HasArg("--publish")) o.Publish = true;
             // Any case ("supersede"); an unknown choice is refused instead of becoming an update.
             if (Arg("--if-exists") is string ifExists && (o.IfExists = BatchOptions.Choice(ifExists, "Update", "Supersede", "CreateNew", "Fail")) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
             if (Arg("--supersedence") is string supersedence && (o.SupersedenceType = BatchOptions.Choice(supersedence, "Update", "Replace")) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }

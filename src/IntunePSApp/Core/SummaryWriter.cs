@@ -23,6 +23,7 @@ namespace J365.IntunePSApp.Core
             {
                 "File" => T("Sum_V_DetFile", s.DetectionFilePath),
                 "ProductCode" => T("Sum_V_DetCode", s.MsiProductCode),
+                "RegistryAndFile" => T("Sum_V_DetNameAndFile", s.DetectionNamePattern, s.DetectionFilePath),
                 _ => T("Sum_V_DetName", s.DetectionNamePattern)
             };
             if (s.DetectionCheckVersion && !string.IsNullOrWhiteSpace(s.DetectionVersion)) det += T("Sum_V_DetVersion", s.DetectionVersion);

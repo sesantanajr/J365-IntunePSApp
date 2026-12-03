@@ -452,16 +452,13 @@ namespace J365.IntunePSApp.Core
             if (Check(o) != null || o.IfExists is not ("Update" or "CreateNew" or "Fail" or "Supersede")) throw new ArgumentException("Invalid publishing options.");
             string cancel = CancelFile(publishScript);
             try { if (File.Exists(cancel)) File.Delete(cancel); } catch { }
-            string args = Arguments(publishScript, o) + " -Force -CancelFile \"" + cancel + "\"";
-            // Prefer bundled PowerShell 7 when present for 4x faster parallel HTTP/2 Azure Blob chunked uploads.
-            string pwsh = ToolsService.PreferredPwsh;
-            var psi = !string.IsNullOrEmpty(pwsh)
-                ? ToolsService.CreatePwshStartInfo(pwsh, args)
-                : ToolsService.PowerShellStartInfo(args);
+            // Windows PowerShell 5.1, present on every Windows and the one the tests run the script with (3.0.8 switched to
+            // PowerShell 7 when it was found, a path no test covered). Run by hand with pwsh, the script uploads 4 blocks at a time.
+            var psi = ToolsService.PowerShellStartInfo(Arguments(publishScript, o) + " -Force -CancelFile \"" + cancel + "\"");
             psi.WorkingDirectory = Path.GetDirectoryName(publishScript);
             psi.StandardOutputEncoding = Encoding.UTF8;
             psi.StandardErrorEncoding = Encoding.UTF8;
-            if (string.IsNullOrEmpty(pwsh)) psi.Environment.Remove("PSModulePath");
+            psi.Environment.Remove("PSModulePath");
             psi.Environment["J365_GRAPH_REFRESH_TOKEN"] = refreshToken ?? "";
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
             p.OutputDataReceived += (s, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) output?.Invoke(e.Data.TrimEnd()); };

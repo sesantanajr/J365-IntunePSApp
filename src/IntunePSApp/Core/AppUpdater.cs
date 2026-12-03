@@ -82,8 +82,8 @@ namespace J365.IntunePSApp.Core
             return null;
         }
 
-        /// <summary>False when this copy cannot replace itself (MSIX Store package or read-only folder).</summary>
-        public static bool CanUpdateInPlace => !AppPaths.IsMsixPackaged && CanWrite(Path.GetDirectoryName(AppPaths.ExePath));
+        /// <summary>False when this copy cannot replace itself (read-only folder): the release page is offered instead.</summary>
+        public static bool CanUpdateInPlace => CanWrite(Path.GetDirectoryName(AppPaths.ExePath));
 
         /// <summary>
         /// The latest release, asked past the caches of the network, from three places in turn:
@@ -284,30 +284,13 @@ namespace J365.IntunePSApp.Core
         {
             try
             {
-                bool hasRuntime = Directory.Exists(Path.Combine(folder, "runtime"));
-                bool hasBundled = Directory.Exists(Path.Combine(folder, "bundled"));
-                string fullFolder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 using var archive = ZipFile.OpenRead(zip);
                 foreach (var e in archive.Entries)
                 {
-                    if (e.Name.Length == 0 || e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!e.FullName.Contains('/') && !e.FullName.Contains('\\'))
-                    {
-                        string dest = Path.Combine(folder, e.Name);
-                        if (!File.Exists(dest)) continue;
-                        try { e.ExtractToFile(dest, true); } catch { }
-                    }
-                    else if ((hasRuntime && e.FullName.StartsWith("runtime/", StringComparison.OrdinalIgnoreCase))
-                        || (hasBundled && e.FullName.StartsWith("bundled/", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        try
-                        {
-                            string dest = ArchiveHelper.ResolveSafePath(fullFolder, e.FullName);
-                            Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                            e.ExtractToFile(dest, true);
-                        }
-                        catch { }
-                    }
+                    if (e.Name.Length == 0 || e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase) || e.FullName.Contains('/')) continue;
+                    string dest = Path.Combine(folder, e.Name);
+                    if (!File.Exists(dest)) continue;
+                    try { e.ExtractToFile(dest, true); } catch { }
                 }
             }
             catch { }
@@ -362,7 +345,48 @@ namespace J365.IntunePSApp.Core
                         try { Directory.Delete(d, true); } catch { }
                 }
                 catch { }
+                foreach (var dir in folders) RemoveOfflineSuite(dir);
             });
+        }
+
+        /// <summary>
+        /// The offline suite of 3.0.8 ("bundled" and "runtime" next to the executable, about 200 MB: PowerShell 7, WiX, 7-Zip,
+        /// copies of the toolkit and of the database, with bundle-manifest.json and LICENSES) is not used since 3.0.9, and an
+        /// update replaces files, not folders: it is removed here. Each item is recognised by what 3.0.8 put in it, so no other
+        /// folder or file of that name goes.
+        /// </summary>
+        internal static void RemoveOfflineSuite(string folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return;
+            Remove(Path.Combine(folder, "bundled"), "psadt", "tools", "catalog", "kits", "remediations");
+            Remove(Path.Combine(folder, "runtime"), "pwsh", "modules");
+
+            // The list of the suite's components and the copies of the licenses that came with it (the zip has LICENSE and
+            // THIRD-PARTY-NOTICES.md at its root).
+            try
+            {
+                string manifest = Path.Combine(folder, "bundle-manifest.json");
+                if (File.Exists(manifest) && File.ReadAllText(manifest).Contains("\"components\"", StringComparison.Ordinal)) File.Delete(manifest);
+                string licenses = Path.Combine(folder, "LICENSES");
+                if (Directory.Exists(licenses) && Directory.GetDirectories(licenses).Length == 0
+                    && Directory.GetFiles(licenses).Select(Path.GetFileName).All(n => n.Equals("LICENSE.txt", StringComparison.OrdinalIgnoreCase) || n.Equals("THIRD-PARTY-NOTICES.md", StringComparison.OrdinalIgnoreCase)))
+                    Directory.Delete(licenses, true);
+            }
+            catch (Exception ex) { Log.Warn(ex.Message); }
+
+            // Only folders of that layout: no file of their own and nothing but its subfolders (also after a removal that a
+            // file in use stopped halfway, which the next start finishes).
+            static void Remove(string dir, params string[] layout)
+            {
+                try
+                {
+                    if (!Directory.Exists(dir) || Directory.GetFiles(dir).Length > 0) return;
+                    var subs = Directory.GetDirectories(dir).Select(Path.GetFileName).ToList();
+                    if (subs.Count == 0 || !subs.All(n => layout.Contains(n, StringComparer.OrdinalIgnoreCase))) return;
+                    Directory.Delete(dir, true);
+                }
+                catch (Exception ex) { Log.Warn(ex.Message); }
+            }
         }
 
         /// <summary>Running copies of an executable (other than this process).</summary>

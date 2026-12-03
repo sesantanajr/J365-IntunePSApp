@@ -79,7 +79,9 @@
     Delivery Optimization priority for Win32 app assignments: notConfigured (default) or foreground.
 
 .PARAMETER EnforceSignatureCheck
-    Requires a valid Authenticode signature on the Intune detection script when true.
+    Intune runs the detection script only when its Authenticode signature is valid and trusted on the device (the
+    certificate in Trusted Publishers). Use it only for a signed detection script and after the certificate reached the
+    devices: elsewhere the detection fails and the app is reported as not installed.
 
 .PARAMETER AppId
     Id of the Intune app to update (for example the previous version of this application). Its settings and content
@@ -1010,7 +1012,7 @@ try
         detectionRules                 = @(
             [ordered]@{
                 '@odata.type'         = '#microsoft.graph.win32LobAppPowerShellScriptDetection'
-                enforceSignatureCheck = ([bool]$EnforceSignatureCheck -or ($app.PSObject.Properties['enforceSignatureCheck'] -and $app.enforceSignatureCheck -eq $true))
+                enforceSignatureCheck = [bool]$EnforceSignatureCheck
                 runAs32Bit            = $false
                 scriptContent         = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($detection))
             }
@@ -1309,7 +1311,8 @@ try
                     '@odata.type' = '#microsoft.graph.mobileAppAssignment'
                     intent        = $AssignIntent
                     target        = [ordered]@{ '@odata.type' = '#microsoft.graph.exclusionGroupAssignmentTarget'; groupId = $ExcludeGroupId }
-                    settings      = $settings
+                    # An exclusion has no settings (the admin center sends null).
+                    settings      = $null
                 }
             }
             $assignBody = @{ mobileAppAssignments = $assignments }

@@ -269,27 +269,44 @@ namespace J365.IntunePSApp.Views
         }
     }
 
+    /// <summary>Read-only viewer: a PowerShell script (highlighted, with the script check) or plain text such as a log.</summary>
     public class TextViewerWindow : DialogWindow
     {
-        public TextViewerWindow(string title, string text)
+        public TextViewerWindow(string title, string text, bool powerShell = true, string installBehavior = "System")
         {
             Title = title;
             Width = 1040; Height = 740;
             var dock = new DockPanel { Margin = new Thickness(18) };
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
-            bar.Children.Add(MakeButton(T("Trust_AuditBtn"), "SecondaryButton", (s, e) =>
-            {
-                var rep = SecurityAuditor.AuditScriptText(text);
-                if (rep.Findings.Count == 0) Ui.Info(T("Trust_AuditClean", rep.Score));
-                else Ui.Warn(T("Trust_AuditFindings", rep.Score, string.Join("\n", rep.Findings.Select(f => $"[{f.Severity}] L{f.Line} {f.RuleId}: {f.Message}"))));
-            }));
+            if (powerShell) bar.Children.Add(MakeButton(T("Audit_Button"), "SecondaryButton", (s, e) => ScriptCheck.Show(text, installBehavior)));
             bar.Children.Add(MakeButton(T("Dlg_CopyAll"), "SecondaryButton", (s, e) => { Ui.CopyText(text); Ui.FlashButtonText((Button)s, T("Common_Copied")); }));
             bar.Children.Add(Cancel(MakeButton(T("Common_Close"), "PrimaryButton", (s, e) => Close())));
-            var editor = CodeEditors.CreatePowerShellEditor(text, isReadOnly: true, minHeight: 400);
+            FrameworkElement view;
+            if (powerShell) view = CodeEditors.CreatePowerShellEditor(text, isReadOnly: true, minHeight: 400);
+            else
+            {
+                view = new TextBox
+                {
+                    Text = text, IsReadOnly = true, FontFamily = Ui.Font("MonoFont"), FontSize = 12.5,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    TextWrapping = TextWrapping.NoWrap, AcceptsReturn = true, VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(10)
+                };
+            }
             dock.Children.Add(bar);
-            dock.Children.Add(editor);
+            dock.Children.Add(view);
             Content = dock;
+        }
+    }
+
+    /// <summary>Runs the script check over PowerShell text and tells the result.</summary>
+    internal static class ScriptCheck
+    {
+        public static void Show(string code, string installBehavior = "System")
+        {
+            var report = SecurityAuditor.AuditScriptText(code, installBehavior);
+            if (report.Findings.Count == 0) Ui.Info(T("Audit_Clean"));
+            else Ui.Warn(T("Audit_Findings", report.Describe()));
         }
     }
 
@@ -351,6 +368,9 @@ namespace J365.IntunePSApp.Views
         private ActionDef _def;
 
         public PackageAction Result { get; private set; }
+
+        /// <summary>System or User: how the package installs, for the script check of a "PowerShell script" action.</summary>
+        public string InstallBehavior { get; set; } = "System";
 
         public ActionEditorWindow(PackageAction existing, string type, string appName, List<string> extraFileNames)
         {
@@ -495,12 +515,7 @@ namespace J365.IntunePSApp.Views
                             ed.Height = 220;
                             input = ed;
                             _form.Children.Add(ed);
-                            var auditBtn = MakeButton(T("Trust_AuditBtn"), "GhostButton", (s, e) =>
-                            {
-                                var rep = SecurityAuditor.AuditScriptText(ed.Text);
-                                if (rep.Findings.Count == 0) Ui.Info(T("Trust_AuditClean", rep.Score));
-                                else Ui.Warn(T("Trust_AuditFindings", rep.Score, string.Join("\n", rep.Findings.Select(x => $"[{x.Severity}] L{x.Line} {x.RuleId}: {x.Message}"))));
-                            }, 0);
+                            var auditBtn = MakeButton(T("Audit_Button"), "GhostButton", (s, e) => ScriptCheck.Show(ed.Text, InstallBehavior), 0);
                             auditBtn.HorizontalAlignment = HorizontalAlignment.Left;
                             auditBtn.Margin = new Thickness(-8, 4, 0, 0);
                             _form.Children.Add(auditBtn);
@@ -686,7 +701,12 @@ namespace J365.IntunePSApp.Views
             _doForeground = new CheckBox { Style = S("Switch"), Content = T("Publish_DoForeground"), Margin = new Thickness(0, 12, 0, 0) };
             _enforceSig = new CheckBox { Style = S("Switch"), Content = T("Publish_EnforceSig"), Margin = new Thickness(0, 6, 0, 0) };
             _advanced.Children.Add(_doForeground);
-            _advanced.Children.Add(_enforceSig);
+            // Intune can check the signature of the detection script only when it is signed (Settings > Components).
+            if (PackageSigner.DetectionScriptSigned(Path.GetDirectoryName(publishScript)))
+            {
+                _advanced.Children.Add(_enforceSig);
+                _advanced.Children.Add(Hint(T("Publish_EnforceSigHint")));
+            }
             _advanced.Children.Add(Label(T("Publish_Command")));
             _command = new TextBox { IsReadOnly = true, FontFamily = Ui.Font("MonoFont"), FontSize = 12, TextWrapping = TextWrapping.Wrap, MinHeight = 58, VerticalContentAlignment = VerticalAlignment.Top };
             _advanced.Children.Add(_command);
@@ -960,7 +980,7 @@ namespace J365.IntunePSApp.Views
             {
                 if (await Task.Run(() => PowerShellPolicy.IsRestricted)) { Ui.Warn(T("Err_PowerShellRestricted")); return; }
                 var result = await Task.Run(() => IntunePublisher.Validate(_script));
-                new TextViewerWindow(T("Publish_ValidateTitle"), result.Output) { Owner = this, Width = 760, Height = 460 }.ShowDialog();
+                new TextViewerWindow(T("Publish_ValidateTitle"), result.Output, powerShell: false) { Owner = this, Width = 760, Height = 460 }.ShowDialog();
             }
             catch (Exception ex) { Ui.Error(ex.Message); }
             finally { button.IsEnabled = true; }
@@ -1075,11 +1095,17 @@ namespace J365.IntunePSApp.Views
                     return;
                 }
             }
-            bool broad = o.AssignIntent == "required" && o.AssignTo != "Group";
-            if (broad && !Ui.Confirm(T("Publish_ConfirmBroad"), danger: true)) return;
+            if (!ConfirmBroad(o)) return;
             RememberSelectedGroup(o);
             InAppOptions = o;
             DialogResult = true;
+        }
+
+        /// <summary>An assignment to the whole tenant (no group) that installs or uninstalls by itself is confirmed first.</summary>
+        private static bool ConfirmBroad(PublishOptions o)
+        {
+            if (o.AssignTo == "Group" || o.AssignIntent is not ("required" or "uninstall")) return true;
+            return Ui.Confirm(T(o.AssignIntent == "uninstall" ? "Publish_ConfirmUninstallBroad" : "Publish_ConfirmBroad"), danger: true);
         }
 
         /// <summary>The publication in its own PowerShell window (it signs in by itself).</summary>
@@ -1087,8 +1113,7 @@ namespace J365.IntunePSApp.Views
         {
             var o = Check();
             if (o == null) return;
-            bool broad = o.AssignIntent == "required" && o.AssignTo != "Group";
-            if (broad && !Ui.Confirm(T("Publish_ConfirmBroad"), danger: true)) return;
+            if (!ConfirmBroad(o)) return;
             RememberSelectedGroup(o);
             try
             {
