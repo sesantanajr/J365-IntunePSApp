@@ -367,7 +367,7 @@ namespace J365.IntunePSApp.Core
             // (IACCEPTMSODBCSQLLICENSETERMS=YES, ACCEPTLICENSE=YES...) are needed for the installation to run at all.
             if (i.IsMsi)
             {
-                string custom = (i.Custom ?? "").Trim();
+                string custom = string.Join(" ", MsiProperties(i.Custom));
                 string rawSw = !string.IsNullOrWhiteSpace(i.Silent) ? i.Silent : i.SilentWithProgress;
                 var extra = MsiProperties(rawSw).Where(p => custom.IndexOf(p, StringComparison.OrdinalIgnoreCase) < 0);
                 return (string.Join(" ", extra) + " " + custom).Trim();

@@ -241,7 +241,7 @@ public class Release3010Tests
         string testHarness = @"$ErrorActionPreference = 'Stop'
 $script:calls = New-Object System.Collections.ArrayList
 function Uninstall-ADTApplication { param($InstalledApplication, $ArgumentList, [switch]$WaitForChildProcesses) $null = $script:calls.Add(""EXE|$($InstalledApplication.DisplayName)|$($ArgumentList -join ' ')"") }
-function Start-ADTProcess { param($FilePath, $ArgumentList, $SuccessExitCodes) $null = $script:calls.Add(""MSI|$ArgumentList"") }
+function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow) $null = $script:calls.Add(""MSI|$ArgumentList""); [pscustomobject]@{ ExitCode = 0 } }
 function Write-ADTLogEntry { param($Message, $Severity) }
 " + helpers + $@"
 $hiddenMsi = [pscustomobject]@{{ DisplayName = 'Hidden MSI'; DisplayVersion = '1.0'; WindowsInstaller = $false; UninstallString = 'MsiExec.exe /I{{11111111-2222-3333-4444-555555555555}}'; QuietUninstallString = ''; PSChildName = 'CustomKey'; UninstallStringFilePath = '' }}
