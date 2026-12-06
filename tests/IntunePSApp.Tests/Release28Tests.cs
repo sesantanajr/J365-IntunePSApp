@@ -581,7 +581,7 @@ public class Release28Tests
         Assert.Equal(Loc.T("AppStatus_Err1618"), IntuneAppStatus.ErrorHint("0x80070652"));
         // Any other error of Windows: its number and the text of Windows.
         Assert.StartsWith("Windows error 5: ", IntuneAppStatus.ErrorHint("0x80070005"));
-        Assert.Equal("", IntuneAppStatus.ErrorHint("0x87D30065"));
+        Assert.Equal("", IntuneAppStatus.ErrorHint("0x87D99999"));
         Assert.Equal("", IntuneAppStatus.ErrorHint(""));
     });
 

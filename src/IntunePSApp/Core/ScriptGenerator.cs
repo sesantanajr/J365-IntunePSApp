@@ -775,7 +775,7 @@ namespace J365.IntunePSApp.Core
                 "    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }",
                 "    if ($rawCmd -match '(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n]*(\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\})')",
                 "    {",
-                "        Start-ADTMsiProcess -Action 'Uninstall' -ProductCode $Matches[1].ToUpperInvariant()",
+                "        Start-ADTProcess -FilePath (Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe') -ArgumentList ('/x ' + $Matches[1].ToUpperInvariant() + ' /qn REBOOT=ReallySuppress') -SuccessExitCodes @(0, 1605, 1641, 3010)",
                 "        return",
                 "    }",
                 "    ## -WaitForChildProcesses: many uninstallers (NSIS, 7-Zip) copy themselves to %TEMP%, start the copy and exit at",

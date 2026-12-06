@@ -4,7 +4,7 @@
 
 <p align="center"><b>Fewer repetitive tasks. More consistent deployment packages.</b><br>A visual workspace to prepare, customize, test and publish Windows applications to Microsoft Intune.</p>
 <p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.10 — Windows x64" width="400"></a></p>
-<p align="center"><a href="#new-in-3010">What's new in 3.0.10</a> · <a href="#features">Explore the features</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/wiki"><b>Wiki (EN / PT)</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Release notes</a></p>
+<p align="center"><a href="#new-in-3010">What's new in 3.0.10</a> · <a href="#features">Explore the features</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="docs/wiki/Home.md"><b>Wiki (EN / PT)</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Release notes</a></p>
 <p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml"><img alt="Build and tests" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml/badge.svg"></a> <a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml/badge.svg"></a> <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-315CF5?style=flat-square"></a> <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0A5CA8?style=flat-square"></p>
 
 ## Your next deployment package starts here
@@ -188,7 +188,7 @@ Signed releases start with the first version published after the project is acce
 
 ## Documentation & community
 
-[User manual](docs/USER-GUIDE.md) · [Wiki (EN / PT)](https://github.com/sesantanajr/J365-IntunePSApp/wiki) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
+[User manual](docs/USER-GUIDE.md) · [Wiki (EN / PT)](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
 
 [Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/SHA256SUMS.txt)
 

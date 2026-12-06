@@ -361,7 +361,8 @@ namespace J365.IntunePSApp.Core
             if (detected == "7-Zip SFX")
             {
                 string sfxCmd = Read7ZipSfxRunCommand(head, headRead);
-                bool adobe = meta.Contains("Adobe", StringComparison.OrdinalIgnoreCase) && (HasBinaryMarker("AcroRead.msi") || HasBinaryMarker("-sfx_nu"));
+                bool adobe = (meta.Contains("Adobe", StringComparison.OrdinalIgnoreCase) || HasBinaryMarker("Adobe Acrobat"))
+                    && (HasBinaryMarker("AcroRead.msi") || HasBinaryMarker("-sfx_nu") || HasBinaryMarker("Adobe Acrobat"));
                 return new ExeStubDetails { Technology = "7-Zip SFX", SfxRunCommand = sfxCmd, IsAdobeReaderSfx = adobe };
             }
 
@@ -403,7 +404,7 @@ namespace J365.IntunePSApp.Core
         /// <summary>Extracts the executable file path from an ARP UninstallString or DisplayIcon value.</summary>
         public static string ExtractExecutablePath(string rawCommand)
         {
-            string s = (rawCommand ?? "").Trim();
+            string s = (rawCommand ?? "").Trim().TrimStart('@');
             if (s.Length == 0) return "";
             if (s.StartsWith('"'))
             {

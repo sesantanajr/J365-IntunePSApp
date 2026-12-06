@@ -75,9 +75,9 @@ public class Release3010Tests
         if (!OperatingSystem.IsWindows()) return;
 
         int detStart = det.IndexOf("function Test-VersionOk", StringComparison.Ordinal);
-        int detEnd = det.IndexOf("function Get-J365FileVersion", detStart, StringComparison.Ordinal);
+        int detEnd = det.IndexOf("function Test-PackageMark", detStart, StringComparison.Ordinal);
         string detFn = det.Substring(detStart, detEnd - detStart);
-        Assert.Equal(meetsMinimum ? "True" : "False", RunPowerShell(detFn + $"\r\nTest-VersionOk -Installed '{installed}' -Minimum '{minimum}'"));
+        Assert.Equal(meetsMinimum ? "True" : "False", RunPowerShell($"$CheckVersion = $true\r\n$MinimumVersion = '{minimum}'\r\n" + detFn + $"\r\nTest-VersionOk -Installed '{installed}'"));
 
         int depStart = deploy.IndexOf("    function Test-J365NewerVersion", StringComparison.Ordinal);
         int depEnd = deploy.IndexOf("    $keptApps", depStart, StringComparison.Ordinal);
@@ -117,7 +117,8 @@ public class Release3010Tests
         string isScript = tmp.File("LegacyInstallScript.exe", "MZ" + new string('B', 2048) + "InstallShield setup.inx InstallScript");
         var iss = InstallerAnalyzer.Analyze(isScript);
         Assert.Equal("InstallShield (InstallScript)", iss.Technology);
-        Assert.Equal("/s", iss.InstallArgs);
+        Assert.Equal("", iss.InstallArgs);
+        Assert.Contains(iss.Notes, n => n.Contains("setup.iss", StringComparison.OrdinalIgnoreCase));
 
         // BitRock InstallBuilder
         string bitrock = tmp.File("postgresql-17-windows-x64.exe", "MZ" + new string('C', 2048) + "BitRock InstallBuilder --unattendedmodeui");
@@ -174,7 +175,7 @@ public class Release3010Tests
     {
         // EXE installer that wraps an Inno Setup nested installer and only declares SilentWithProgress
         var nestedInno = new CatalogInstaller { Type = "exe", NestedType = "inno", Scope = "machine" };
-        Assert.Equal("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS", CatalogService.SilentArgsFor(nestedInno));
+        Assert.Equal("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS", CatalogService.SilentArgsFor(nestedInno));
         Assert.Equal("/VERYSILENT /SUPPRESSMSGBOXES /NORESTART", CatalogService.UninstallArgsFor(nestedInno));
         Assert.Equal("Inno Setup", CatalogService.TechnologyFor(nestedInno));
 
@@ -240,7 +241,7 @@ public class Release3010Tests
         string testHarness = @"$ErrorActionPreference = 'Stop'
 $script:calls = New-Object System.Collections.ArrayList
 function Uninstall-ADTApplication { param($InstalledApplication, $ArgumentList, [switch]$WaitForChildProcesses) $null = $script:calls.Add(""EXE|$($InstalledApplication.DisplayName)|$($ArgumentList -join ' ')"") }
-function Start-ADTMsiProcess { param($Action, $ProductCode) $null = $script:calls.Add(""MSI|$Action|$ProductCode"") }
+function Start-ADTProcess { param($FilePath, $ArgumentList, $SuccessExitCodes) $null = $script:calls.Add(""MSI|$ArgumentList"") }
 function Write-ADTLogEntry { param($Message, $Severity) }
 " + helpers + $@"
 $hiddenMsi = [pscustomobject]@{{ DisplayName = 'Hidden MSI'; DisplayVersion = '1.0'; WindowsInstaller = $false; UninstallString = 'MsiExec.exe /I{{11111111-2222-3333-4444-555555555555}}'; QuietUninstallString = ''; PSChildName = 'CustomKey'; UninstallStringFilePath = '' }}
@@ -252,7 +253,7 @@ Remove-J365InstalledCopy -Application $bitrockApp
 $script:calls -join ';'";
 
         string output = RunPowerShell(testHarness);
-        Assert.Equal("MSI|Uninstall|{11111111-2222-3333-4444-555555555555};EXE|Cursor|/allusers /S;EXE|PostgreSQL 17|--mode unattended --unattendedmodeui none", output);
+        Assert.Equal("MSI|/x {11111111-2222-3333-4444-555555555555} /qn REBOOT=ReallySuppress;EXE|Cursor|/allusers /S;EXE|PostgreSQL 17|--mode unattended --unattendedmodeui none", output);
     }
 
     [Fact]

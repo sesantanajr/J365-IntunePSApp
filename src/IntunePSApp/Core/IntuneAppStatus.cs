@@ -430,15 +430,15 @@ namespace J365.IntunePSApp.Core
                 case 0x87D1041C: return T("AppStatus_Err87D1041C");
                 case 0x87D30067: case 0x87D1041E: return T("AppStatus_Err87D30067");
                 case 0x87D30065: return T("AppStatus_Err87D30065");
-                case 0x80070641: return T("AppStatus_Err1601");
-                case 0x80070642: return T("AppStatus_Err1602");
-                case 0x80070652: return T("AppStatus_Err1618");
-                case 0x80070643: return T("AppStatus_Err1603");
-                case 0x80070658: return T("AppStatus_Err1624");
-                case 0x80070659: return T("AppStatus_Err1625");
-                case 0x80070666: return T("AppStatus_Err1638");
-                case 0x80070667: return T("AppStatus_Err1639");
-                case 0x80070BC2: return T("AppStatus_Err3010");
+                case 0x80070641: case 1601: return T("AppStatus_Err1601");
+                case 0x80070642: case 1602: return T("AppStatus_Err1602");
+                case 0x80070652: case 1618: return T("AppStatus_Err1618");
+                case 0x80070643: case 1603: return T("AppStatus_Err1603");
+                case 0x80070658: case 1624: return T("AppStatus_Err1624");
+                case 0x80070659: case 1625: return T("AppStatus_Err1625");
+                case 0x80070666: case 1638: return T("AppStatus_Err1638");
+                case 0x80070667: case 1639: return T("AppStatus_Err1639");
+                case 0x80070BC2: case 3010: return T("AppStatus_Err3010");
                 // PSAppDeployToolkit: any error of the script (60001), fast retry / blocked execution (60008, 60012); the codes of
                 // this application since 3.0.6 (69001, 69002), as Intune may show a code above 65535: masked like a Windows error, or as it is.
                 case 0x8007EA61: return T("AppStatus_Err60001");

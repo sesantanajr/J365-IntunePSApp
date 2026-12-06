@@ -1,0 +1,55 @@
+<p align="right"><strong>English</strong> · <a href="Catalogo-e-Analise-de-Instaladores.md">Português (Brasil)</a></p>
+
+# Catalog & Installer Analysis
+
+J365 IntunePSApp combines three layers of intelligence whenever you pick an application or drop a local `.msi` / `.exe` file:
+
+1. **Binary & MSI Database Inspection (`MsiReader` & `InstallerAnalyzer`)**
+2. **Daily Verified Winget Database (`CatalogBuilder` — 16,700+ apps)**
+3. **Jornada 365 Curated Knowledge (`catalog/curated.json` — 338 enterprise apps)**
+
+---
+
+## 1. Deep MSI Inspection (`MsiReader.Inspect`)
+
+Unlike basic wrappers that only read `ProductCode` and `ProductVersion`, version **3.0.10** queries multiple Windows Installer database tables directly via `msi.dll`:
+
+- **`Property` & Summary Information Stream:** reads `ProductName`, `ProductVersion`, `Manufacturer`, `ProductCode`, `UpgradeCode`, `ARPURLINFOABOUT`, `ALLUSERS`, `MSIINSTALLPERUSER`, and `ARPSYSTEMCOMPONENT`, plus architecture (`x64`, `Arm64`, `Intel` -> `x86`) from the Template summary property.
+- **`Directory` + `Component` + `File` + `Shortcut` Tables:**
+  - Walks the parent chain in the `Directory` table up to standard Windows Installer roots (`ProgramFiles64Folder` -> `%ProgramFiles%`, `ProgramFilesFolder` -> `%ProgramFiles(x86)%`, `LocalAppDataFolder` -> `%LocalAppData%`, `CommonAppDataFolder` -> `%ProgramData%`).
+  - Identifies user-facing executables referenced by shortcuts (filtering out `uninstall`, `updater`, `crashreporter`, `msiexec` helpers) to auto-populate **Processes to close** and **Suggested Detection File Path**.
+- **Scope & Visibility Safeguards:**
+  - **Dual-purpose MSIs** (`ALLUSERS=2` + `MSIINSTALLPERUSER=1`): automatically appends `ALLUSERS=1 MSIINSTALLPERUSER=""` so `SYSTEM` installs machine-wide instead of per-user.
+  - **Per-user MSIs** (no `ALLUSERS`): switches **Install for** to `User` context and explains why.
+  - **Hidden system components** (`ARPSYSTEMCOMPONENT=1`): switches detection from *Program name* to *Product code* because Windows hides the entry in *Installed apps*.
+
+---
+
+## 2. EXE Setup Framework Detection (`InstallerAnalyzer`)
+
+`InstallerAnalyzer` scans the first **16 MB** and last **512 KB** (even-aligned for UTF-16LE) of `.exe` installers using vectorized byte search alongside PE version resources:
+
+| Technology | Suggested Install Switches | Suggested Uninstall Switches | Special Handling in 3.0.10 |
+| --- | --- | --- | --- |
+| **NSIS (Standard)** | `/S` | `/S` | Case-sensitive `/S` |
+| **Electron Builder NSIS (Machine)** | `/S /allusers` | `/allusers /S` | Prevents `SYSTEM` from installing into `systemprofile\AppData\Local\Programs` |
+| **Electron Builder NSIS (Per-User)** | `/S /currentuser` | `/currentuser /S` | Automatically sets `InstallBehavior = User` |
+| **Inno Setup** | `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` | `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` | Adds `/ALLUSERS` or `/CURRENTUSER` when catalog scope is explicit |
+| **WiX Burn Bundle** | `/quiet /norestart` | `/uninstall /quiet /norestart` | Recognizes `.wixburn`, `WixBurnManifest`, `WixBundleProviderKey` |
+| **InstallShield (MSI-backed)** | `/s /v"/qn REBOOT=ReallySuppress"` | Via MSI ProductCode | Differentiated from pure InstallScript setups |
+| **InstallShield (InstallScript)** | `/s` | Custom (`setup.iss`) | Advises recording a response file (`setup.exe /r`) |
+| **Advanced Installer** | `/exenoui /qn /norestart` | Via MSI ProductCode | Recognizes Caphyon stubs |
+| **BitRock InstallBuilder** | `--mode unattended --unattendedmodeui none` | `--mode unattended --unattendedmodeui none` | Used by PostgreSQL and enterprise agents |
+| **Install4j** | `-q` | `-q` | Common across Java IDEs and security tools |
+| **Qt Installer Framework** | `install --accept-licenses --default-answer --confirm-command` | `--default-answer --confirm-command purge` | Recognizes `QtInstallerFramework` / `QInstaller::` |
+| **Velopack / Squirrel** | `--silent` | `--uninstall --silent` / `--uninstall -s` | Per-user auto-updating frameworks |
+| **7-Zip SFX** | Parsed from header | App-dependent | Parses `;!@Install@!UTF-8! ... ;!@InstallEnd@!`; auto-configures Adobe Reader SFX |
+
+---
+
+## 3. Daily Catalog, Link Checker & 338 Curated Apps
+
+- **Daily Link Health:** every day, `CatalogBuilder` checks all ~16,700 installer URLs (`HEAD` + 1-byte `Range` fallback). If the latest manifest version returns `404`/`410`, it automatically falls back to the newest working earlier version; if all versions are offline, the installer is marked *Link unavailable* so batch runs never fail mid-flight.
+- **Catalog Switch Synthesis (`CatalogService`):** resolves `NestedInstallerType` (`nt`) when `Type == "exe"`, falls back to `SilentWithProgress` (`swp`) when `Silent` (`sw`) is empty, and strips accidentally pasted `msiexec /i` prefixes from community manifests.
+- **338 Curated Enterprise Apps (`catalog/curated.json`):** verified against live ARP `DisplayName` entries — providing exact processes to close, wildcard uninstall/detection patterns, custom EULA flags (e.g., Adobe Reader, Tableau, PostgreSQL), `removePrevious: false` for self-updating apps (Chrome, Brave, Citrix), and `neverRemove: true` for shared runtimes (Edge, WebView2, VC++ Redistributables, .NET Desktop Runtimes).
+- **Microsoft Store Live Integration:** search by name or Store ID (e.g., `9PM860492SZD`) to publish directly to Intune as *Microsoft Store app (new)* (`winGetApp` via Graph beta), managed automatically by Intune without `.intunewin` packaging.
