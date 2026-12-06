@@ -27,7 +27,7 @@ namespace J365.IntunePSApp
         public static bool HasArg(string name) => Args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Command-line switches that run without opening the main window.</summary>
-        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch", "--audit", "--catalog-search" };
+        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--analyze", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch", "--audit", "--catalog-search" };
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -406,6 +406,7 @@ namespace J365.IntunePSApp
                     WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(hits, Json.Options));
                     return 0;
                 }
+                if (HasArg("--analyze")) return CliAnalyze();
 
                 string input = Arg("--build");
                 if (string.IsNullOrWhiteSpace(input) || !File.Exists(input)) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
@@ -414,9 +415,30 @@ namespace J365.IntunePSApp
                 else
                 {
                     s = ConfigStore.Current.NewPackage();
+                    if (Arg("--existing") is string buildExisting)
+                    {
+                        if (ExistingVersions.Normalize(buildExisting) is not string normEx) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
+                        ExistingVersions.Set(s, normEx);
+                    }
                     var info = InstallerAnalyzer.Analyze(input);
                     InstallerAnalyzer.ApplyTo(s, info);
                     foreach (var n in info.Notes) Console.WriteLine("  - " + n);
+                }
+                if (Arg("--company") is string buildCompany) s.CompanyName = buildCompany;
+                if (Arg("--mode") is string buildMode)
+                {
+                    if (!DeployModes.IsKnown(buildMode) && BatchOptions.Choice(buildMode, "Auto", "WhenNeeded", "Interactive") == null) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
+                    s.DeployMode = DeployModes.Normalize(buildMode);
+                }
+                if (input.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && Arg("--existing") is string projExisting)
+                {
+                    if (ExistingVersions.Normalize(projExisting) is not string normProjEx) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
+                    ExistingVersions.Set(s, normProjEx);
+                }
+                if (HasArg("--reinstall"))
+                {
+                    s.ForceReinstall = true;
+                    if (string.IsNullOrWhiteSpace(s.ReinstallRound)) s.ReinstallRound = ScriptGenerator.NewReinstallRound();
                 }
                 var outDir = Arg("--out");
                 if (!string.IsNullOrWhiteSpace(outDir)) s.OutputRoot = outDir;
@@ -430,6 +452,57 @@ namespace J365.IntunePSApp
                 Console.WriteLine(T("Cli_Error", ex.Message));
                 return 1;
             }
+        }
+
+        private static int CliAnalyze()
+        {
+            string target = Arg("--analyze");
+            if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
+            {
+                Console.WriteLine("Usage: --analyze <installer.msi|installer.exe> [--out <file>]");
+                return 2;
+            }
+            var info = InstallerAnalyzer.Analyze(target);
+            var s = ConfigStore.Current.NewPackage();
+            InstallerAnalyzer.ApplyTo(s, info);
+            var check = PackageBuilder.Validate(s);
+            var cmds = ScriptGenerator.Commands(s);
+            var report = new
+            {
+                file = info.FileName,
+                path = info.Path,
+                sizeMB = info.SizeMB,
+                sha256 = info.Sha256,
+                type = info.Type,
+                technology = info.Technology,
+                architecture = info.AppArch,
+                signedBy = info.Signer,
+                appName = info.AppName,
+                appVendor = info.AppVendor,
+                appVersion = info.AppVersion,
+                productCode = info.ProductCode,
+                upgradeCode = info.UpgradeCode,
+                catalogMatch = info.CatalogMatch,
+                catalogId = info.CatalogId,
+                catalogVersion = info.CatalogVersion,
+                installBehavior = s.InstallBehavior,
+                installArgs = s.InstallArgs,
+                installCommand = cmds.Install,
+                uninstallCommand = cmds.Uninstall,
+                uninstallPattern = s.UninstallPattern,
+                uninstallExeArgs = s.UninstallExeArgs,
+                processesToClose = s.ProcessesToClose,
+                detectionMethod = s.DetectionMethod,
+                detectionNamePattern = s.DetectionNamePattern,
+                detectionFilePath = s.DetectionFilePath,
+                detectionVersion = s.DetectionVersion,
+                packageMark = ScriptGenerator.MarkDisplayPath(s),
+                notes = info.Notes,
+                warnings = check.Warnings,
+                errors = check.Errors
+            };
+            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(report, Json.Options));
+            return check.IsValid ? 0 : 1;
         }
     }
 }

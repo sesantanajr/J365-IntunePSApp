@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — User manual
 
-From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.0.9** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI.
+From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.0.10** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI. See also the **[GitHub Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
 
 | You want to… | Go to |
 | --- | --- |
@@ -257,7 +257,8 @@ A release published less than a minute or two ago may not show yet: if a version
 ## 12. Command line
 
 ```powershell
-J365.IntunePSApp.exe --build <project.json|installer> [--out <folder>] [--native]
+J365.IntunePSApp.exe --analyze <installer.msi|installer.exe> [--out <file>]
+J365.IntunePSApp.exe --build <project.json|installer> [--mode Silent|Notify] [--company <name>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <folder>] [--native]
 J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [--mode Silent|Notify] [--company <name>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <folder>]
                      [--publish [--if-exists Update|Supersede|CreateNew|Fail [--supersedence Update|Replace]]
                                 [--assign none|available|required|uninstall] [--assign-to AllUsers|AllDevices|Group] [--group <id>]]

@@ -61,12 +61,47 @@ namespace J365.IntunePSApp.Core
         [DllImport("kernel32.dll")] public static extern bool IsProcessorFeaturePresent(uint processorFeature);
     }
 
+    public sealed class MsiInspection
+    {
+        public Dictionary<string, string> Properties { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public string Template { get; init; } = "";
+        public List<string> SuggestedProcesses { get; init; } = new List<string>();
+        public string SuggestedDetectionFile { get; init; } = "";
+    }
+
     public static class MsiReader
     {
+        private static readonly Dictionary<string, string> KnownFolders = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ProgramFiles64Folder"] = "%ProgramFiles%",
+            ["ProgramFilesFolder"] = "%ProgramFiles(x86)%",
+            ["CommonFiles64Folder"] = "%CommonProgramFiles%",
+            ["CommonFilesFolder"] = "%CommonProgramFiles(x86)%",
+            ["LocalAppDataFolder"] = "%LocalAppData%",
+            ["AppDataFolder"] = "%AppData%",
+            ["CommonAppDataFolder"] = "%ProgramData%",
+            ["System64Folder"] = @"%SystemRoot%\System32",
+            ["SystemFolder"] = @"%SystemRoot%\SysWOW64",
+            ["WindowsFolder"] = "%SystemRoot%"
+        };
+
         public static (Dictionary<string, string> Properties, string Template) Read(string path)
+        {
+            var r = Inspect(path, readLayout: false);
+            return (r.Properties, r.Template);
+        }
+
+        /// <summary>
+        /// Reads the MSI Property table, SummaryInfo architecture template, and (when <paramref name="readLayout"/> is true)
+        /// the Shortcut, File, Component and Directory tables to discover main executables (processes to close) and the exact
+        /// installed binary path for file/composite detection.
+        /// </summary>
+        public static MsiInspection Inspect(string path, bool readLayout = true)
         {
             var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             string template = "";
+            var processes = new List<string>();
+            string detectionFile = "";
             IntPtr db = IntPtr.Zero, view = IntPtr.Zero, sum = IntPtr.Zero;
             try
             {
@@ -86,6 +121,69 @@ namespace J365.IntunePSApp.Core
                     uint len = 256; var sb = new StringBuilder((int)len);
                     if (NativeMethods.MsiSummaryInfoGetProperty(sum, 7, out _, out _, ref ft, sb, ref len) == 0) template = sb.ToString();
                 }
+
+                if (readLayout)
+                {
+                    try
+                    {
+                        var dirs = new Dictionary<string, (string Parent, string DefaultDir)>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var row in Rows(db, "SELECT `Directory`, `Directory_Parent`, `DefaultDir` FROM `Directory`", 3))
+                            if (!string.IsNullOrEmpty(row[0])) dirs.TryAdd(row[0], (row[1] ?? "", row[2] ?? ""));
+
+                        var compDirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        var keyFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var row in Rows(db, "SELECT `Component`, `Directory_`, `KeyPath` FROM `Component`", 3))
+                        {
+                            if (string.IsNullOrEmpty(row[0])) continue;
+                            compDirs.TryAdd(row[0], row[1] ?? "");
+                            keyFiles.TryAdd(row[0], row[2] ?? "");
+                        }
+
+                        var files = Rows(db, "SELECT `File`, `Component_`, `FileName`, `FileSize` FROM `File`", 4)
+                            .Select(f => new { Key = f[0] ?? "", Component = f[1] ?? "", Name = LongName(f[2]), Size = Number(f[3]) })
+                            .Where(f => f.Key.Length > 0 && f.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !IsHelperProgram(f.Name))
+                            .ToList();
+                        var byKey = new Dictionary<string, (string Component, string Name, long Size)>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var f in files) byKey.TryAdd(f.Key, (f.Component, f.Name, f.Size));
+
+                        var primaryKeys = new List<string>();
+                        foreach (var sc in Rows(db, "SELECT `Name`, `Component_`, `Target` FROM `Shortcut`", 3))
+                        {
+                            if (IsHelperShortcut(LongName(sc[0]))) continue;
+                            var m = Regex.Match(sc[2] ?? "", @"\[[#!]([^\]]+)\]");
+                            string key = m.Success ? m.Groups[1].Value : keyFiles.TryGetValue(sc[1] ?? "", out var kp) ? kp : null;
+                            if (!string.IsNullOrEmpty(key) && byKey.ContainsKey(key) && !primaryKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+                                primaryKeys.Add(key);
+                        }
+
+                        if (primaryKeys.Count == 0)
+                        {
+                            // Without shortcuts, consider only executables installed into an application folder (not System32/CommonFiles).
+                            foreach (var f in files.OrderByDescending(f => f.Size))
+                            {
+                                if (!compDirs.TryGetValue(f.Component, out var dId)) continue;
+                                string resolved = ResolveInstallPath(dirs, dId, f.Name);
+                                if (resolved.StartsWith("%ProgramFiles", StringComparison.OrdinalIgnoreCase)
+                                    || resolved.StartsWith("%LocalAppData%", StringComparison.OrdinalIgnoreCase)
+                                    || resolved.StartsWith("%AppData%", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    primaryKeys.Add(f.Key);
+                                    if (primaryKeys.Count >= 2) break;
+                                }
+                            }
+                        }
+
+                        foreach (var key in primaryKeys.Take(5))
+                        {
+                            var f = byKey[key];
+                            string proc = Path.GetFileNameWithoutExtension(f.Name);
+                            if (proc.Length > 0 && !processes.Contains(proc, StringComparer.OrdinalIgnoreCase)) processes.Add(proc);
+                            if (detectionFile.Length == 0 && compDirs.TryGetValue(f.Component, out var dirId))
+                                detectionFile = ResolveInstallPath(dirs, dirId, f.Name);
+                        }
+                    }
+                    catch { }
+                }
             }
             finally
             {
@@ -93,7 +191,43 @@ namespace J365.IntunePSApp.Core
                 if (view != IntPtr.Zero) NativeMethods.MsiCloseHandle(view);
                 if (db != IntPtr.Zero) NativeMethods.MsiCloseHandle(db);
             }
-            return (props, template);
+            return new MsiInspection { Properties = props, Template = template, SuggestedProcesses = processes, SuggestedDetectionFile = detectionFile };
+        }
+
+        /// <summary>
+        /// Walks the MSI Directory table from <paramref name="dirId"/> up to a standard Windows Installer folder property
+        /// (ProgramFiles64Folder, ProgramFilesFolder, LocalAppDataFolder...) and returns an environment-variable path.
+        /// Empty when the root folder is unknown or customizable only at runtime without a standard parent.
+        /// </summary>
+        internal static string ResolveInstallPath(IReadOnlyDictionary<string, (string Parent, string DefaultDir)> dirs, string dirId, string fileName)
+        {
+            if (dirs == null || string.IsNullOrWhiteSpace(dirId) || string.IsNullOrWhiteSpace(fileName)) return "";
+            var segments = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string cur = dirId;
+            string rootExpr = null;
+            while (!string.IsNullOrEmpty(cur) && seen.Add(cur))
+            {
+                if (KnownFolders.TryGetValue(cur, out var known)) { rootExpr = known; break; }
+                if (!dirs.TryGetValue(cur, out var entry)) break;
+                string target = TargetDirectoryName(entry.DefaultDir);
+                if (target.Length > 0) segments.Add(target);
+                cur = entry.Parent;
+            }
+            if (string.IsNullOrEmpty(rootExpr)) return "";
+            segments.Reverse();
+            segments.Add(LongName(fileName));
+            return rootExpr + "\\" + string.Join("\\", segments);
+        }
+
+        /// <summary>Target folder name of an MSI DefaultDir entry ("Short|Long:Source" -&gt; "Long", ".:SourceDir" -&gt; "").</summary>
+        internal static string TargetDirectoryName(string defaultDir)
+        {
+            string raw = (defaultDir ?? "").Trim();
+            int colon = raw.IndexOf(':');
+            string target = colon >= 0 ? raw[..colon] : raw;
+            string name = LongName(target).Trim();
+            return name is "" or "." or "SourceDir" ? "" : name;
         }
 
         /// <summary>

@@ -23,16 +23,21 @@ namespace J365.IntunePSApp.Core
             ["NSIS"] = ("/S", "/S"),
             ["Inno Setup"] = ("/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART", "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"),
             ["WiX Burn"] = ("/quiet /norestart", "/uninstall /quiet /norestart"),
-            // No uninstall switches for these two: InstallScript needs a recorded answer file, and the uninstaller of Advanced
+            // No uninstall switches for these: InstallScript needs a recorded answer file, and the uninstaller of Advanced
             // Installer needs the product code it registered. Guessed switches would leave a window open under SYSTEM.
             ["InstallShield"] = ("/s /v\"/qn REBOOT=ReallySuppress\"", ""),
+            ["InstallShield (InstallScript)"] = ("", ""),
             ["Advanced Installer"] = ("/exenoui /qn /norestart", ""),
             ["Install4j"] = ("-q", "-q"),
+            ["BitRock InstallBuilder"] = ("--mode unattended --unattendedmodeui none", "--mode unattended --unattendedmodeui none"),
             ["Squirrel"] = ("--silent", "--uninstall -s"),
             ["Velopack"] = ("--silent", "--uninstall --silent"),
             // -y only answers the extraction; the program it then starts (setup.exe) may still wait for clicks.
             ["7-Zip SFX"] = ("", ""),
             ["Qt Installer"] = ("--accept-licenses --default-answer --confirm-command install", "--default-answer --confirm-command purge"),
+            ["Setup Factory"] = ("/S", ""),
+            ["InstallAware"] = ("/s", ""),
+            ["Wise Installer"] = ("/s", ""),
             [TechUnknown] = ("", ""),
         };
 
@@ -40,17 +45,25 @@ namespace J365.IntunePSApp.Core
         public static string DefaultInstallSwitches(string technology)
             => technology != null && TechDefaults.TryGetValue(technology, out var d) ? d.Install : "";
 
+        /// <summary>Silent uninstall switches of an installer technology ("" when unknown or unsafe to guess).</summary>
+        public static string DefaultUninstallSwitches(string technology)
+            => technology != null && TechDefaults.TryGetValue(technology, out var d) ? d.Uninstall : "";
+
         /// <summary>Signatures found in the installer stub, checked in order (first match wins).</summary>
         private static readonly (string Tech, string[] Markers)[] TechSignatures =
         {
-            ("Inno Setup", new[] { "Inno Setup", "InnoSetupLdrWindow" }),
+            ("Inno Setup", new[] { "Inno Setup", "InnoSetupLdrWindow", "JR.Inno.Setup", "Inno Setup Messages" }),
             ("NSIS", new[] { "Nullsoft", "NSIS Error", "NullsoftInst" }),
+            ("BitRock InstallBuilder", new[] { "BitRock InstallBuilder", "--unattendedmodeui" }),
             ("InstallShield", new[] { "InstallShield", "InstallShield(R)" }),
             ("Advanced Installer", new[] { "Advanced Installer", "Caphyon" }),
             ("Install4j", new[] { "install4j" }),
             ("Velopack", new[] { "Velopack", "velopack.io" }),
             ("Squirrel", new[] { "SquirrelSetup", "Squirrel.Windows", "Squirrel installer" }),
             ("Qt Installer", new[] { "QtInstallerFramework", "QInstaller::" }),
+            ("Setup Factory", new[] { "Setup Factory", "Indigo Rose" }),
+            ("InstallAware", new[] { "InstallAware" }),
+            ("Wise Installer", new[] { "WiseMain", "Wise Installation" }),
             ("7-Zip SFX", new[] { ";!@Install@!UTF-8!", "7zS.sfx", "7zSD.sfx" }),
         };
 
@@ -69,12 +82,15 @@ namespace J365.IntunePSApp.Core
             "Inno Setup" => T("Tech_Note_Inno"),
             "WiX Burn" => T("Tech_Note_Burn"),
             "InstallShield" => T("Tech_Note_InstallShield"),
+            "InstallShield (InstallScript)" => T("Tech_Note_InstallScript"),
             "Advanced Installer" => T("Tech_Note_AdvancedInstaller"),
             "Install4j" => T("Tech_Note_Install4j"),
+            "BitRock InstallBuilder" => T("Tech_Note_BitRock"),
             "Squirrel" => T("Tech_Note_Squirrel"),
             "Velopack" => T("Tech_Note_Squirrel"),
-            "7-Zip SFX" => T("Tech_Note_Unknown"),
-            "Qt Installer" => T("Tech_Note_Unknown"),
+            "Qt Installer" => T("Tech_Note_Qt"),
+            "Setup Factory" or "InstallAware" or "Wise Installer" => T("Tech_Note_LegacySilent", TechDefaults.TryGetValue(tech, out var d) ? d.Install : "/S"),
+            "7-Zip SFX" => T("Tech_Note_7zSfx"),
             _ => T("Tech_Note_Unknown")
         };
 
@@ -99,24 +115,42 @@ namespace J365.IntunePSApp.Core
                     {
                         info.Type = "MSI";
                         info.Technology = TechMsi;
-                        var (p, template) = MsiReader.Read(fi.FullName);
+                        var msi = MsiReader.Inspect(fi.FullName);
+                        var p = msi.Properties;
+                        string template = msi.Template ?? "";
                         p.TryGetValue("ProductName", out var pn);
                         p.TryGetValue("Manufacturer", out var mf);
                         p.TryGetValue("ProductVersion", out var pv);
                         p.TryGetValue("ProductCode", out var pc);
                         p.TryGetValue("UpgradeCode", out var uc);
+                        p.TryGetValue("ALLUSERS", out var allUsers);
+                        p.TryGetValue("MSIINSTALLPERUSER", out var perUser);
+                        p.TryGetValue("ARPSYSTEMCOMPONENT", out var sysComp);
                         info.MsiProductName = pn ?? "";
                         info.AppName = Names.CleanAppName(pn);
                         info.AppVendor = mf ?? "";
                         info.AppVersion = Names.TrimVersionZeros(pv ?? "");
                         info.ProductCode = pc ?? "";
                         info.UpgradeCode = uc ?? "";
-                        template ??= "";
                         if (template.Contains("x64") || template.Contains("Intel64") || template.Contains("AMD64")) info.AppArch = "x64";
                         else if (template.Contains("Arm64", StringComparison.OrdinalIgnoreCase)) info.AppArch = "arm64";
                         else if (template.Contains("Intel")) info.AppArch = "x86";
                         info.UninstallPattern = Names.NamePattern(pn);
+                        if (msi.SuggestedProcesses.Count > 0) info.Processes = new List<string>(msi.SuggestedProcesses);
+                        if (!string.IsNullOrEmpty(msi.SuggestedDetectionFile)) info.DetectionFilePath = msi.SuggestedDetectionFile;
                         info.Notes.Add(T("Analysis_MsiSilent"));
+                        if (perUser == "1" && allUsers == "2")
+                        {
+                            // Dual-purpose MSI (WiX / MSI 5.0): under SYSTEM without MSIINSTALLPERUSER="" it can install per-user into systemprofile.
+                            info.InstallArgs = "ALLUSERS=1 MSIINSTALLPERUSER=\"\"";
+                            info.Notes.Add(T("Analysis_MsiDualScope"));
+                        }
+                        else if (perUser == "1" && string.IsNullOrEmpty(allUsers))
+                        {
+                            info.InstallBehavior = "User";
+                            info.Notes.Add(T("Analysis_MsiPerUser"));
+                        }
+                        if (sysComp == "1") info.Notes.Add(T("Analysis_MsiSystemComponent"));
                         var transforms = Directory.GetFiles(fi.DirectoryName, "*.mst").Select(Path.GetFileName).ToList();
                         if (transforms.Count > 0) info.Notes.Add(T("Analysis_MstFound", string.Join(", ", transforms), transforms[0]));
                         break;
@@ -125,19 +159,42 @@ namespace J365.IntunePSApp.Core
                     {
                         info.Type = "EXE";
                         var vi = FileVersionInfo.GetVersionInfo(fi.FullName);
-                        info.Technology = DetectTechnology(fi.FullName, vi);
+                        var stub = InspectExeStub(fi.FullName, vi);
+                        info.Technology = stub.Technology;
                         string name = FirstNonEmpty(vi.ProductName, vi.FileDescription, Path.GetFileNameWithoutExtension(fi.Name));
                         info.AppName = Names.CleanAppName(name);
                         info.AppVendor = vi.CompanyName ?? "";
                         info.AppVersion = Names.CleanVersion(FirstNonEmpty(vi.ProductVersion, vi.FileVersion));
                         if (string.IsNullOrEmpty(info.AppVersion)) info.AppVersion = Names.CleanVersion(Path.GetFileNameWithoutExtension(fi.Name));
                         info.AppArch = ArchitectureFromName(fi.Name) ?? (PeArchitecture(fi.FullName) is string pe && pe != "x86" ? pe : "");
-                        var td = TechDefaults[info.Technology];
+                        var td = TechDefaults.TryGetValue(info.Technology, out var defaults) ? defaults : TechDefaults[TechUnknown];
                         info.InstallArgs = td.Install;
                         info.UninstallExeArgs = td.Uninstall;
                         string note = TechNote(info.Technology);
-                        if (info.Technology == TechUnknown) unknownNote = note;
+                        if (info.Technology is TechUnknown or "InstallShield (InstallScript)" or "7-Zip SFX") unknownNote = note;
                         info.Notes.Add(note);
+                        if (stub.ElectronScope == "machine")
+                        {
+                            // Electron Builder multi-user NSIS defaults to CURRENTUSER unless /allusers is passed: under SYSTEM
+                            // it would install into C:\Windows\System32\config\systemprofile\AppData\Local\Programs.
+                            info.InstallArgs = "/S /allusers";
+                            info.Notes.Add(T("Tech_Note_ElectronNsisMachine"));
+                        }
+                        else if (stub.ElectronScope == "user")
+                        {
+                            info.InstallBehavior = "User";
+                            info.InstallArgs = "/S /currentuser";
+                            info.Notes.Add(T("Tech_Note_ElectronNsisUser"));
+                        }
+                        if (!string.IsNullOrEmpty(stub.SfxRunCommand))
+                        {
+                            if (stub.IsAdobeReaderSfx)
+                            {
+                                info.InstallArgs = "-sfx_nu /sAll /rs /msi EULA_ACCEPT=YES";
+                                if (unknownNote != null) { info.Notes.Remove(unknownNote); unknownNote = null; }
+                            }
+                            info.Notes.Add(T("Analysis_SfxRuns", stub.SfxRunCommand));
+                        }
                         info.UninstallPattern = Names.NamePattern(info.AppName);
                         if (info.Technology == "Squirrel" || info.Technology == "Velopack") info.InstallBehavior = "User";
                         break;
@@ -218,11 +275,23 @@ namespace J365.IntunePSApp.Core
             return null;
         }
 
+        internal sealed class ExeStubDetails
+        {
+            public string Technology { get; init; } = TechUnknown;
+            /// <summary>"machine" (/allusers supported), "user" (/currentuser only), or "" (plain NSIS / other framework).</summary>
+            public string ElectronScope { get; init; } = "";
+            /// <summary>Command extracted from a 7-Zip SFX configuration header, if present.</summary>
+            public string SfxRunCommand { get; init; } = "";
+            public bool IsAdobeReaderSfx { get; init; }
+        }
+
         /// <summary>
-        /// Identifies the installer framework by scanning the first 16 MB of the file for known ASCII/UTF-16 markers
-        /// (vectorised byte search, no string conversion of the binary).
+        /// Identifies the installer framework by scanning the first 16 MB (and last 512 KB) of the file for known ASCII/UTF-16
+        /// markers (vectorised byte search, no string conversion of the binary).
         /// </summary>
-        public static string DetectTechnology(string path, FileVersionInfo vi)
+        public static string DetectTechnology(string path, FileVersionInfo vi) => InspectExeStub(path, vi).Technology;
+
+        internal static ExeStubDetails InspectExeStub(string path, FileVersionInfo vi)
         {
             byte[] head;
             int headRead = 0;
@@ -237,6 +306,7 @@ namespace J365.IntunePSApp.Core
                 if (fs.Length > len)
                 {
                     int tLen = (int)Math.Min(fs.Length - len, 512 * 1024);
+                    if (((fs.Length - tLen) % 2) != 0) tLen--;
                     tail = new byte[tLen];
                     fs.Seek(-tLen, SeekOrigin.End);
                     while (tailRead < tLen && (n = fs.Read(tail, tailRead, tLen - tailRead)) > 0) tailRead += n;
@@ -244,9 +314,8 @@ namespace J365.IntunePSApp.Core
             }
             string meta = $"{vi?.Comments} | {vi?.FileDescription} | {vi?.ProductName} | {vi?.LegalCopyright}";
 
-            bool HasMarker(string marker)
+            bool HasBinaryMarker(string marker)
             {
-                if (meta.Contains(marker, StringComparison.OrdinalIgnoreCase)) return true;
                 var ascii = Encoding.ASCII.GetBytes(marker);
                 var utf16 = Encoding.Unicode.GetBytes(marker);
                 return ContainsBytes(head, headRead, ascii)
@@ -254,15 +323,64 @@ namespace J365.IntunePSApp.Core
                     || (tailRead > 0 && (ContainsBytes(tail, tailRead, ascii) || ContainsBytes(tail, tailRead, utf16)));
             }
 
-            if (HasMarker(".wixburn")) return "WiX Burn";
+            bool HasMarker(string marker) => meta.Contains(marker, StringComparison.OrdinalIgnoreCase) || HasBinaryMarker(marker);
+
+            if (HasMarker(".wixburn") || HasMarker("WixBurnManifest") || HasMarker("WixBundleProviderKey"))
+                return new ExeStubDetails { Technology = "WiX Burn" };
+
+            string detected = TechUnknown;
             foreach (var (tech, markers) in TechSignatures)
             {
-                foreach (var marker in markers)
-                {
-                    if (HasMarker(marker)) return tech;
-                }
+                if (markers.Any(HasMarker)) { detected = tech; break; }
             }
-            return TechUnknown;
+
+            if (detected == "NSIS")
+            {
+                // Electron Builder NSIS installers carry --updated / app-64.7z / elevate.exe and multiUser.nsh flags.
+                bool isElectron = HasBinaryMarker("--updated") || HasBinaryMarker("electron-builder") || HasBinaryMarker("elevate.exe");
+                if (isElectron)
+                {
+                    bool hasAllUsers = HasBinaryMarker("/allusers");
+                    bool hasCurrentUser = HasBinaryMarker("/currentuser") || HasBinaryMarker("onlyCurrentUser");
+                    if (hasAllUsers) return new ExeStubDetails { Technology = "NSIS", ElectronScope = "machine" };
+                    if (hasCurrentUser) return new ExeStubDetails { Technology = "NSIS", ElectronScope = "user" };
+                }
+                return new ExeStubDetails { Technology = "NSIS" };
+            }
+
+            if (detected == "InstallShield")
+            {
+                // Pure InstallScript setups (setup.inx / ISSetupStream without MSI engine markers) reject /v"/qn" unless an .iss response file is used.
+                bool hasInstallScript = HasBinaryMarker("setup.inx") || HasBinaryMarker("ISSetupStream");
+                bool hasMsiWrapper = HasBinaryMarker("ISSetupPrerequisites") || HasBinaryMarker("msiexec") || HasBinaryMarker("REBOOT=ReallySuppress") || HasBinaryMarker(".msi");
+                if (hasInstallScript && !hasMsiWrapper)
+                    return new ExeStubDetails { Technology = "InstallShield (InstallScript)" };
+                return new ExeStubDetails { Technology = "InstallShield" };
+            }
+
+            if (detected == "7-Zip SFX")
+            {
+                string sfxCmd = Read7ZipSfxRunCommand(head, headRead);
+                bool adobe = meta.Contains("Adobe", StringComparison.OrdinalIgnoreCase) && (HasBinaryMarker("AcroRead.msi") || HasBinaryMarker("-sfx_nu"));
+                return new ExeStubDetails { Technology = "7-Zip SFX", SfxRunCommand = sfxCmd, IsAdobeReaderSfx = adobe };
+            }
+
+            return new ExeStubDetails { Technology = detected };
+        }
+
+        /// <summary>Extracts RunProgram or ExecuteFile from an embedded 7-Zip SFX UTF-8 configuration block.</summary>
+        internal static string Read7ZipSfxRunCommand(byte[] data, int length)
+        {
+            var startPat = Encoding.ASCII.GetBytes(";!@Install@!UTF-8!");
+            var endPat = Encoding.ASCII.GetBytes(";!@InstallEnd@!");
+            int s = data.AsSpan(0, length).IndexOf(startPat);
+            if (s < 0) return "";
+            int from = s + startPat.Length;
+            int relEnd = data.AsSpan(from, Math.Min(length - from, 8192)).IndexOf(endPat);
+            if (relEnd <= 0) return "";
+            string cfg = Encoding.UTF8.GetString(data, from, relEnd);
+            var m = Regex.Match(cfg, @"(?m)^\s*(?:RunProgram|ExecuteFile)\s*=\s*""([^""]+)""");
+            return m.Success ? m.Groups[1].Value.Trim() : "";
         }
 
         private static bool ContainsBytes(byte[] data, int length, byte[] pattern) => data.AsSpan(0, length).IndexOf(pattern) >= 0;
@@ -280,6 +398,69 @@ namespace J365.IntunePSApp.Core
                 return machine switch { 0x8664 => "x64", 0x014C => "x86", 0xAA64 => "arm64", _ => "" };
             }
             catch { return ""; }
+        }
+
+        /// <summary>Extracts the executable file path from an ARP UninstallString or DisplayIcon value.</summary>
+        public static string ExtractExecutablePath(string rawCommand)
+        {
+            string s = (rawCommand ?? "").Trim();
+            if (s.Length == 0) return "";
+            if (s.StartsWith('"'))
+            {
+                int close = s.IndexOf('"', 1);
+                if (close > 1) return s.Substring(1, close - 1).Trim();
+            }
+            // DisplayIcon often ends with ",0" or ",-101".
+            var comma = Regex.Match(s, @"^([A-Za-z]:\\[^,]+?\.(?:exe|ico|dll))\s*,\s*-?\d+$", RegexOptions.IgnoreCase);
+            if (comma.Success) return comma.Groups[1].Value.Trim();
+            var exe = Regex.Match(s, @"^([A-Za-z]:\\[^\r\n]*?\.exe)(?:\s|$)", RegexOptions.IgnoreCase);
+            if (exe.Success) return exe.Groups[1].Value.Trim();
+            return s;
+        }
+
+        /// <summary>Converts a concrete local file path into a portable environment-variable path for Intune detection.</summary>
+        public static string GeneralizePath(string path)
+        {
+            string p = (path ?? "").Trim().Trim('"');
+            if (p.Length == 0 || p.Contains('%')) return p;
+            var mappings = new (string Folder, string Variable)[]
+            {
+                (Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFilesX86), "%CommonProgramFiles(x86)%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "%CommonProgramFiles%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "%ProgramFiles(x86)%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "%ProgramFiles%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "%LocalAppData%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "%AppData%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "%ProgramData%"),
+                (Environment.GetFolderPath(Environment.SpecialFolder.Windows), "%SystemRoot%"),
+            };
+            foreach (var (folder, variable) in mappings)
+            {
+                if (string.IsNullOrWhiteSpace(folder)) continue;
+                string prefix = folder.TrimEnd('\\') + "\\";
+                if (p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return variable + "\\" + p.Substring(prefix.Length);
+            }
+            return p;
+        }
+
+        /// <summary>Fast check of an installed uninstaller stub to tell how J365 will remove it silently.</summary>
+        internal static string DetectSilentRemovalMethod(bool windowsInstaller, string keyName, string quietUninstall, string uninstallString)
+        {
+            if (windowsInstaller) return "MSI";
+            if (!string.IsNullOrWhiteSpace(uninstallString) && Regex.IsMatch(uninstallString, @"(?i)\bmsiexec(?:\.exe)?\b[^\r\n]*\{[0-9A-Fa-f\-]{36}\}"))
+                return "MSI";
+            if (!string.IsNullOrWhiteSpace(quietUninstall)) return "";
+            if ((keyName ?? "").EndsWith("_is1", StringComparison.OrdinalIgnoreCase)) return "Inno Setup";
+            string exe = ExtractExecutablePath(uninstallString);
+            if (exe.Length == 0 || !File.Exists(exe)) return "";
+            try
+            {
+                string tech = DetectTechnology(exe, FileVersionInfo.GetVersionInfo(exe));
+                if (!string.IsNullOrEmpty(DefaultUninstallSwitches(tech))) return tech;
+            }
+            catch { }
+            return "";
         }
 
         /// <summary>Programs installed on this computer whose display name matches the wildcard pattern.</summary>
@@ -305,22 +486,56 @@ namespace J365.IntunePSApp.Core
                         using var k = key.OpenSubKey(sub);
                         var dn = k?.GetValue("DisplayName") as string;
                         if (string.IsNullOrEmpty(dn) || !rx.IsMatch(dn)) continue;
+                        bool isMsi = Convert.ToString(k.GetValue("WindowsInstaller")) == "1";
+                        string quiet = k.GetValue("QuietUninstallString") as string ?? "";
+                        string uninst = k.GetValue("UninstallString") as string ?? "";
+                        string method = DetectSilentRemovalMethod(isMsi, sub, quiet, uninst);
                         result.Add(new InstalledProgram
                         {
                             Name = dn,
                             Version = k.GetValue("DisplayVersion") as string ?? "",
                             Publisher = k.GetValue("Publisher") as string ?? "",
-                            Type = Convert.ToString(k.GetValue("WindowsInstaller")) == "1" ? "MSI" : "EXE",
-                            QuietUninstall = !string.IsNullOrWhiteSpace(k.GetValue("QuietUninstallString") as string),
+                            Type = isMsi || method == "MSI" ? "MSI" : "EXE",
+                            QuietUninstall = !string.IsNullOrWhiteSpace(quiet),
+                            SilentMethod = method,
                             Scope = T(t.ScopeKey),
                             KeyName = sub,
-                            DisplayIcon = k.GetValue("DisplayIcon") as string ?? ""
+                            DisplayIcon = k.GetValue("DisplayIcon") as string ?? "",
+                            InstallLocation = k.GetValue("InstallLocation") as string ?? ""
                         });
                     }
                 }
                 catch { }
             }
             return result.GroupBy(r => r.Name + "|" + r.Version + "|" + r.KeyName).Select(g => g.First()).OrderBy(r => r.Name).ToList();
+        }
+
+        /// <summary>
+        /// Suggests an environment-variable path to the application's main executable from a copy already installed on this PC
+        /// (DisplayIcon or InstallLocation), skipping uninstallers and Windows Installer stubs.
+        /// </summary>
+        public static string SuggestDetectionFileFromInstalled(string pattern)
+        {
+            if (string.IsNullOrWhiteSpace(pattern)) return "";
+            foreach (var p in FindInstalled(pattern))
+            {
+                string iconExe = ExtractExecutablePath(p.DisplayIcon);
+                if (iconExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !MsiReader.IsHelperProgram(iconExe) && File.Exists(iconExe))
+                    return GeneralizePath(iconExe);
+                if (!string.IsNullOrWhiteSpace(p.InstallLocation) && Directory.Exists(p.InstallLocation))
+                {
+                    try
+                    {
+                        var mainExe = Directory.GetFiles(p.InstallLocation, "*.exe", SearchOption.TopDirectoryOnly)
+                            .Where(f => !MsiReader.IsHelperProgram(f))
+                            .OrderByDescending(f => new FileInfo(f).Length)
+                            .FirstOrDefault();
+                        if (mainExe != null) return GeneralizePath(mainExe);
+                    }
+                    catch { }
+                }
+            }
+            return "";
         }
 
         /// <summary>Same semantics as PowerShell's -like: * and ? wildcards, `[ and `] as literal brackets.</summary>
@@ -397,6 +612,8 @@ namespace J365.IntunePSApp.Core
             if (!string.IsNullOrEmpty(info.AppArch)) s.AppArch = info.AppArch;
             if (!string.IsNullOrEmpty(info.ProductCode)) s.MsiProductCode = info.ProductCode;
             if (string.IsNullOrWhiteSpace(s.InstallArgs)) s.InstallArgs = info.InstallArgs ?? "";
+            if (string.IsNullOrWhiteSpace(s.UninstallExeArgs) && !string.IsNullOrWhiteSpace(info.UninstallExeArgs)) s.UninstallExeArgs = info.UninstallExeArgs;
+            if (string.IsNullOrWhiteSpace(s.DetectionFilePath) && !string.IsNullOrWhiteSpace(info.DetectionFilePath)) s.DetectionFilePath = info.DetectionFilePath;
             if (!string.IsNullOrWhiteSpace(info.SuccessCodes)) s.ExtraSuccessCodes = info.SuccessCodes;
             s.DetectionVersion = string.IsNullOrEmpty(info.DetectionVersion) ? info.AppVersion : info.DetectionVersion;
         }

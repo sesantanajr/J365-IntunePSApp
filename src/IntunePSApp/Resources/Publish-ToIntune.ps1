@@ -206,10 +206,14 @@ function Stop-Script([int]$Code)
     exit $Code
 }
 
-# A version as a key that sorts as versions do ("26.06" after "25.01", "10.2" after "9.9", "1.0" after "1.0-beta1"); no number sorts first.
+# A version as a key that sorts as versions do ("26.06" after "25.01", "10.2" after "9.9", "1.0" after "1.0-rc10" after "1.0-rc2"); no number sorts first.
 function Get-VersionKey([string]$Version)
 {
     $v = ([string]$Version).Trim()
+    $plus = $v.IndexOf('+')
+    if ($plus -ge 0) { $v = $v.Substring(0, $plus).TrimEnd() }
+    $v = [regex]::Replace($v, '(?<=\d),\s*(?=\d)', '.')
+    $v = [regex]::Replace($v, '(?<=\d)_+(?=\d)', '.')
     if (-not ($v -match '\d')) { return '' }
     $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$')
     if ($m.Success) { $v = $m.Groups[1].Value }
@@ -220,7 +224,8 @@ function Get-VersionKey([string]$Version)
         $pm = [regex]::Match($part, '^(\d+)(.*)$')
         $num = if ($pm.Success) { $pm.Groups[1].Value.PadLeft(10, '0') } else { '0000000000' }
         $suf = if ($pm.Success) { $pm.Groups[2].Value } else { $part }
-        if ($suf.Length -eq 0) { $num + '~' } else { $num + '!' + $suf.ToLowerInvariant() }
+        if ($suf.Length -eq 0) { $num + '~' }
+        else { $num + '!' + [regex]::Replace($suf.ToLowerInvariant(), '\d+', { param($d) $d.Value.PadLeft(10, '0') }) }
     }
     return ($out -join '.')
 }

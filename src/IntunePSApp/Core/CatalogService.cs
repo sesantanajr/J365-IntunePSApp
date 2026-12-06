@@ -354,7 +354,12 @@ namespace J365.IntunePSApp.Core
             return list.OrderBy(ArchRank).ThenBy(ScopeRank).ThenBy(TypeRank).ThenBy(SwitchRank).ThenBy(LocRank).First();
         }
 
-        /// <summary>Silent switches for a catalog installer (winget defaults when the manifest does not state them).</summary>
+        /// <summary>Effective setup technology type of a catalog installer (takes NestedType when Type is generic "exe").</summary>
+        private static string EffectiveType(CatalogInstaller i)
+            => i == null ? "" : string.Equals(i.Type, "exe", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(i.NestedType)
+                ? i.NestedType.ToLowerInvariant() : (i.Type ?? "").ToLowerInvariant();
+
+        /// <summary>Silent switches for a catalog installer (winget defaults, SilentWithProgress or NestedType when Silent is omitted).</summary>
         public static string SilentArgsFor(CatalogInstaller i)
         {
             if (i == null) return "";
@@ -363,13 +368,15 @@ namespace J365.IntunePSApp.Core
             if (i.IsMsi)
             {
                 string custom = (i.Custom ?? "").Trim();
-                var extra = MsiProperties(i.Silent).Where(p => custom.IndexOf(p, StringComparison.OrdinalIgnoreCase) < 0);
+                string rawSw = !string.IsNullOrWhiteSpace(i.Silent) ? i.Silent : i.SilentWithProgress;
+                var extra = MsiProperties(rawSw).Where(p => custom.IndexOf(p, StringComparison.OrdinalIgnoreCase) < 0);
                 return (string.Join(" ", extra) + " " + custom).Trim();
             }
-            string b = i.Silent;
+            string eff = EffectiveType(i);
+            string b = !string.IsNullOrWhiteSpace(i.Silent) ? i.Silent : i.SilentWithProgress;
             if (string.IsNullOrWhiteSpace(b))
             {
-                b = i.Type switch
+                b = eff switch
                 {
                     "inno" => "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
                     "nullsoft" => "/S",
@@ -382,8 +389,8 @@ namespace J365.IntunePSApp.Core
             // the package runs in the user context. Installers with a single mode ignore the switch.
             string given = b + " " + i.Custom;
             bool hasMode = given.IndexOf("/ALLUSERS", StringComparison.OrdinalIgnoreCase) >= 0 || given.IndexOf("/CURRENTUSER", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (i.Type == "inno" && !hasMode && i.Scope == "machine") b += " /ALLUSERS";
-            else if (i.Type == "inno" && !hasMode && i.Scope == "user") b += " /CURRENTUSER";
+            if (eff == "inno" && !hasMode && i.Scope == "machine") b += " /ALLUSERS";
+            else if (eff == "inno" && !hasMode && i.Scope == "user") b += " /CURRENTUSER";
             return (b + " " + (i.Custom ?? "")).Trim();
         }
 
@@ -402,6 +409,13 @@ namespace J365.IntunePSApp.Core
             for (int k = 0; k < tokens.Count; k++)
             {
                 string t = tokens[k];
+                if (Regex.IsMatch(t, @"^(msiexec(?:\.exe)?)$", RegexOptions.IgnoreCase)) continue;
+                if (Regex.IsMatch(t, @"^[/-](i|x|package|uninstall)$", RegexOptions.IgnoreCase))
+                {
+                    // Skip the .msi filename or {GUID} that follows /i or /x when someone pasted a full msiexec command.
+                    if (k + 1 < tokens.Count && (tokens[k + 1].EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || tokens[k + 1].Trim('"').EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || tokens[k + 1].StartsWith("{"))) k++;
+                    continue;
+                }
                 if (Regex.IsMatch(t, @"^[/-](q[nbrf]?[\+\-!]*|quiet|passive|norestart|promptrestart|forcerestart)$", RegexOptions.IgnoreCase)) continue;
                 // /l*v <file>, /log <file> and glued /l*v"<file>": the switch and its file name.
                 if (Regex.IsMatch(t, @"^[/-](l[a-z\*\+!]*|log)$", RegexOptions.IgnoreCase)) { k++; continue; }
@@ -411,14 +425,15 @@ namespace J365.IntunePSApp.Core
             return kept;
         }
 
-        public static string UninstallArgsFor(CatalogInstaller i) => i?.Type switch
+        public static string UninstallArgsFor(CatalogInstaller i) => EffectiveType(i) switch
         {
             "inno" => "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
             "nullsoft" => "/S",
+            "burn" => "/uninstall /quiet /norestart",
             _ => ""
         };
 
-        public static string TechnologyFor(CatalogInstaller i) => i?.Type switch
+        public static string TechnologyFor(CatalogInstaller i) => EffectiveType(i) switch
         {
             "inno" => "Inno Setup",
             "nullsoft" => "NSIS",

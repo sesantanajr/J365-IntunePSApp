@@ -9,6 +9,12 @@
       "namePattern": "7-Zip*",
       "uninstallArgs": "/S"
     },
+    "8x8.Work": {
+      "processes": [
+        "8x8 Work"
+      ],
+      "namePattern": "8x8 Work*"
+    },
     "Adobe.Acrobat.Reader.32-bit": {
       "processes": [
         "AcroRd32",
@@ -34,6 +40,13 @@
       "notes": "O Reader 64 bits e o Acrobat Pro 64 bits são o mesmo aplicativo, registrado como 'Adobe Acrobat (64-bit)'. Por isso este pacote não remove versões anteriores (o instalador da Adobe atualiza o Reader 64 bits no lugar) e não deve ir para computadores com Acrobat Pro. O Acrobat 2020 e o Reader 32 bits não são tocados.",
       "notesEn": "Reader 64-bit and Acrobat Pro 64-bit are the same application, registered as 'Adobe Acrobat (64-bit)'. So this package does not remove earlier versions (Adobe's installer updates the 64-bit Reader in place), and it should not go to computers with Acrobat Pro. Acrobat 2020 and the 32-bit Reader are left alone."
     },
+    "Adobe.AdobeConnect": {
+      "processes": [
+        "connect",
+        "AdobeConnect"
+      ],
+      "namePattern": "Adobe Connect*"
+    },
     "Adobe.CreativeCloud": {
       "processes": [
         "Creative Cloud",
@@ -44,6 +57,13 @@
       "removePrevious": false,
       "notes": "O Adobe Creative Cloud atualiza a si mesmo em segundo plano.",
       "notesEn": "Adobe Creative Cloud updates itself in the background."
+    },
+    "Adobe.DNGConverter": {
+      "processes": [
+        "Adobe DNG Converter"
+      ],
+      "namePattern": "Adobe DNG Converter*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
     },
     "AgileBits.1Password": {
       "processes": [
@@ -57,11 +77,42 @@
       ],
       "namePattern": "Alacritty*"
     },
+    "Amazon.AppStream": {
+      "processes": [
+        "AppStreamClient"
+      ],
+      "namePattern": "Amazon WorkSpaces Applications*"
+    },
     "Amazon.AWSCLI": {
       "processes": [
         "aws"
       ],
       "namePattern": "AWS Command Line Interface*"
+    },
+    "Amazon.AWSVPNClient": {
+      "processes": [
+        "AWS VPN Client"
+      ],
+      "namePattern": "AWS VPN Client*"
+    },
+    "Amazon.Chime": {
+      "processes": [
+        "Chime"
+      ],
+      "namePattern": "Amazon Chime*"
+    },
+    "Amazon.CloudWatchAgent": {
+      "processes": [
+        "amazon-cloudwatch-agent"
+      ],
+      "namePattern": "Amazon CloudWatch Agent*"
+    },
+    "Amazon.Corretto.11.JDK": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Amazon Corretto*11*"
     },
     "Amazon.Corretto.17.JDK": {
       "processes": [
@@ -76,6 +127,47 @@
         "javaw"
       ],
       "namePattern": "Amazon Corretto*21*"
+    },
+    "Amazon.Corretto.25.JDK": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Amazon Corretto*25*"
+    },
+    "Amazon.Corretto.8.JDK": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Amazon Corretto*8*"
+    },
+    "Amazon.SAM-CLI": {
+      "processes": [
+        "sam"
+      ],
+      "namePattern": "AWS SAM*"
+    },
+    "Amazon.SessionManagerPlugin": {
+      "processes": [
+        "session-manager-plugin"
+      ],
+      "namePattern": "Session Manager Plugin*",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
+    "Amazon.SSMAgent": {
+      "processes": [
+        "amazon-ssm-agent",
+        "ssm-agent-worker"
+      ],
+      "namePattern": "Amazon SSM Agent*",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
+    "Amazon.WorkspacesClient": {
+      "processes": [
+        "workspaces"
+      ],
+      "namePattern": "Amazon WorkSpaces*"
     },
     "Anki.Anki": {
       "processes": [
@@ -98,6 +190,13 @@
       ],
       "namePattern": "AnyDesk*",
       "uninstallArgs": "--remove --silent"
+    },
+    "Anysphere.Cursor": {
+      "processes": [
+        "Cursor"
+      ],
+      "namePattern": "Cursor*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
     },
     "Apache.DirectoryStudio": {
       "processes": [
@@ -124,6 +223,18 @@
       ],
       "namePattern": "Audacity*",
       "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    },
+    "Autodesk.DesignReview": {
+      "processes": [
+        "DesignReview"
+      ],
+      "namePattern": "Autodesk Design Review*"
+    },
+    "Autodesk.DesktopConnector": {
+      "processes": [
+        "DesktopConnector.Applications.Tray"
+      ],
+      "namePattern": "Autodesk Desktop Connector*"
     },
     "AutoHotkey.AutoHotkey": {
       "processes": [
@@ -198,6 +309,13 @@
       "notes": "O Brave se atualiza sozinho: a detecção padrão não exige número de versão.",
       "notesEn": "Brave updates itself: default detection does not enforce a version number."
     },
+    "Brother.iPrintScan": {
+      "processes": [
+        "Brother iPrint&Scan"
+      ],
+      "namePattern": "Brother iPrint&Scan*",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
     "Bruno.Bruno": {
       "processes": [
         "Bruno"
@@ -231,18 +349,6 @@
       ],
       "namePattern": "Advanced Installer*"
     },
-    "CheckPoint.EndpointSecurityVPN": {
-      "processes": [
-        "TrGUI"
-      ],
-      "namePattern": "Check Point Endpoint Security VPN*"
-    },
-    "Cisco.AnyConnect": {
-      "processes": [
-        "vpnui"
-      ],
-      "namePattern": "Cisco AnyConnect*"
-    },
     "Cisco.CiscoWebexMeetings": {
       "processes": [
         "ptoneclk",
@@ -256,12 +362,11 @@
       ],
       "namePattern": "Cisco Jabber*"
     },
-    "Cisco.SecureClient": {
+    "Cisco.JabberVDIAgent": {
       "processes": [
-        "csc_ui",
-        "vpnui"
+        "CiscoJVDIAgent"
       ],
-      "namePattern": "Cisco Secure Client*"
+      "namePattern": "Cisco JVDI Agent*"
     },
     "Cisco.Webex": {
       "processes": [
@@ -269,6 +374,12 @@
         "WebexHost"
       ],
       "namePattern": "Webex*"
+    },
+    "Cisco.webex-outlook-plugin": {
+      "processes": [
+        "ptoneclk"
+      ],
+      "namePattern": "Cisco Webex Productivity Tools*"
     },
     "Citrix.Workspace": {
       "processes": [
@@ -283,6 +394,26 @@
       "removePrevious": false,
       "notes": "O instalador do Citrix Workspace gerencia a atualização no lugar.",
       "notesEn": "The Citrix Workspace installer handles in-place upgrades on its own."
+    },
+    "Citrix.Workspace.LTSR": {
+      "processes": [
+        "SelfService",
+        "SelfServicePlugin",
+        "Receiver",
+        "wfica32",
+        "wfcrun32",
+        "Concentr"
+      ],
+      "namePattern": "Citrix Workspace*",
+      "removePrevious": false,
+      "notes": "Edição LTSR do Citrix Workspace; o instalador gerencia a atualização no lugar.",
+      "notesEn": "LTSR edition of Citrix Workspace; the installer manages in-place upgrades on its own."
+    },
+    "Cloudflare.cloudflared": {
+      "processes": [
+        "cloudflared"
+      ],
+      "namePattern": "cloudflared*"
     },
     "Cloudflare.Warp": {
       "processes": [
@@ -330,6 +461,13 @@
       ],
       "namePattern": "NAPS2*"
     },
+    "Dashlane.Dashlane": {
+      "processes": [
+        "Dashlane"
+      ],
+      "namePattern": "Dashlane*",
+      "uninstallArgs": "/S"
+    },
     "Datadog.Agent": {
       "processes": [
         "agent"
@@ -343,6 +481,36 @@
       "namePattern": "DBeaver*",
       "uninstallArgs": "/S"
     },
+    "DBeaver.DBeaver.Enterprise": {
+      "processes": [
+        "dbeaver"
+      ],
+      "namePattern": "DBeaver*",
+      "uninstallArgs": "/S"
+    },
+    "DBeaver.DBeaver.Lite": {
+      "processes": [
+        "dbeaver"
+      ],
+      "namePattern": "DBeaver*",
+      "uninstallArgs": "/S"
+    },
+    "DBeaver.DBeaver.Ultimate": {
+      "processes": [
+        "dbeaver"
+      ],
+      "namePattern": "DBeaver*",
+      "uninstallArgs": "/S"
+    },
+    "Dell.CommandConfigure": {
+      "processes": [
+        "cctk",
+        "dccgui"
+      ],
+      "namePattern": "Dell Command | Configure*",
+      "notes": "Ferramenta corporativa para configuração de BIOS em equipamentos Dell.",
+      "notesEn": "Enterprise BIOS configuration tool for Dell business computers."
+    },
     "Dell.CommandUpdate": {
       "processes": [
         "DellCommandUpdate",
@@ -352,23 +520,41 @@
       "notes": "Utilitário específico para computadores empresariais Dell.",
       "notesEn": "Utility intended specifically for Dell business computers."
     },
-    "Dell.DisplayManager": {
+    "Dell.CommandUpdate.Universal": {
       "processes": [
-        "ddm"
+        "DellCommandUpdate",
+        "dcu-cli"
       ],
-      "namePattern": "Dell Display Manager*"
+      "namePattern": "Dell Command | Update*",
+      "notes": "Edição Universal Windows do Dell Command | Update para frotas corporativas Dell.",
+      "notesEn": "Windows Universal edition of Dell Command | Update for Dell business fleets."
     },
-    "Dell.SupportAssist": {
+    "Dell.DisplayAndPeripheralManager": {
       "processes": [
-        "SupportAssist"
+        "DDPM"
       ],
-      "namePattern": "Dell SupportAssist*"
+      "namePattern": "Dell Display and Peripheral Manager*",
+      "notes": "Utilitário de gerenciamento de monitores e periféricos Dell.",
+      "notesEn": "Management utility for Dell monitors and peripherals."
+    },
+    "Dell.SystemUpdate": {
+      "processes": [
+        "dsu"
+      ],
+      "namePattern": "Dell System Update*"
     },
     "Devolutions.RemoteDesktopManager": {
       "processes": [
         "RemoteDesktopManager"
       ],
       "namePattern": "Remote Desktop Manager*"
+    },
+    "DigitalScholar.Zotero": {
+      "processes": [
+        "zotero"
+      ],
+      "namePattern": "Zotero*",
+      "uninstallArgs": "/S"
     },
     "Discord.Discord": {
       "processes": [
@@ -412,6 +598,12 @@
       "namePattern": "KeePass Password Safe*",
       "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
     },
+    "DominikReichl.KeePass.Classic": {
+      "processes": [
+        "KeePass"
+      ],
+      "namePattern": "KeePass*"
+    },
     "Dropbox.Dropbox": {
       "processes": [
         "Dropbox",
@@ -422,14 +614,6 @@
       "removePrevious": false,
       "notes": "O Dropbox se atualiza sozinho em segundo plano.",
       "notesEn": "Dropbox updates itself automatically in the background."
-    },
-    "Dropbox.Dropbox.Business": {
-      "processes": [
-        "Dropbox"
-      ],
-      "namePattern": "Dropbox*",
-      "checkVersion": false,
-      "removePrevious": false
     },
     "EclipseAdoptium.Temurin.11.JDK": {
       "processes": [
@@ -524,11 +708,18 @@
       ],
       "namePattern": "Elgato Stream Deck*"
     },
-    "Epson.EpsonScan2": {
+    "EPSON.EpsonScan2": {
       "processes": [
         "es2launcher"
       ],
       "namePattern": "EPSON Scan 2*"
+    },
+    "Eugeny.Tabby": {
+      "processes": [
+        "Tabby"
+      ],
+      "namePattern": "Tabby*",
+      "uninstallArgs": "/S"
     },
     "Famatech.AdvancedIPScanner": {
       "processes": [
@@ -552,25 +743,11 @@
       "checkVersion": false,
       "removePrevious": false
     },
-    "FileZilla.Client": {
-      "processes": [
-        "filezilla"
-      ],
-      "namePattern": "FileZilla*",
-      "uninstallArgs": "/S"
-    },
     "Flameshot.Flameshot": {
       "processes": [
         "flameshot"
       ],
       "namePattern": "Flameshot*"
-    },
-    "Fortinet.FortiClientVPN": {
-      "processes": [
-        "FortiClient",
-        "FortiTray"
-      ],
-      "namePattern": "FortiClient VPN*"
     },
     "Foxit.FoxitReader": {
       "processes": [
@@ -695,6 +872,13 @@
       "notes": "O Chrome se atualiza sozinho: prefira o pacote Google.Chrome (MSI corporativo) sempre que possível.",
       "notesEn": "Chrome updates itself: prefer Google.Chrome (enterprise MSI) whenever possible."
     },
+    "Google.ChromeRemoteDesktopHost": {
+      "processes": [
+        "remoting_host",
+        "remoting_native_messaging_host"
+      ],
+      "namePattern": "Chrome Remote Desktop Host*"
+    },
     "Google.CloudSDK": {
       "processes": [
         "gcloud",
@@ -713,11 +897,12 @@
       "notes": "O Google Drive para computador se atualiza sozinho.",
       "notesEn": "Google Drive for desktop updates itself automatically."
     },
-    "GrafanaLabs.Grafana.Alloy": {
+    "GrafanaLabs.Alloy": {
       "processes": [
         "alloy"
       ],
-      "namePattern": "Grafana Alloy*"
+      "namePattern": "Alloy*",
+      "uninstallArgs": "/S"
     },
     "Greenshot.Greenshot": {
       "processes": [
@@ -757,6 +942,27 @@
         "helm"
       ],
       "namePattern": "Helm*"
+    },
+    "hoppscotch.Hoppscotch": {
+      "processes": [
+        "Hoppscotch",
+        "hoppscotch-desktop"
+      ],
+      "namePattern": "Hoppscotch*"
+    },
+    "HP.AnywarePCoIPClient": {
+      "processes": [
+        "pcoip_client"
+      ],
+      "namePattern": "Anyware PCoIP Client*",
+      "uninstallArgs": "/S"
+    },
+    "HP.HPCMSL": {
+      "processes": [],
+      "namePattern": "HP Client Management Script Library*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+      "notes": "Biblioteca oficial de gerenciamento PowerShell para frotas corporativas HP.",
+      "notesEn": "Official PowerShell management library for HP enterprise fleets."
     },
     "HP.ImageAssistant": {
       "processes": [
@@ -801,6 +1007,14 @@
       "checkVersion": false,
       "removePrevious": false
     },
+    "Intel.IntelDriverAndSupportAssistant": {
+      "processes": [
+        "DSATray",
+        "DSAService"
+      ],
+      "namePattern": "Intel*Driver & Support Assistant*",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
     "IrfanSkiljan.IrfanView": {
       "processes": [
         "i_view64",
@@ -827,6 +1041,13 @@
       ],
       "namePattern": "TreeSize Free*",
       "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    },
+    "JetBrains.CLion": {
+      "processes": [
+        "clion64"
+      ],
+      "namePattern": "CLion*",
+      "uninstallArgs": "/S"
     },
     "JetBrains.DataGrip": {
       "processes": [
@@ -856,6 +1077,13 @@
       "namePattern": "IntelliJ IDEA*",
       "uninstallArgs": "/S"
     },
+    "JetBrains.PhpStorm": {
+      "processes": [
+        "phpstorm64"
+      ],
+      "namePattern": "PhpStorm*",
+      "uninstallArgs": "/S"
+    },
     "JetBrains.PyCharm.Community": {
       "processes": [
         "pycharm64"
@@ -875,6 +1103,13 @@
         "rider64"
       ],
       "namePattern": "JetBrains Rider*",
+      "uninstallArgs": "/S"
+    },
+    "JetBrains.RustRover": {
+      "processes": [
+        "rustrover64"
+      ],
+      "namePattern": "RustRover*",
       "uninstallArgs": "/S"
     },
     "JetBrains.Toolbox": {
@@ -926,6 +1161,13 @@
       ],
       "namePattern": "kubectl*"
     },
+    "Kubernetes.minikube": {
+      "processes": [
+        "minikube"
+      ],
+      "namePattern": "Minikube*",
+      "uninstallArgs": "/S"
+    },
     "Lenovo.SystemUpdate": {
       "processes": [
         "tvsu",
@@ -935,6 +1177,30 @@
       "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
       "notes": "Utilitário específico para computadores empresariais Lenovo.",
       "notesEn": "Utility intended specifically for Lenovo business computers."
+    },
+    "Lenovo.ThinInstaller": {
+      "processes": [
+        "ThinInstaller"
+      ],
+      "namePattern": "Lenovo Thin Installer*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+      "notes": "Utilitário corporativo de atualização de drivers e BIOS para equipamentos Lenovo.",
+      "notesEn": "Enterprise driver and BIOS update utility for Lenovo business computers."
+    },
+    "LinearOrbit.Linear": {
+      "processes": [
+        "Linear"
+      ],
+      "namePattern": "Linear*",
+      "uninstallArgs": "/S"
+    },
+    "Logitech.LogiTune": {
+      "processes": [
+        "LogiTune",
+        "LogiTuneAgent"
+      ],
+      "namePattern": "Logi Tune*",
+      "uninstallArgs": "/uninstall /quiet /norestart"
     },
     "Logitech.OptionsPlus": {
       "processes": [
@@ -951,6 +1217,21 @@
       "namePattern": "Logseq*",
       "uninstallArgs": "/S"
     },
+    "Loom.Loom": {
+      "processes": [
+        "Loom"
+      ],
+      "namePattern": "Loom*",
+      "uninstallArgs": "/S"
+    },
+    "Malwarebytes.Malwarebytes": {
+      "processes": [
+        "mbam",
+        "MBAMService"
+      ],
+      "namePattern": "Malwarebytes*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    },
     "MariaDB.Server": {
       "processes": [
         "mariadbd",
@@ -964,11 +1245,42 @@
       ],
       "namePattern": "Mattermost*"
     },
+    "Microsoft.Azd": {
+      "processes": [
+        "azd"
+      ],
+      "namePattern": "Azure Developer CLI*"
+    },
+    "Microsoft.Azure.ConnectedMachineAgent": {
+      "processes": [
+        "azcmagent"
+      ],
+      "namePattern": "Azure Connected Machine Agent*"
+    },
     "Microsoft.Azure.CosmosEmulator": {
       "processes": [
         "CosmosDB.Emulator"
       ],
       "namePattern": "Azure Cosmos DB Emulator*"
+    },
+    "Microsoft.Azure.DataStudio": {
+      "processes": [
+        "azuredatastudio"
+      ],
+      "namePattern": "Azure Data Studio*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    },
+    "Microsoft.Azure.FunctionsCoreTools": {
+      "processes": [
+        "func"
+      ],
+      "namePattern": "Azure Functions Core Tools*"
+    },
+    "Microsoft.Azure.IoTExplorer": {
+      "processes": [
+        "Azure IoT Explorer Preview"
+      ],
+      "namePattern": "Azure IoT Explorer*"
     },
     "Microsoft.Azure.StorageExplorer": {
       "processes": [
@@ -983,13 +1295,20 @@
       ],
       "namePattern": "Microsoft Azure CLI*"
     },
+    "Microsoft.AzureMonitorAgent": {
+      "processes": [
+        "MonAgentLauncher",
+        "MonAgentCore"
+      ],
+      "namePattern": "Azure Monitor Agent*"
+    },
     "Microsoft.Bicep": {
       "processes": [
         "bicep"
       ],
       "namePattern": "Microsoft Bicep*"
     },
-    "Microsoft.DevTunnel": {
+    "Microsoft.devtunnel": {
       "processes": [
         "devtunnel"
       ],
@@ -1014,6 +1333,13 @@
       "namePattern": "Microsoft Windows Desktop Runtime*10.*",
       "removePrevious": false,
       "neverRemove": true
+    },
+    "Microsoft.DotNet.DesktopRuntime.6": {
+      "processes": [],
+      "namePattern": "Microsoft Windows Desktop Runtime - 6.*",
+      "neverRemove": true,
+      "notes": "Runtime compartilhado: outros aplicativos do computador podem depender dele, por isso versões instaladas nunca são removidas.",
+      "notesEn": "Shared runtime: other applications on the computer may depend on it, so installed versions are never removed."
     },
     "Microsoft.DotNet.DesktopRuntime.8": {
       "namePattern": "Microsoft Windows Desktop Runtime*8.*",
@@ -1110,6 +1436,20 @@
       "removePrevious": false,
       "notes": "O OneDrive se atualiza sozinho.",
       "notesEn": "OneDrive updates itself."
+    },
+    "Microsoft.OpenJDK.11": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Microsoft Build of OpenJDK*11*"
+    },
+    "Microsoft.OpenJDK.17": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Microsoft Build of OpenJDK*17*"
     },
     "Microsoft.OpenJDK.21": {
       "processes": [
@@ -1246,17 +1586,52 @@
       ],
       "namePattern": "Windows Terminal*"
     },
+    "MiKTeX.MiKTeX": {
+      "processes": [
+        "miktex-console",
+        "pdflatex",
+        "xelatex"
+      ],
+      "namePattern": "MiKTeX*"
+    },
+    "Mirantis.Lens": {
+      "processes": [
+        "Lens"
+      ],
+      "namePattern": "Lens*",
+      "uninstallArgs": "/S"
+    },
+    "Miro.Miro": {
+      "processes": [
+        "Miro"
+      ],
+      "namePattern": "Miro*",
+      "uninstallArgs": "/S"
+    },
     "Mobatek.MobaXterm": {
       "processes": [
         "MobaXterm"
       ],
       "namePattern": "MobaXterm*"
     },
+    "MongoDB.Compass.Community": {
+      "processes": [
+        "MongoDBCompassCommunity",
+        "MongoDBCompass"
+      ],
+      "namePattern": "MongoDB Compass*"
+    },
     "MongoDB.Compass.Full": {
       "processes": [
         "MongoDBCompass"
       ],
       "namePattern": "MongoDB Compass*"
+    },
+    "MongoDB.Shell": {
+      "processes": [
+        "mongosh"
+      ],
+      "namePattern": "MongoDB Shell*"
     },
     "Mozilla.Firefox": {
       "processes": [
@@ -1293,6 +1668,13 @@
       "namePattern": "Mozilla Thunderbird*",
       "uninstallArgs": "/S"
     },
+    "Mozilla.Thunderbird.ESR": {
+      "processes": [
+        "thunderbird"
+      ],
+      "namePattern": "Mozilla Thunderbird*",
+      "uninstallArgs": "/S"
+    },
     "Mozilla.Thunderbird.pt-BR": {
       "processes": [
         "thunderbird"
@@ -1305,6 +1687,14 @@
         "mRemoteNG"
       ],
       "namePattern": "mRemoteNG*"
+    },
+    "MullvadVPN.MullvadVPN": {
+      "processes": [
+        "Mullvad VPN",
+        "mullvad-gui"
+      ],
+      "namePattern": "Mullvad VPN*",
+      "uninstallArgs": "/S"
     },
     "Mumble.Mumble.Client": {
       "processes": [
@@ -1323,6 +1713,13 @@
         "NordLayer"
       ],
       "namePattern": "NordLayer*"
+    },
+    "NordSecurity.NordPass": {
+      "processes": [
+        "NordPass"
+      ],
+      "namePattern": "NordPass*",
+      "uninstallArgs": "/S"
     },
     "Notepad++.Notepad++": {
       "processes": [
@@ -1404,6 +1801,33 @@
       ],
       "namePattern": "Java 8 Update*"
     },
+    "Oracle.JDK.17": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Java(TM) SE Development Kit 17*"
+    },
+    "Oracle.JDK.21": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Java(TM) SE Development Kit 21*"
+    },
+    "Oracle.JDK.24": {
+      "processes": [
+        "java",
+        "javaw"
+      ],
+      "namePattern": "Java(TM) SE Development Kit 24*"
+    },
+    "Oracle.MySQLShell": {
+      "processes": [
+        "mysqlsh"
+      ],
+      "namePattern": "MySQL Shell*"
+    },
     "Oracle.MySQLWorkbench": {
       "processes": [
         "MySQLWorkbench"
@@ -1438,11 +1862,45 @@
       ],
       "namePattern": "PDFsam*"
     },
-    "Podman.Desktop": {
+    "Podman.CLI": {
       "processes": [
-        "Podman Desktop"
+        "podman"
       ],
-      "namePattern": "Podman Desktop*",
+      "namePattern": "Podman*"
+    },
+    "PortSwigger.BurpSuite.Community": {
+      "processes": [
+        "BurpSuiteCommunity"
+      ],
+      "namePattern": "Burp Suite Community*",
+      "uninstallArgs": "-q"
+    },
+    "PortSwigger.BurpSuite.Professional": {
+      "processes": [
+        "BurpSuitePro"
+      ],
+      "namePattern": "Burp Suite Professional*",
+      "uninstallArgs": "-q"
+    },
+    "Posit.Positron": {
+      "processes": [
+        "Positron"
+      ],
+      "namePattern": "Positron*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    },
+    "Posit.Quarto": {
+      "processes": [
+        "quarto"
+      ],
+      "namePattern": "Quarto*"
+    },
+    "Posit.RStudio": {
+      "processes": [
+        "rstudio",
+        "rsession"
+      ],
+      "namePattern": "RStudio*",
       "uninstallArgs": "/S"
     },
     "PostgreSQL.pgAdmin": {
@@ -1451,6 +1909,50 @@
       ],
       "namePattern": "pgAdmin 4*",
       "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+    },
+    "PostgreSQL.PostgreSQL.14": {
+      "processes": [
+        "pgAdmin4",
+        "psql"
+      ],
+      "namePattern": "PostgreSQL 14*",
+      "installArgs": "--mode unattended --unattendedmodeui none",
+      "uninstallArgs": "--mode unattended --unattendedmodeui none",
+      "notes": "Instalador BitRock do PostgreSQL 14 configurado em modo desassistido.",
+      "notesEn": "PostgreSQL 14 BitRock installer configured for unattended silent deployment."
+    },
+    "PostgreSQL.PostgreSQL.15": {
+      "processes": [
+        "pgAdmin4",
+        "psql"
+      ],
+      "namePattern": "PostgreSQL 15*",
+      "installArgs": "--mode unattended --unattendedmodeui none",
+      "uninstallArgs": "--mode unattended --unattendedmodeui none",
+      "notes": "Instalador BitRock do PostgreSQL 15 configurado em modo desassistido.",
+      "notesEn": "PostgreSQL 15 BitRock installer configured for unattended silent deployment."
+    },
+    "PostgreSQL.PostgreSQL.16": {
+      "processes": [
+        "pgAdmin4",
+        "psql"
+      ],
+      "namePattern": "PostgreSQL 16*",
+      "installArgs": "--mode unattended --unattendedmodeui none",
+      "uninstallArgs": "--mode unattended --unattendedmodeui none",
+      "notes": "Instalador BitRock do PostgreSQL 16 configurado em modo desassistido.",
+      "notesEn": "PostgreSQL 16 BitRock installer configured for unattended silent deployment."
+    },
+    "PostgreSQL.PostgreSQL.17": {
+      "processes": [
+        "pgAdmin4",
+        "psql"
+      ],
+      "namePattern": "PostgreSQL 17*",
+      "installArgs": "--mode unattended --unattendedmodeui none",
+      "uninstallArgs": "--mode unattended --unattendedmodeui none",
+      "notes": "Instalador BitRock do PostgreSQL 17 configurado em modo desassistido.",
+      "notesEn": "PostgreSQL 17 BitRock installer configured for unattended silent deployment."
     },
     "Postman.Postman": {
       "processes": [
@@ -1461,6 +1963,26 @@
       "removePrevious": false,
       "notes": "Instalador por usuário (Squirrel) que se atualiza sozinho.",
       "notesEn": "Per-user Squirrel installer that updates itself."
+    },
+    "Postman.PostmanAgent": {
+      "processes": [
+        "Postman Agent"
+      ],
+      "namePattern": "Postman Agent*"
+    },
+    "Proton.ProtonDrive": {
+      "processes": [
+        "ProtonDrive"
+      ],
+      "namePattern": "Proton Drive*",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
+    "Proton.ProtonMail": {
+      "processes": [
+        "Proton Mail"
+      ],
+      "namePattern": "Proton Mail*",
+      "uninstallArgs": "/S"
     },
     "Proton.ProtonVPN": {
       "processes": [
@@ -1514,13 +2036,6 @@
       "namePattern": "qBittorrent*",
       "uninstallArgs": "/S"
     },
-    "Rancher.Desktop": {
-      "processes": [
-        "Rancher Desktop"
-      ],
-      "namePattern": "Rancher Desktop*",
-      "uninstallArgs": "/S"
-    },
     "RARLab.WinRAR": {
       "processes": [
         "WinRAR"
@@ -1542,6 +2057,13 @@
       ],
       "namePattern": "Podman*"
     },
+    "RedHat.Podman-Desktop": {
+      "processes": [
+        "Podman Desktop"
+      ],
+      "namePattern": "Podman Desktop*",
+      "uninstallArgs": "/S"
+    },
     "RocketChat.RocketChat": {
       "processes": [
         "Rocket.Chat"
@@ -1549,7 +2071,7 @@
       "namePattern": "Rocket.Chat*",
       "uninstallArgs": "/S"
     },
-    "RoyalApps.RoyalTS": {
+    "RoyalApps.RoyalTS.6": {
       "processes": [
         "RoyalTS"
       ],
@@ -1559,14 +2081,16 @@
       "processes": [
         "RoyalTS"
       ],
-      "namePattern": "Royal TS V7*"
+      "namePattern": "Royal TS*"
     },
-    "RustDesk.RustDesk": {
+    "RProject.R": {
       "processes": [
-        "rustdesk"
+        "Rgui",
+        "Rterm",
+        "Rscript"
       ],
-      "namePattern": "RustDesk*",
-      "uninstallArgs": "--silent-uninstall"
+      "namePattern": "R for Windows*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
     },
     "Rustlang.Rustup": {
       "processes": [
@@ -1602,6 +2126,12 @@
       ],
       "namePattern": "Slack*"
     },
+    "Snowflake.SnowSQL": {
+      "processes": [
+        "snowsql"
+      ],
+      "namePattern": "Snowflake SnowSQL*"
+    },
     "SonicWall.NetExtender": {
       "processes": [
         "NEGui",
@@ -1616,6 +2146,14 @@
         "strwinclt"
       ],
       "namePattern": "Splashtop Business*"
+    },
+    "Splashtop.SplashtopStreamer": {
+      "processes": [
+        "SRManager",
+        "SRFeature",
+        "SRStreamer"
+      ],
+      "namePattern": "Splashtop Streamer*"
     },
     "Splashtop.SplashtopStreamer.Deployment.MSI": {
       "processes": [
@@ -1637,6 +2175,58 @@
       ],
       "namePattern": "SumatraPDF*",
       "uninstallArgs": "-uninstall -s"
+    },
+    "SUSE.RancherDesktop": {
+      "processes": [
+        "Rancher Desktop"
+      ],
+      "namePattern": "Rancher Desktop*"
+    },
+    "Synology.ActiveProtectAgent": {
+      "processes": [
+        "ActiveProtectAgent"
+      ],
+      "namePattern": "ActiveProtect Agent*"
+    },
+    "Synology.BeeDrive": {
+      "processes": [
+        "Synology BeeDrive"
+      ],
+      "namePattern": "BeeDrive*",
+      "uninstallArgs": "/S"
+    },
+    "Tableau.Desktop": {
+      "processes": [
+        "tableau"
+      ],
+      "namePattern": "Tableau*",
+      "installArgs": "/quiet /norestart ACCEPTEULA=1",
+      "uninstallArgs": "/uninstall /quiet /norestart",
+      "notes": "Inclui ACCEPTEULA=1 exigido pelo instalador WiX Burn do Tableau.",
+      "notesEn": "Includes ACCEPTEULA=1 required by the Tableau WiX Burn installer."
+    },
+    "Tableau.PrepBuilder": {
+      "processes": [
+        "Tableau Prep Builder"
+      ],
+      "namePattern": "Tableau Prep*",
+      "installArgs": "/quiet /norestart ACCEPTEULA=1",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
+    "Tableau.Reader": {
+      "processes": [
+        "tabreader"
+      ],
+      "namePattern": "Tableau Reader*",
+      "installArgs": "/quiet /norestart ACCEPTEULA=1",
+      "uninstallArgs": "/uninstall /quiet /norestart"
+    },
+    "TablePlus.TablePlus": {
+      "processes": [
+        "TablePlus"
+      ],
+      "namePattern": "TablePlus*",
+      "uninstallArgs": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
     },
     "Tailscale.Tailscale": {
       "processes": [
@@ -1683,6 +2273,20 @@
         "Fiddler Everywhere"
       ],
       "namePattern": "Fiddler Everywhere*"
+    },
+    "Termius.Termius": {
+      "processes": [
+        "Termius"
+      ],
+      "namePattern": "Termius*",
+      "uninstallArgs": "/S"
+    },
+    "TeXstudio.TeXstudio": {
+      "processes": [
+        "texstudio"
+      ],
+      "namePattern": "TeXstudio*",
+      "uninstallArgs": "/S"
     },
     "TheDocumentFoundation.LibreOffice": {
       "processes": [
@@ -1746,17 +2350,18 @@
       "checkVersion": false,
       "removePrevious": false
     },
-    "VMware.WorkstationPro": {
-      "processes": [
-        "vmware"
-      ],
-      "namePattern": "VMware Workstation*"
-    },
     "voidtools.Everything": {
       "processes": [
         "Everything"
       ],
       "namePattern": "Everything*",
+      "uninstallArgs": "/S"
+    },
+    "Waterfox.Waterfox": {
+      "processes": [
+        "waterfox"
+      ],
+      "namePattern": "Waterfox*",
       "uninstallArgs": "/S"
     },
     "Wazuh.WazuhAgent": {
@@ -1811,6 +2416,12 @@
       "notes": "Passe SERVER=ip-do-zabbix nos parâmetros adicionais do MSI.",
       "notesEn": "Pass SERVER=zabbix-ip in the extra MSI parameters."
     },
+    "ZeroTier.ZeroTierOne": {
+      "processes": [
+        "zerotier_desktop_ui"
+      ],
+      "namePattern": "ZeroTier One*"
+    },
     "Zoom.Zoom": {
       "processes": [
         "Zoom",
@@ -1829,18 +2440,20 @@
       "checkVersion": false,
       "removePrevious": false
     },
-    "Zoom.Zoom.Workplace": {
+    "Zoom.Zoom.VDI": {
       "processes": [
-        "Zoom"
+        "Zoom",
+        "CptHost"
       ],
-      "namePattern": "Zoom Workplace*"
+      "namePattern": "Zoom*",
+      "notes": "Edição VDI corporativa do Zoom Workplace para ambientes virtualizados (AVD, Citrix, Horizon).",
+      "notesEn": "Enterprise VDI edition of Zoom Workplace for virtualized desktops (AVD, Citrix, Horizon)."
     },
-    "Zotero.Zotero": {
+    "Zoom.ZoomRooms": {
       "processes": [
-        "zotero"
+        "ZoomRooms"
       ],
-      "namePattern": "Zotero*",
-      "uninstallArgs": "/S"
+      "namePattern": "Zoom Rooms*"
     }
   }
 }

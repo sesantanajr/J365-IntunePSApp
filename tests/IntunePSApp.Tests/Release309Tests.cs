@@ -20,17 +20,17 @@ namespace J365.IntunePSApp.Tests;
 public class Release309Tests
 {
     [Fact]
-    public void Version_is_3_0_9_everywhere()
+    public void Version_is_current_everywhere()
     {
         string root = Repo.Root;
         string csproj = File.ReadAllText(Path.Combine(root, "src", "IntunePSApp", "IntunePSApp.csproj"));
         string manifest = File.ReadAllText(Path.Combine(root, "src", "IntunePSApp", "app.manifest"));
-        Assert.Contains("<Version>3.0.9</Version>", csproj);
+        Assert.Contains("<Version>3.0.10</Version>", csproj);
         Assert.Contains("<AssemblyVersion>$(Version).0</AssemblyVersion>", csproj);
         Assert.Contains("<FileVersion>$(Version).0</FileVersion>", csproj);
         Assert.Contains("<CETCompat>true</CETCompat>", csproj);
-        Assert.Contains("version=\"3.0.9.0\"", manifest);
-        Assert.Equal("3.0.9", AppInfo.Version);
+        Assert.Contains("version=\"3.0.10.0\"", manifest);
+        Assert.Equal("3.0.10", AppInfo.Version);
         Assert.Contains("W11_25H2", PackageBuilder.MinimumOsOptions);
     }
 

@@ -1,10 +1,10 @@
 <p align="center"><a href="README.md">English</a> · <strong>Português (Brasil)</strong></p>
 
-<p align="center"><img src="docs/assets/hero-pt-BR.svg" alt="J365 IntunePSApp 3.0.9 — do instalador ao Intune, com controle em cada etapa" width="100%"></p>
+<p align="center"><img src="docs/assets/hero-pt-BR.svg" alt="J365 IntunePSApp 3.0.10 — do instalador ao Intune, com controle em cada etapa" width="100%"></p>
 
 <p align="center"><b>Menos tarefas repetitivas. Mais consistência nos seus pacotes.</b><br>Uma interface visual para preparar, personalizar, testar e publicar aplicativos Windows no Microsoft Intune.</p>
-<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.9/J365-IntunePSApp-3.0.9-win-x64.zip"><img src="docs/assets/download-pt-BR.svg" alt="Baixar J365 IntunePSApp 3.0.9 — Windows x64" width="400"></a></p>
-<p align="center"><a href="#novidades-309">Novidades da 3.0.9</a> · <a href="#recursos">Conheça os recursos</a> · <a href="docs/USER-GUIDE.pt-BR.md"><b>Manual de uso</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.9">Notas da versão</a></p>
+<p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip"><img src="docs/assets/download-pt-BR.svg" alt="Baixar J365 IntunePSApp 3.0.10 — Windows x64" width="400"></a></p>
+<p align="center"><a href="#novidades-3010">Novidades da 3.0.10</a> · <a href="#recursos">Conheça os recursos</a> · <a href="docs/USER-GUIDE.pt-BR.md"><b>Manual de uso</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/wiki"><b>Wiki (PT / EN)</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Notas da versão</a></p>
 <p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml"><img alt="Build and tests" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml/badge.svg"></a> <a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml/badge.svg"></a> <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-315CF5?style=flat-square"></a> <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0A5CA8?style=flat-square"></p>
 
 ## Seu próximo pacote começa aqui
@@ -15,7 +15,7 @@ Transforme um instalador MSI ou EXE — ou qualquer aplicativo do catálogo do w
 | --- | --- | --- |
 | Catálogo do winget e da Microsoft Store, análise de instaladores, sugestões de parâmetros silenciosos e deploy em lote. | Instalação silenciosa ou com notificação, logo, cores, mensagens e padrões reutilizáveis da sua empresa. | Revisão antes de gerar, testes, logs e proteção contra publicação de pacotes desatualizados. |
 
-<a href="docs/screenshots/pt-BR/home-dark.png"><img src="docs/screenshots/pt-BR/home-dark.png" alt="J365 IntunePSApp 3.0.9: banco de dados, pacotes, toolkit e conexão com o Intune num relance" width="100%"></a>
+<a href="docs/screenshots/pt-BR/home-dark.png"><img src="docs/screenshots/pt-BR/home-dark.png" alt="J365 IntunePSApp 3.0.10: banco de dados, pacotes, toolkit e conexão com o Intune num relance" width="100%"></a>
 
 **Um fluxo completo:** catálogo ou instalador → aplicativo → experiência → ações → desinstalação → detecção → visual → geração → teste → publicação. Cada tela está explicada no **[manual de uso](docs/USER-GUIDE.pt-BR.md)**.
 
@@ -26,11 +26,11 @@ Transforme um instalador MSI ou EXE — ou qualquer aplicativo do catálogo do w
 <a id="recursos"></a>
 ## Conheça o que você pode fazer
 
-Capturas reais da **3.0.9** com uma empresa demonstrativa (Contoso) e o MSI do 7-Zip, empacotado de verdade. Clique nas imagens para ampliar. A conexão com o Intune é um exemplo: nada foi publicado em um tenant.
+Capturas reais do fluxo da **3.0.10** com uma empresa demonstrativa (Contoso) e o MSI do 7-Zip, empacotado de verdade. Clique nas imagens para ampliar. A conexão com o Intune é um exemplo: nada foi publicado em um tenant.
 
 ### 01 · Encontre qualquer aplicativo
 
-Pesquise mais de 16,5 mil aplicativos do winget pelo nome, fabricante ou ID — com filtros rápidos (**Todos**, **Curados**, **MSI**, **EXE**), cada instalador, os parâmetros silenciosos que serão usados e **254 aplicativos corporativos curados pelo Jornada 365** — além da Microsoft Store ao vivo, pelo nome ou ID do produto. **Baixar e empacotar** confere o instalador pelo SHA256 e o abre no editor já preenchido.
+Pesquise mais de 16,5 mil aplicativos do winget pelo nome, fabricante ou ID — com filtros rápidos (**Todos**, **Curados**, **MSI**, **EXE**), cada instalador, os parâmetros silenciosos que serão usados e **338 aplicativos corporativos curados pelo Jornada 365** — além da Microsoft Store ao vivo, pelo nome ou ID do produto. **Baixar e empacotar** confere o instalador pelo SHA256 e o abre no editor já preenchido.
 
 <a href="docs/screenshots/pt-BR/catalog.png"><img src="docs/screenshots/pt-BR/catalog.png" alt="Busca no catálogo com instaladores, parâmetros silenciosos e curadoria" width="100%"></a>
 
@@ -108,6 +108,18 @@ O teste pode ser executado localmente ou no **Windows Sandbox**, quando disponí
 2. Abra **`J365.IntunePSApp.exe`** e conclua a preparação das ferramentas. O runtime está incluído; não é necessário instalar o SDK .NET.
 3. Escolha um instalador ou um aplicativo do catálogo, configure o projeto e revise antes de gerar — ou marque vários aplicativos (winget ou Microsoft Store) e faça o deploy de todos juntos. Valide em um grupo piloto antes de distribuir. O [manual de uso](docs/USER-GUIDE.pt-BR.md) percorre cada tela.
 
+<a id="novidades-3010"></a>
+## Novidades da 3.0.10 (Core mais assertivo e Wiki bilíngue)
+
+A 3.0.10 aprofunda a precisão dos motores de **instalação, desinstalação e detecção** para instaladores corporativos reais, mantendo o formato portátil de arquivo único (~70 MB):
+
+- **Inspeção profunda de tabelas MSI (`MsiReader.Inspect`):** lê as tabelas `Directory`, `Component`, `File` e `Shortcut` para preencher sozinho os **processos a fechar** e o **caminho portátil de detecção** (`%ProgramFiles%\...`), ajusta MSIs de escopo duplo (`ALLUSERS=1 MSIINSTALLPERUSER=""`), detecta MSIs por usuário e muda pacotes ocultos (`ARPSYSTEMCOMPONENT=1`) para detecção por *Código do produto*.
+- **Inteligência ampliada para instaladores `.exe`:** detecta o escopo de instaladores **Electron Builder NSIS** (`/S /allusers` para pacotes *Sistema* — impedindo que a instalação silenciosa caia no perfil `systemprofile` — e `/S /currentuser` + contexto *Usuário* para pacotes somente por usuário), diferencia **InstallShield MSI** de **InstallScript**, reconhece **BitRock InstallBuilder** (`--mode unattended --unattendedmodeui none`), **Qt Installer**, **Setup Factory**, **InstallAware** e **Wise**, e analisa cabeçalhos **7-Zip SFX** (`RunProgram` e Adobe Reader SFX).
+- **Resolução automática de transformações `.mst`:** resolve arquivos `.mst` relativos em `TRANSFORMS="corp.mst"` nas pastas `Files\` e `SupportFiles\` via `Start-ADTMsiProcess -Transforms`, eliminando o erro `1624` do Windows Installer.
+- **Desinstalação assertiva nos endpoints:** reconhece entradas MSI ocultas no registro (sem `WindowsInstaller = 1`, mas chamando `msiexec.exe {GUID}` no `UninstallString`), preserva `/allusers` e `/currentuser` na remoção de apps Electron NSIS (eliminando falhas `69001`/`69002` onde `/S` sozinho deixava a cópia em `HKLM`), reconhece **WiX Burn**, **BitRock**, **Qt**, **Install4j**, **Velopack**, **Squirrel** e **Chromium (`--force-uninstall`)**, e isola cópias `HKLM` em pacotes de contexto *Usuário*.
+- **Detecção resiliente e comparação unificada de versões:** trata de forma idêntica em C# e PowerShell versões Win32 com vírgula (`2, 5, 1, 0`), atualizações `21.0.5_11`, metadados SemVer (`1.2.3+2026` == `1.2.3`) e pré-lançamentos numéricos naturais (`1.0-rc10` > `1.0-rc2`); resgata `DisplayVersion` vazio no registro lendo a versão do executável em `DisplayIcon` ou do arquivo composto; adiciona o botão **Procurar...** na etapa 6 generalizando caminhos locais para `%ProgramFiles%`.
+- **Validação pré-build, CLI `--analyze`, diagnósticos do Intune, 338 apps curados e Wiki bilíngue:** bloqueia `msiexec /i` colado em propriedades MSI, alerta `.mst` ausente e divergências `x86`/`x64` vs `ProgramFiles`; adiciona `J365.IntunePSApp.exe --analyze <instalador>` em JSON e novas flags no `--build`; explica os códigos `0x87D30065`, `1601`, `1624`, `1625` e `1639` no *Status no Intune*; amplia a curadoria para **338 aplicativos corporativos verificados**; e estreia a **[Wiki bilíngue no GitHub](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
+
 <a id="novidades-309"></a>
 ## Novidades da 3.0.9 (ajuste fino)
 
@@ -157,13 +169,13 @@ A 2.8 trouxe a substituição (uma versão nova, grupo a grupo) e o status de in
 
 ## Evolução com qualidade
 
-Cada release passa por **549 testes automatizados** no Windows (scripts gerados validados pelo Windows PowerShell 5.1, empacotamento, detecção incluindo `RegistryAndFile`, comparação de versões pré-lançamento, códigos de retorno personalizados, as 23 ações prontas, a assinatura e a verificação de scripts, a extração segura de `.zip`/`.7z`, a publicação de ponta a ponta contra um Microsoft Graph simulado, o status de instalação e a exportação CSV, a leitura da Microsoft Store, o planejamento do lote e os kits `.j365batch.json`, as 254 entradas curadas, os idiomas), além da análise **CodeQL** e da renderização do editor, das configurações, da conexão, da publicação, do status e do lote nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
+Cada release passa por **570+ testes automatizados** no Windows (scripts gerados validados pelo Windows PowerShell 5.1, empacotamento, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, comparação de versões SemVer/Win32/pré-lançamento, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas, a assinatura e a verificação de scripts, a extração segura de `.zip`/`.7z`, a publicação de ponta a ponta contra um Microsoft Graph simulado, o status de instalação e a exportação CSV, a leitura da Microsoft Store, o planejamento do lote e os kits `.j365batch.json`, as 338 entradas curadas, os idiomas), além da análise **CodeQL** e da renderização do editor, das configurações, da conexão, da publicação, do status e do lote nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
 
 Projetos antigos continuam legíveis. Atualizar o editor não altera automaticamente aplicativos já publicados no tenant. A identificação da revisão acompanha novos pacotes; regenere os antigos para recebê-la.
 
 **Compatibilidade:** editor WPF/.NET 10 para Windows x64. A arquitetura ARM64 nos pacotes não equivale a um editor nativo ARM64. Parâmetros silenciosos, detecção e reinício dependem do instalador e precisam de teste. A publicação em tenant real (pacotes e apps da Microsoft Store) deve ser validada com um grupo piloto.
 
-**Assinatura:** as releases ainda não têm assinatura Authenticode (a 3.0.9 também não). Consulte a [política de assinatura de código](#política-de-assinatura-de-código-code-signing-policy) abaixo e as [orientações de assinatura](docs/SIGNING.md) se uma política do Windows bloquear a execução; o mesmo guia mostra como assinar os scripts dos seus pacotes com o seu próprio certificado.
+**Assinatura:** as releases ainda não têm assinatura Authenticode (a 3.0.10 também não). Consulte a [política de assinatura de código](#política-de-assinatura-de-código-code-signing-policy) abaixo e as [orientações de assinatura](docs/SIGNING.md) se uma política do Windows bloquear a execução; o mesmo guia mostra como assinar os scripts dos seus pacotes com o seu próprio certificado.
 
 ## Política de assinatura de código (Code signing policy)
 
@@ -177,9 +189,9 @@ As releases assinadas começam na primeira versão publicada depois que o projet
 
 ## Documentação e comunidade
 
-[Manual de uso](docs/USER-GUIDE.pt-BR.md) · [Novidades por versão](CHANGELOG.md) · [Análise técnica](docs/QUALITY.md) · [Publicação no Intune](docs/INTUNE-PUBLISH.md) · [Compilar](docs/BUILDING.md) · [Arquitetura / Architecture](docs/ARCHITECTURE.md)
+[Manual de uso](docs/USER-GUIDE.pt-BR.md) · [Wiki (PT / EN)](https://github.com/sesantanajr/J365-IntunePSApp/wiki) · [Novidades por versão](CHANGELOG.md) · [Análise técnica](docs/QUALITY.md) · [Publicação no Intune](docs/INTUNE-PUBLISH.md) · [Compilar](docs/BUILDING.md) · [Arquitetura / Architecture](docs/ARCHITECTURE.md)
 
-[Contribuir](CONTRIBUTING.md) · [Relatar um problema](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.9/SHA256SUMS.txt)
+[Contribuir](CONTRIBUTING.md) · [Relatar um problema](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/SHA256SUMS.txt)
 
 ---
 

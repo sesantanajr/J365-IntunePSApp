@@ -2,6 +2,41 @@
 
 All notable changes to J365 IntunePSApp. Versions follow [Semantic Versioning](https://semver.org).
 
+## 3.0.10 - 2026-12-06
+
+A core accuracy and reliability overhaul across installation, uninstallation, detection, installer inspection, catalog switch synthesis, package validation, CLI automation, Intune error diagnostics, and the curated enterprise database (now 338 verified applications), accompanied by a complete bilingual GitHub Wiki (English and Português).
+
+### Added
+
+- **Deep MSI layout inspection (`MsiReader.Inspect`):** reads the `Directory`, `Component`, `File`, and `Shortcut` tables of `.msi` packages to automatically populate **processes to close** (filtering out uninstaller/updater helpers) and **portable detection file paths** (`%ProgramFiles%\...`, `%ProgramFiles(x86)%\...`, `%LocalAppData%\...`) for `File` and `RegistryAndFile` rules. Automatically handles dual-scope MSIs (`ALLUSERS=2` + `MSIINSTALLPERUSER=1` -> `ALLUSERS=1 MSIINSTALLPERUSER=""`), per-user MSIs (switches to `User` context), and `ARPSYSTEMCOMPONENT=1` hidden packages (switches detection to `ProductCode`).
+- **Expanded EXE framework intelligence (`InstallerAnalyzer` & `Get-J365SilentSwitches`):**
+  - **Electron Builder NSIS scope awareness:** inspects binary stubs for `/allusers` vs `/currentuser` (`onlyCurrentUser`), applying `/S /allusers` for `System` packages (preventing silent installs from landing in `C:\Windows\System32\config\systemprofile\AppData\Local\Programs`) and switching per-user-only Electron packages to `User` context with `/S /currentuser`.
+  - **InstallShield MSI vs InstallScript differentiation:** distinguishes MSI-backed InstallShield wrappers (`/s /v"/qn REBOOT=ReallySuppress"`) from pure InstallScript setups (`/s` with `setup.iss` guidance).
+  - **BitRock InstallBuilder** (`--mode unattended --unattendedmodeui none` for install and uninstall), **Qt Installer Framework**, **Setup Factory**, **InstallAware**, **Wise Installer**, and **Chromium `--force-uninstall`** recognition.
+  - **7-Zip SFX header parser:** reads `;!@Install@!UTF-8! ... ;!@InstallEnd@!` configuration blocks, automatically applies silent switches for Adobe Reader SFX archives, and displays the inner `RunProgram`/`ExecuteFile` command in analysis notes.
+- **MSI `.mst` transform path resolution (`ScriptGenerator.SplitMsiTransforms`):** extracts relative `TRANSFORMS="corp.mst;region.mst"` entries from MSI arguments and passes them via `Start-ADTMsiProcess -Transforms @(...)`, resolving each `.mst` in `Files\` or `SupportFiles\` so transforms added under *Extra files* never fail with Windows Installer error `1624`.
+- **Headless `--analyze` CLI command & richer `--build` flags:**
+  - `J365.IntunePSApp.exe --analyze <installer.msi|installer.exe> [--out <file>]` inspects an installer and outputs technology, hashes, catalog match, install/uninstall commands, processes, detection settings, package mark, notes, warnings, and validation errors as JSON.
+  - `--build` now accepts `--mode Silent|Notify`, `--company <name>`, `--existing RemoveAll|KeepNewer|InstallOver`, and `--reinstall` directly for single-installer CI/CD runs.
+- **Step 6 Detection File browser & auto-suggestion:** added a **Browse...** button on Step 6 that automatically generalizes local paths to `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%LocalAppData%`, `%ProgramData%`, etc., and auto-suggests the installed main executable when switching to `File` or `RegistryAndFile` detection. Step 5 *Show matches on this PC* now shows the exact silent removal method recognized (`Yes (MSI)`, `Yes (Inno Setup)`, `Yes (NSIS)`, `Yes (BitRock InstallBuilder)`, etc.).
+- **Pre-build validation safeguards (`PackageBuilder.Validate`):** blocks pasted `msiexec /i` commands inside MSI property fields, catches missing `.mst` transform files referenced in `TRANSFORMS=`, rejects wildcards/slashes in `ProductCode` detection keys, and warns when an EXE's filename is repeated in `InstallArgs` or when `x86`/`x64` architecture conflicts with `%ProgramFiles%` vs `%ProgramFiles(x86)%`.
+- **Expanded *Status in Intune* error hints (`IntuneAppStatus`):** actionable bilingual explanations for `0x87D30065` (staging download timeout), `1601` (`0x80070641` Windows Installer service unavailable), `1624` (`0x80070658` `.mst` transform error), `1625` (`0x80070659` blocked by policy/AppLocker), and `1639` (`0x80070667` invalid MSI argument).
+- **Curated catalog expanded to 338 verified enterprise applications (`catalog/curated.json`):** removed 16 stale/renamed winget IDs and added 100+ verified enterprise packages (PostgreSQL 14–17, Cursor, Tableau, Posit RStudio/Positron/Quarto, R, JetBrains CLion/PhpStorm/RustRover, AWS/Azure agents, Citrix LTSR, Podman, Rancher Desktop, Grafana Alloy, OEM fleet tools, security/VPN clients) with zero dead IDs and zero ARP display-name mismatches.
+- **Bilingual GitHub Wiki (English & Português):** comprehensive documentation covering getting started, the 8-step packaging workflow, the install/uninstall/detection core engine, ready-made actions, batch kits, Intune publishing & supersedence, script signing, CLI automation, error codes, and architecture.
+
+### Fixed
+
+- **Assertive uninstallation on endpoints (`RemovalHelpers`):**
+  - **Hidden MSI ARP entries:** custom `Uninstall` keys without `WindowsInstaller = 1` whose `UninstallString` invokes `msiexec.exe` with `{GUID}` are now recognized and removed cleanly via `Start-ADTMsiProcess -Action 'Uninstall' -ProductCode`.
+  - **Electron Builder NSIS machine uninstalls:** `Remove-J365InstalledCopy` and `Get-J365SilentSwitches` preserve `/allusers` and `/currentuser` from `UninstallString` when running `.exe` uninstallers — fixing `69001`/`69002` failures where `/S` alone looked in `SYSTEM`'s `HKCU` and left the `HKLM` installation intact.
+  - **Per-user package `HKLM` isolation:** `Get-J365InstalledCopies` filters out machine-wide `HKLM` entries when `InstallBehavior` is `User` so non-elevated user deployments do not fail attempting to uninstall administrator-owned copies.
+  - **Adaptive removal polling:** `Wait-J365CopiesRemoved` uses progressive backoff (`1s -> 2s -> 4s -> 5s`) instead of fixed 2-second polling.
+- **Assertive version comparison across C# and PowerShell (`VersionUtil`, `CatalogBuilder`, `DetectionScript`, `DeployScript`, `Publish-ToIntune.ps1`):**
+  - Normalizes Win32 comma-separated versions (`"2, 5, 1, 0"` -> `"2.5.1.0"`), Java/vendor `digit_digit` updates (`"21.0.5_11"` > `"21.0.5_9"`), strips SemVer `+build` metadata (`"1.2.3+2026"` == `"1.2.3"` instead of being misread as a pre-release older than `"1.2.3"`), and compares pre-release suffixes with natural numeric ordering (`"1.0-rc10"` > `"1.0-rc2"`).
+- **Blank `DisplayVersion` rescue in detection (`DetectionScript`):** when an installer registers an ARP entry with an empty `DisplayVersion`, `Registry`, `ProductCode`, and `RegistryAndFile` detection automatically rescue the version from the composite `$FilePath` or the main executable in `DisplayIcon` instead of failing version checks.
+- **Catalog switch synthesis (`CatalogService`):** uses `NestedInstallerType` (`nt`) when `InstallerType == "exe"`, falls back to `SilentWithProgress` (`swp`) when `Silent` (`sw`) is empty, strips pasted `msiexec /i <file>` tokens from winget MSI manifests, and returns `/uninstall /quiet /norestart` for WiX `burn` packages in `UninstallArgsFor`.
+- **Dependencies updated:** `Microsoft.NET.Test.Sdk` 18.12.0, `xunit.runner.visualstudio` 4.0.1, `YamlDotNet` 18.1.0, and GitHub Actions (`checkout@v7`, `setup-dotnet@v6`, `upload-artifact@v7`, `attest-build-provenance@v4`, `codeql-action@v4`).
+
 ## 3.0.9 - 2026-12-03
 
 A fine-tuning of 3.0.8: it keeps what 3.0.8 added to packages and to Intune (the five new actions, name-and-file detection, the publishing options, the script check, script signing, the 254 curated applications), takes back what did not belong in a packaging tool, and fixes script signing, the version of the toolkit and the firewall actions.

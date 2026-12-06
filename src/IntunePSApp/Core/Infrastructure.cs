@@ -585,8 +585,9 @@ namespace J365.IntunePSApp.Core
     public static class VersionUtil
     {
         /// <summary>
-        /// Compares versions the way winget does: dot-separated parts, numeric prefix first, then the text suffix
-        /// ("1.0" is newer than "1.0-beta"; missing parts count as zero).
+        /// Compares versions the way winget and Windows installers number them: dot-separated parts (comma-separated Win32
+        /// resource versions and Java/build digit_digit updates normalized to dots, SemVer +build metadata ignored), numeric
+        /// prefix first, then pre-release suffix with natural number ordering ("1.0" &gt; "1.0-rc10" &gt; "1.0-rc2").
         /// </summary>
         public static int Compare(string a, string b)
         {
@@ -600,23 +601,52 @@ namespace J365.IntunePSApp.Core
                 if (na != nb) return na.CompareTo(nb);
                 if (sa.Length == 0 && sb.Length > 0) return 1;
                 if (sa.Length > 0 && sb.Length == 0) return -1;
-                int c = string.Compare(sa, sb, StringComparison.OrdinalIgnoreCase);
+                int c = CompareSuffix(sa, sb);
                 if (c != 0) return c;
             }
             return 0;
         }
 
         /// <summary>
-        /// Drops a prefix that is not part of the number, as winget does: "v2.7.6" is 2.7.6 and "b12532" is 12532.
-        /// Only when a digit comes before the first dot ("beta.1" is left alone).
+        /// Normalizes Win32 comma versions ("2, 5, 1, 0" -&gt; "2.5.1.0"), drops SemVer "+build" metadata ("1.2.3+2026" -&gt; "1.2.3"),
+        /// turns numeric update separators into dots ("21.0.5_11" -&gt; "21.0.5.11"), and strips leading non-digit prefixes ("v2.7.6" -&gt; "2.7.6").
         /// </summary>
         internal static string Normalize(string version)
         {
             string v = (version ?? "").Trim();
+            int plus = v.IndexOf('+');
+            if (plus >= 0) v = v[..plus].TrimEnd();
+            if (v.IndexOf(',') >= 0) v = Regex.Replace(v, @"(?<=\d),\s*(?=\d)", ".");
+            if (v.IndexOf('_') >= 0) v = Regex.Replace(v, @"(?<=\d)_+(?=\d)", ".");
             int digit = -1;
             for (int i = 0; i < v.Length; i++) if (char.IsDigit(v[i])) { digit = i; break; }
             int dot = v.IndexOf('.');
             return digit > 0 && (dot < 0 || digit < dot) ? v.Substring(digit) : v;
+        }
+
+        internal static int CompareSuffix(string a, string b)
+        {
+            int ia = 0, ib = 0;
+            while (ia < a.Length && ib < b.Length)
+            {
+                bool da = char.IsDigit(a[ia]), db = char.IsDigit(b[ib]);
+                if (da && db)
+                {
+                    int sa = ia, sb = ib;
+                    while (ia < a.Length && char.IsDigit(a[ia])) ia++;
+                    while (ib < b.Length && char.IsDigit(b[ib])) ib++;
+                    long.TryParse(a.AsSpan(sa, Math.Min(ia - sa, 18)), out long na);
+                    long.TryParse(b.AsSpan(sb, Math.Min(ib - sb, 18)), out long nb);
+                    if (na != nb) return na.CompareTo(nb);
+                }
+                else
+                {
+                    char ca = char.ToUpperInvariant(a[ia]), cb = char.ToUpperInvariant(b[ib]);
+                    if (ca != cb) return ca.CompareTo(cb);
+                    ia++; ib++;
+                }
+            }
+            return a.Length.CompareTo(b.Length);
         }
 
         private static void Split(string part, out long number, out string suffix)

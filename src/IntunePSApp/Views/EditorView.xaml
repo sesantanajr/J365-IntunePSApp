@@ -477,7 +477,11 @@
                 </StackPanel>
                 <StackPanel x:Name="PnlDetFile">
                   <TextBlock Text="{l:T Ed_DetFile}" Style="{StaticResource Label}"/>
-                  <TextBox x:Name="TxtDetFile"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBox x:Name="TxtDetFile"/>
+                    <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="DetFileBrowse_Click"/>
+                  </Grid>
                   <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_DetFileHint}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">

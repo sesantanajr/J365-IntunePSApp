@@ -211,6 +211,26 @@ namespace J365.IntunePSApp.Core
                 string name = Path.GetFileName(f.TrimEnd('\\'));
                 if (!extraNames.Add(name)) v.Errors.Add(T("Val_ExtraDuplicate", name));
             }
+            if (s.InstallerType == "MSI" && !string.IsNullOrWhiteSpace(s.InstallArgs))
+            {
+                if (Regex.IsMatch(s.InstallArgs, @"(?i)(?:^|\s)(?:msiexec(?:\.exe)?|[/-](?:i|x|package|uninstall))(?:$|\s)"))
+                    v.Errors.Add(T("Val_MsiFullCommand"));
+                string instDir = hasInstaller ? Path.GetDirectoryName(Path.GetFullPath(s.InstallerPath)) : null;
+                foreach (var mst in ScriptGenerator.SplitMsiTransforms(s.InstallArgs).RelativeTransforms)
+                {
+                    bool inFiles = s.IncludeInstallerFolder && instDir != null && File.Exists(Path.Combine(instDir, mst));
+                    bool inSupport = extraNames.Contains(Path.GetFileName(mst));
+                    if (!inFiles && !inSupport) v.Errors.Add(T("Val_MsiTransformMissing", mst));
+                }
+            }
+            else if (s.InstallerType == "EXE" && hasInstaller && !string.IsNullOrWhiteSpace(s.InstallArgs))
+            {
+                string firstToken = CatalogService.Switches(s.InstallArgs).FirstOrDefault()?.Trim('"') ?? "";
+                string instName = Path.GetFileName(s.InstallerPath);
+                if (instName.Length > 0 && (string.Equals(firstToken, instName, StringComparison.OrdinalIgnoreCase)
+                    || firstToken.EndsWith("\\" + instName, StringComparison.OrdinalIgnoreCase)))
+                    v.Warnings.Add(T("Val_Warn_ExeNameInArgs", instName));
+            }
             foreach (var a in s.Actions)
             {
                 v.Errors.AddRange(ActionCatalog.Validate(a));
@@ -230,17 +250,16 @@ namespace J365.IntunePSApp.Core
                     break;
                 case "ProductCode":
                     if (string.IsNullOrWhiteSpace(s.MsiProductCode)) v.Errors.Add(T("Val_DetCode"));
+                    else if (s.MsiProductCode.IndexOfAny(new[] { '\\', '/', '*', '?' }) >= 0) v.Errors.Add(T("Val_DetCodeInvalid", s.MsiProductCode.Trim()));
                     break;
                 case "File":
                     if (string.IsNullOrWhiteSpace(s.DetectionFilePath)) v.Errors.Add(T("Val_DetFile"));
-                    else if (s.InstallBehavior != "User" && Regex.IsMatch(s.DetectionFilePath, "%(LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|HOMEPATH)%", RegexOptions.IgnoreCase))
-                        v.Warnings.Add(T("Val_Warn_DetUserPath"));
+                    else ValidateDetectionFileWarnings(s, v);
                     break;
                 case "RegistryAndFile":
                     if (Regex.Replace(s.DetectionNamePattern ?? "", @"[\*\?\s]", "").Length < 2) v.Errors.Add(T("Val_DetName"));
                     if (string.IsNullOrWhiteSpace(s.DetectionFilePath)) v.Errors.Add(T("Val_DetFile"));
-                    else if (s.InstallBehavior != "User" && Regex.IsMatch(s.DetectionFilePath, "%(LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|HOMEPATH)%", RegexOptions.IgnoreCase))
-                        v.Warnings.Add(T("Val_Warn_DetUserPath"));
+                    else ValidateDetectionFileWarnings(s, v);
                     break;
                 default: v.Errors.Add(T("Val_DetUnknown")); break;
             }
@@ -257,6 +276,16 @@ namespace J365.IntunePSApp.Core
             // The reinstall lives in the mark: without it, the option would change nothing.
             if (s.ForceReinstall && !s.DetectionRequireMark) v.Warnings.Add(T("Val_Warn_ReinstallNeedsMark"));
             return v;
+        }
+
+        private static void ValidateDetectionFileWarnings(PackageSettings s, ValidationResult v)
+        {
+            if (s.InstallBehavior != "User" && Regex.IsMatch(s.DetectionFilePath, "%(LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|HOMEPATH)%", RegexOptions.IgnoreCase))
+                v.Warnings.Add(T("Val_Warn_DetUserPath"));
+            if (string.Equals(s.AppArch, "x86", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(s.DetectionFilePath.Trim(), @"^%ProgramFiles%\\", RegexOptions.IgnoreCase))
+                v.Warnings.Add(T("Val_Warn_DetX86ProgramFiles"));
+            else if (string.Equals(s.AppArch, "x64", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(s.DetectionFilePath.Trim(), @"^%ProgramFiles\(x86\)%\\", RegexOptions.IgnoreCase))
+                v.Warnings.Add(T("Val_Warn_DetX64ProgramFilesX86"));
         }
 
         /// <summary>
