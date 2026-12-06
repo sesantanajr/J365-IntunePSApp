@@ -24,7 +24,9 @@ Welcome to the official **J365 IntunePSApp 3.0.10** documentation wiki! / Bem-vi
 8. **[Publishing to Intune & Supersedence](Publishing-to-Intune-and-Supersedence.md)** — PKCE & TPM certificate auth, Graph uploads, assignments, supersedence & Status in Intune
 9. **[Script Signing & App Control](Script-Signing-and-App-Control.md)** — Authenticode SHA-256 signing, `.cer` export, OMA-URI Trusted Publishers & WDAC
 10. **[CLI & CI/CD Automation](CLI-and-Automation.md)** — `--analyze`, `--build`, `--batch`, `--audit`, `--catalog-search` & pipeline examples
-11. **[Troubleshooting & Error Codes](Troubleshooting-and-Error-Codes.md)** — Complete Intune, MSI & PSADT v4 error code dictionary and logs
+11. **[Architecture & Security Model](Architecture-and-Security.md)** — Engine internals, PowerShell AST validation, supply-chain & zero-secret auth
+12. **[Troubleshooting & Error Codes](Troubleshooting-and-Error-Codes.md)** — Complete Intune, MSI & PSADT v4 error code dictionary and logs
+13. **[FAQ](FAQ.md)** — Common questions & answers for Intune administrators
 
 </td>
 <td width="50%" valign="top">
@@ -41,7 +43,9 @@ Welcome to the official **J365 IntunePSApp 3.0.10** documentation wiki! / Bem-vi
 8. **[Publicação no Intune e Substituição](Publicacao-no-Intune-e-Substituicao.md)** — Conexão PKCE e certificado TPM, Graph, atribuições, supersedence e Status no Intune
 9. **[Assinatura de Scripts e App Control](Assinatura-de-Scripts-e-App-Control.md)** — Assinatura Authenticode SHA-256, exportação `.cer`, OMA-URI Editores Confiáveis e WDAC
 10. **[Linha de Comando e Automação](Linha-de-Comando-e-Automacao.md)** — `--analyze`, `--build`, `--batch`, `--audit`, `--catalog-search` e exemplos de CI/CD
-11. **[Solução de Problemas e Códigos de Erro](Solucao-de-Problemas-e-Codigos-de-Erro.md)** — Dicionário completo de erros do Intune, MSI e PSADT v4 e localização de logs
+11. **[Arquitetura e Segurança](Arquitetura-e-Seguranca.md)** — Estrutura interna do motor, validação AST PowerShell, cadeia de suprimentos e zero segredos
+12. **[Solução de Problemas e Códigos de Erro](Solucao-de-Problemas-e-Codigos-de-Erro.md)** — Dicionário completo de erros do Intune, MSI e PSADT v4 e localização de logs
+13. **[Perguntas Frequentes (FAQ)](Perguntas-Frequentes.md)** — Respostas rápidas às dúvidas mais comuns de administradores Intune
 
 </td>
 </tr>
@@ -65,6 +69,8 @@ flowchart LR
 
 ## Quick Links / Links Rápidos
 
-- **Latest Release (v3.0.10):** [Download Portable x64 ZIP](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest)
+- **Download v3.0.10 (Windows x64 Portable):** [J365-IntunePSApp-3.0.10-win-x64.zip](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip)
+- **Release Notes:** [v3.0.10 on GitHub](https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10)
+- **User Manual (Illustrated):** [English](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/docs/USER-GUIDE.md) · [Português](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/docs/USER-GUIDE.pt-BR.md)
 - **Repository:** [sesantanajr/J365-IntunePSApp](https://github.com/sesantanajr/J365-IntunePSApp)
 - **Author:** [Sérgio Sant'Ana Junior](https://www.linkedin.com/in/sergiosantanacloud/) · [Jornada 365](https://jornada365.cloud)

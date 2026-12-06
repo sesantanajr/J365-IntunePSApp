@@ -28,10 +28,10 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 |---|---|
 | `Models.cs` | `AppInfo` (product identity), `PackageSettings`, `PackageAction`, `AppConfig`, catalog model. |
 | `Infrastructure.cs` | `AppPaths` (portable vs. installed data folder), `Log`, `ConfigStore`, `Http` (retries, stall timeout, hash check), small helpers (`Names`, `VersionUtil`). |
-| `CatalogService.cs` | Loads, updates and searches the database; picks the best installer; maps winget metadata to silent switches. |
-| `InstallerAnalyzer.cs` | Reads an installer: MSI properties, EXE technology (Inno, NSIS, Burn...), signature, database match. |
-| `ActionCatalog.cs` | The ready-made actions: definition (fields), validation and the PSADT/PowerShell code each one generates. |
-| `ScriptGenerator.cs` | Generates `Invoke-AppDeployToolkit.ps1` from the toolkit template, patches `config.psd1` / `strings.psd1`, writes the detection script. |
+| `CatalogService.cs` | Loads, updates and searches the database; picks the best installer; maps winget metadata (including `NestedInstallerType` and `SilentWithProgress`) to silent switches. |
+| `InstallerAnalyzer.cs` | Reads an installer: deep MSI properties/scope/layout, EXE technology (Inno, NSIS + Electron `/allusers`/`/currentuser`, WiX Burn, InstallShield MSI vs InstallScript, BitRock, Qt, Install4j, Velopack, Squirrel, 7-Zip SFX header), signature, database match, and `--analyze` JSON output. |
+| `ActionCatalog.cs` | The 23 ready-made actions: definition (fields), validation and the PSADT/PowerShell code each one generates. |
+| `ScriptGenerator.cs` | Generates `Invoke-AppDeployToolkit.ps1` from the toolkit template (including `.mst` transform resolution, hidden MSI and Electron scope-aware uninstallation), patches `config.psd1` / `strings.psd1`, writes the pure-ASCII detection script (with blank `DisplayVersion` rescue). |
 | `PackageBuilder.cs` | Orchestrates a build, validates settings, knows the package layout, loads/migrates projects. |
 | `IntuneWinBuilder.cs` | Creates and validates `.intunewin` (Microsoft's tool, or the built-in implementation of the same format). |
 | `SummaryWriter.cs` | The Intune instructions (HTML and text). |
@@ -42,7 +42,7 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 | `AppUpdater.cs` | Updates the application while it is open: reads the latest GitHub release, downloads the zip, checks it against `SHA256SUMS.txt`, puts the new executable in place of the running one and restarts. |
 | `InstallService.cs` | Optional per-user installation (also over an installed copy that is open), shortcuts, uninstall. |
 | `Integrations.cs` | Windows Sandbox: state of the Windows feature (ready, open, turned off, not in this edition), enabling it with DISM, the `.wsb` configuration and the result of the test. Launcher of the publishing script. |
-| `Native.cs`, `ImageTools.cs` | P/Invoke (MSI, WinVerifyTrust, icons) and image work: the icon of an installer, of the program an `.msi` installs (read from its cabinet with `expand.exe`) or of the copy installed on the computer. Generic setup icons (Inno Setup, WiX Burn, NSIS stock icons; `Resources/GenericSetupIcons.txt`) are recognised by a 16x16 thumbnail and never used. |
+| `Native.cs`, `ImageTools.cs` | P/Invoke (`MsiReader.Inspect` walking `Directory`/`Component`/`File`/`Shortcut` tables, `WinVerifyTrust`, icons) and image work: the icon of an installer, of the program an `.msi` installs (read from its cabinet with `expand.exe`) or of the copy installed on the computer. Generic setup icons (Inno Setup, WiX Burn, NSIS stock icons; `Resources/GenericSetupIcons.txt`) are recognised by a 16x16 thumbnail and never used. |
 | `BatchPackager.cs` | Batch packaging of several applications of the database with shared settings, N+1 background installer prefetching, CSV export and `.j365batch.json` deployment kits. |
 | `IntuneAppStatus.cs` | The install status of a published app (2.8, expanded in 3.0.7): the app, its assignments (with saved Entra group labels) and supersedence, and the device install report, read page by page from the report functions of Intune (`@odata.nextLink` included), or exported (`DeviceInstallStatusByApp`) when no function answers, with interactive filtering and CSV export. |
 | `SecurityAuditor.cs` | Script check: rules J365-SEC001 to SEC007 over PowerShell text (the code of a *PowerShell script* action, a generated script, `--audit`) for what antivirus engines treat as malicious (`Invoke-Expression`, encoded commands, changes to Defender or App Control, downloads run as code), what fails under SYSTEM (`HKCU` outside `Invoke-ADTAllUsersRegistryAction`) and passwords in clear text. The text is only read, never run. |

@@ -13,7 +13,9 @@
 - [Intune Publishing & Supersedence](Publishing-to-Intune-and-Supersedence.md)
 - [Script Signing & App Control](Script-Signing-and-App-Control.md)
 - [CLI & Automation](CLI-and-Automation.md)
+- [Architecture & Security](Architecture-and-Security.md)
 - [Troubleshooting & Error Codes](Troubleshooting-and-Error-Codes.md)
+- [FAQ](FAQ.md)
 
 ---
 
@@ -28,4 +30,6 @@
 - [Publicação e Substituição](Publicacao-no-Intune-e-Substituicao.md)
 - [Assinatura e App Control](Assinatura-de-Scripts-e-App-Control.md)
 - [Linha de Comando (CLI)](Linha-de-Comando-e-Automacao.md)
+- [Arquitetura e Segurança](Arquitetura-e-Seguranca.md)
 - [Solução de Problemas e Erros](Solucao-de-Problemas-e-Codigos-de-Erro.md)
+- [Perguntas Frequentes (FAQ)](Perguntas-Frequentes.md)

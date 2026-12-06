@@ -35,9 +35,9 @@ To use a database you built yourself: *Settings > Application database > Import 
 | `src/IntunePSApp` | The application (WPF, .NET 10). `Core` has no UI code; `Views` are the pages; `Resources` holds the two language files and the scripts copied to each package. |
 | `tests/IntunePSApp.Tests` | xUnit tests. |
 | `tools/CatalogBuilder` | Console tool that builds the application database from winget-pkgs. |
-| `catalog/curated.json` | Curated knowledge (254 enterprise apps) merged into the database (and embedded in the executable). |
-| `.github/workflows` | `build.yml` (tests, release, source package, attestation), `codeql.yml` (code analysis), `catalog.yml` (daily database) and `screenshots.yml` (the captures of the documentation). |
-| `docs` | Documentation, cover and screenshots. |
+| `catalog/curated.json` | Curated knowledge (338 enterprise apps) merged into the database (and embedded in the executable). |
+| `.github/workflows` | `build.yml` (tests, release, source package, attestation), `codeql.yml` (code analysis), `catalog.yml` (daily database), `screenshots.yml` (documentation captures) and `wiki.yml` (syncs `docs/wiki/` to the GitHub Wiki). |
+| `docs` | Documentation, bilingual Wiki mirror (`docs/wiki`), cover and screenshots. |
 
 ## Notes
 
@@ -88,9 +88,9 @@ Para usar um banco de dados gerado por você: *Configurações > Banco de dados 
 | `src/IntunePSApp` | O aplicativo (WPF, .NET 10). `Core` não tem código de interface; `Views` são as páginas; `Resources` guarda os dois arquivos de idioma e os scripts copiados para cada pacote. |
 | `tests/IntunePSApp.Tests` | Testes xUnit. |
 | `tools/CatalogBuilder` | Ferramenta de console que gera o banco de dados a partir do winget-pkgs. |
-| `catalog/curated.json` | Curadoria (254 aplicativos corporativos) mesclada ao banco de dados (e embutida no executável). |
-| `.github/workflows` | `build.yml` (testes, release, pacote de código-fonte, atestado), `codeql.yml` (análise do código), `catalog.yml` (banco de dados diário) e `screenshots.yml` (as capturas da documentação). |
-| `docs` | Documentação, capa e capturas de tela. |
+| `catalog/curated.json` | Curadoria (338 aplicativos corporativos) mesclada ao banco de dados (e embutida no executável). |
+| `.github/workflows` | `build.yml` (testes, release, pacote de código-fonte, atestado), `codeql.yml` (análise do código), `catalog.yml` (banco de dados diário), `screenshots.yml` (capturas da documentação) e `wiki.yml` (sincroniza `docs/wiki/` com a Wiki do GitHub). |
+| `docs` | Documentação, espelho da Wiki bilíngue (`docs/wiki`), capa e capturas de tela. |
 
 ## Observações
 

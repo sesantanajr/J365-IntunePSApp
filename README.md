@@ -4,7 +4,7 @@
 
 <p align="center"><b>Fewer repetitive tasks. More consistent deployment packages.</b><br>A visual workspace to prepare, customize, test and publish Windows applications to Microsoft Intune.</p>
 <p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.10 — Windows x64" width="400"></a></p>
-<p align="center"><a href="#new-in-3010">What's new in 3.0.10</a> · <a href="#features">Explore the features</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="docs/wiki/Home.md"><b>Wiki (EN / PT)</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Release notes</a></p>
+<p align="center"><a href="#new-in-3010">What's new in 3.0.10</a> · <a href="#features">Explore the features</a> · <a href="docs/USER-GUIDE.md"><b>User manual</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/wiki"><b>Wiki (EN / PT)</b></a> · <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Release notes</a></p>
 <p align="center"><a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml"><img alt="Build and tests" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/build.yml/badge.svg"></a> <a href="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://github.com/sesantanajr/J365-IntunePSApp/actions/workflows/codeql.yml/badge.svg"></a> <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-315CF5?style=flat-square"></a> <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0A5CA8?style=flat-square"></p>
 
 ## Your next deployment package starts here
@@ -19,9 +19,15 @@ Turn an MSI or EXE installer — or any application of the winget catalog and th
 
 **One complete workflow:** catalog or installer → application → experience → actions → uninstall → detection → branding → build → test → publish. Every screen is explained in the **[user manual](docs/USER-GUIDE.md)**.
 
-## User manual
+## User manual & Official Wiki
 
 **[Open the user manual](docs/USER-GUIDE.md)**: every screen, step by step and with captures — installation and first run, the catalog (winget and Microsoft Store), the eight steps of the editor, tests, connecting and publishing to Intune, supersedence, the install status, batch deploy, settings, updating the application, the command line and troubleshooting. *Em português: [Manual de uso](docs/USER-GUIDE.pt-BR.md).*
+
+**[Open the Official Bilingual Wiki (English & Português)](https://github.com/sesantanajr/J365-IntunePSApp/wiki)** — deep technical guides for administrators and automation engineers:
+
+| English Wiki Guides | Guias da Wiki em Português |
+| --- | --- |
+| [Getting Started](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Getting-Started) · [Catalog & Installer Analysis](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Catalog-and-Installer-Analysis) · [8-Step Workflow](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Packaging-Workflow) · [Install & Uninstall Engine](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Install-and-Uninstall-Engine) · [Detection & Package Mark](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Detection-Rules-and-Package-Mark) · [23 Ready-Made Actions](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Ready-Made-Actions) · [Batch & Kits](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Batch-Packaging-and-Kits) · [Intune Publishing & Supersedence](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Publishing-to-Intune-and-Supersedence) · [Script Signing & App Control](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Script-Signing-and-App-Control) · [CLI & Automation](https://github.com/sesantanajr/J365-IntunePSApp/wiki/CLI-and-Automation) · [Architecture & Security](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Architecture-and-Security) · [Troubleshooting & Error Codes](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Troubleshooting-and-Error-Codes) · [FAQ](https://github.com/sesantanajr/J365-IntunePSApp/wiki/FAQ) | [Início Rápido](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Inicio-Rapido) · [Catálogo e Análise](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Catalogo-e-Analise-de-Instaladores) · [Fluxo em 8 Etapas](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Fluxo-de-Empacotamento) · [Motor de Instalação e Remoção](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Motor-de-Instalacao-e-Desinstalacao) · [Detecção e Marca do Pacote](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Regras-de-Deteccao-e-Marca-do-Pacote) · [23 Ações Prontas](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Acoes-Prontas) · [Lote e Kits](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Empacotamento-em-Lote-e-Kits) · [Publicação e Substituição](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Publicacao-no-Intune-e-Substituicao) · [Assinatura e App Control](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Assinatura-de-Scripts-e-App-Control) · [Linha de Comando](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Linha-de-Comando-e-Automacao) · [Arquitetura e Segurança](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Arquitetura-e-Seguranca) · [Solução de Problemas e Erros](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Solucao-de-Problemas-e-Codigos-de-Erro) · [FAQ](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Perguntas-Frequentes) |
 
 <a id="features"></a>
 ## Explore the features
@@ -168,7 +174,7 @@ Test locally or in **Windows Sandbox**, where available, with results and logs. 
 2.8 brought supersedence (a new version, group by group) and the install status in Intune; 2.7, update checks that work on company networks and the [user manual](docs/USER-GUIDE.md). All changes: [CHANGELOG](CHANGELOG.md).
 ## Quality as the product evolves
 
-Every release passes **570+ automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile` and blank `DisplayVersion` rescue, SemVer/Win32/pre-release version comparison, custom return codes, `.mst` transforms, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, the publication end to end against a local stand-in of Microsoft Graph, the install status and CSV export, the Microsoft Store parsing, batch planning and `.j365batch.json` kits, 338 curated entries, localization) plus **CodeQL** analysis and interface checks that render the editor, settings, connection, publishing, status and batch windows in both languages and themes. See the [quality review](docs/QUALITY.md).
+Every release passes **584 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile` and blank `DisplayVersion` rescue, SemVer/Win32/pre-release version comparison, custom return codes, `.mst` transforms, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, the publication end to end against a local stand-in of Microsoft Graph, the install status and CSV export, the Microsoft Store parsing, batch planning and `.j365batch.json` kits, 338 curated entries, localization) plus **CodeQL** analysis and interface checks that render the editor, settings, connection, publishing, status and batch windows in both languages and themes. See the [quality review](docs/QUALITY.md).
 
 Existing projects remain readable. Updating the editor does not change existing tenant applications. New packages carry a revision record; regenerate legacy packages to create one.
 
@@ -188,7 +194,7 @@ Signed releases start with the first version published after the project is acce
 
 ## Documentation & community
 
-[User manual](docs/USER-GUIDE.md) · [Wiki (EN / PT)](docs/wiki/Home.md) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
+[User manual](docs/USER-GUIDE.md) · [Wiki (EN / PT)](https://github.com/sesantanajr/J365-IntunePSApp/wiki) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
 
 [Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/SHA256SUMS.txt)
 
