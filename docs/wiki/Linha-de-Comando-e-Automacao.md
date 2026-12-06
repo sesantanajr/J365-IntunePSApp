@@ -1,6 +1,17 @@
-<p align="right"><a href="CLI-and-Automation.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="CLI-and-Automation.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Linha de Comando (CLI) e Automação CI/CD
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 10: Linha de Comando e Automação CI/CD**
+
+# 10. Linha de Comando e Automação CI/CD
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/packages.png" alt="Biblioteca de pacotes e projetos .j365 reutilizáveis" width="100%"></p>
+
+> [!TIP]
+> **Inspecione Instaladores em Scripts PowerShell:** Execute `J365.IntunePSApp.exe --analyze <instalador> | ConvertFrom-Json` para obter em JSON os parâmetros silenciosos, escopo MSI, `ProductCode`, processos a fechar e regra de detecção sem abrir interface gráfica.
+
+---
 
 O `J365.IntunePSApp.exe` oferece uma interface completa de linha de comando para scripts, tarefas agendadas e esteiras de CI/CD (GitHub Actions, Azure DevOps, GitLab CI).
 
@@ -76,3 +87,9 @@ J365.IntunePSApp.exe --uninstall --purge --quiet     # Remove instalação e dad
 ```
 
 Opções globais: `--lang en|pt-BR`, `--version`, `--help`.
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 9. Assinatura de Scripts e App Control](Assinatura-de-Scripts-e-App-Control.md) | [Início da Wiki](Inicio-PT.md) | [11. Arquitetura e Modelo de Segurança →](Arquitetura-e-Seguranca.md) |

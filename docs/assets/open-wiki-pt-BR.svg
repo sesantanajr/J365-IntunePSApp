@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="88" viewBox="0 0 380 88" role="img" aria-labelledby="title desc">
+  <title id="title">WIKI E MANUAL DE USO</title>
+  <desc id="desc">13 Capítulos  •  Português e Inglês</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#16284c"/>
+      <stop offset="100%" stop-color="#0b1730"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5e87d6" stop-opacity="0.8"/>
+      <stop offset="100%" stop-color="#264073" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="4" width="378" height="83" rx="18" fill="#071226" opacity=".26"/>
+  <rect x="1" y="1" width="378" height="80" rx="17" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.2"/>
+  <rect x="18" y="17" width="48" height="48" rx="13" fill="#315cf5" fill-opacity=".20" stroke="#7395ff" stroke-opacity=".50"/>
+  <g fill="none" stroke="#9ec0ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31 30h8a4 4 0 0 1 4 4v18a3 3 0 0 0-3-3h-9V30zM53 30h-8a4 4 0 0 0-4 4v18a3 3 0 0 1 3-3h9V30z"/>
+  </g>
+  <text x="82" y="35" fill="#ffffff" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="700">WIKI E MANUAL DE USO</text>
+  <text x="82" y="56" fill="#bfd3f6" font-family="Segoe UI,Arial,sans-serif" font-size="13">13 Guias Técnicos  •  PT-BR · EN</text>
+  <path d="m352 34 7 7-7 7" fill="none" stroke="#9ec0ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,6 +1,17 @@
-<p align="right"><a href="Architecture-and-Security.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Architecture-and-Security.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Arquitetura e Modelo de Segurança
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 11: Arquitetura e Modelo de Segurança**
+
+# 11. Arquitetura e Modelo de Segurança
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/about.png" alt="Detalhes de arquitetura e versão do J365 IntunePSApp" width="100%"></p>
+
+> [!NOTE]
+> **Scripts Auxiliares 100% ASCII:** `Detection_<App>.ps1`, `Publish-ToIntune.ps1` e `Sandbox-Test.ps1` codificam acentos como `[char]0xXXXX` para que o Windows PowerShell 5.1 nunca interprete incorretamente UTF-8 sem BOM em diferentes localidades do Windows.
+
+---
 
 O **J365 IntunePSApp** separa estritamente a interface gráfica (`Views/`) do motor de empacotamento (`Core/`), validado a cada alteração por **584 testes automatizados no Windows** e análise estática **CodeQL**.
 
@@ -59,3 +70,9 @@ flowchart TB
    - Login delegado com **PKCE** e cache protegido por **DPAPI** para o usuário atual do Windows.
    - Modo certificado com chave privada RSA-2048 **não exportável selada no TPM** do computador (assinando declarações JWT PS256 curtas — sem *client secrets*).
 6. **Consistência de Revisão (`PackageRevision`):** o `build-revision.json` registra a impressão digital das opções geradas; qualquer edição bloqueia testes e publicação até que o pacote seja regerado.
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 10. Linha de Comando e Automação CI/CD](Linha-de-Comando-e-Automacao.md) | [Início da Wiki](Inicio-PT.md) | [12. Solução de Problemas e Códigos de Erro →](Solucao-de-Problemas-e-Codigos-de-Erro.md) |

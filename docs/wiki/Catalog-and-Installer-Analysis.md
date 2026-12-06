@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Catalogo-e-Analise-de-Instaladores.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Catalogo-e-Analise-de-Instaladores.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Catalog & Installer Analysis
+> [Wiki Home](Home.md) › **Chapter 2: Catalog & Deep Installer Analysis**
+
+# 2. Catalog & Deep Installer Analysis
+
+<table><tr><td width="50%"><b>16,700+ Winget &amp; 338 Curated Apps</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/catalog.png" alt="Catalog search and curated switches" width="100%"></td><td width="50%"><b>Step 1 — Automatic Installer Inspection</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/installer.png" alt="Installer analysis step" width="100%"></td></tr></table>
+
+> [!IMPORTANT]
+> **Never Guesses Under SYSTEM:** If an `.exe` wrapper cannot be positively matched to a known silent switch (curated database, winget manifest, or binary signature), J365 IntunePSApp leaves the argument field explicit for you to verify rather than risking a hung UI dialog on managed devices.
+
+---
 
 J365 IntunePSApp combines three layers of intelligence whenever you pick an application or drop a local `.msi` / `.exe` file:
 
@@ -53,3 +64,9 @@ Unlike basic wrappers that only read `ProductCode` and `ProductVersion`, version
 - **Catalog Switch Synthesis (`CatalogService`):** resolves `NestedInstallerType` (`nt`) when `Type == "exe"`, falls back to `SilentWithProgress` (`swp`) when `Silent` (`sw`) is empty, and strips accidentally pasted `msiexec /i` prefixes from community manifests.
 - **338 Curated Enterprise Apps (`catalog/curated.json`):** verified against live ARP `DisplayName` entries — providing exact processes to close, wildcard uninstall/detection patterns, custom EULA flags (e.g., Adobe Reader, Tableau, PostgreSQL), `removePrevious: false` for self-updating apps (Chrome, Brave, Citrix), and `neverRemove: true` for shared runtimes (Edge, WebView2, VC++ Redistributables, .NET Desktop Runtimes).
 - **Microsoft Store Live Integration:** search by name or Store ID (e.g., `9PM860492SZD`) to publish directly to Intune as *Microsoft Store app (new)* (`winGetApp` via Graph beta), managed automatically by Intune without `.intunewin` packaging.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 1. Getting Started & First Run](Getting-Started.md) | [Wiki Home](Home.md) | [3. 8-Step Packaging Workflow →](Packaging-Workflow.md) |

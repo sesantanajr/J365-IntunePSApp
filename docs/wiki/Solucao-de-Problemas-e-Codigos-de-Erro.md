@@ -1,6 +1,17 @@
-<p align="right"><a href="Troubleshooting-and-Error-Codes.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Troubleshooting-and-Error-Codes.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Solução de Problemas e Dicionário de Códigos de Erro
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 12: Solução de Problemas e Códigos de Erro**
+
+# 12. Solução de Problemas e Códigos de Erro
+
+<table><tr><td width="50%"><b>Status no Intune e Dicas de Erro</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/status.png" alt="Explicação de erros no Status no Intune" width="100%"></td><td width="50%"><b>Diagnóstico de Conexão</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/connect-failed.png" alt="Diagnóstico de falha de conexão" width="100%"></td></tr></table>
+
+> [!TIP]
+> **Clique nos Cartões para Filtrar:** Na janela **Status no Intune**, clique em **Com falha**, **Instalados** ou **Pendentes** (ou filtre por dispositivo, usuário ou código hexadecimal) e exporte um relatório CSV RFC 4180 pronto para chamados.
+
+---
 
 ## Onde Ficam os Logs
 
@@ -49,3 +60,9 @@
 | **`0x87D1041C`** | **Não detectado após instalar.** O instalador retornou `0`, mas o `Detection_<App>.ps1` não encontrou o app. Confira o nome em *Ver correspondências neste PC*, a arquitetura (`%ProgramFiles%` vs `%ProgramFiles(x86)%`) ou a confiança do certificado se `EnforceSignatureCheck` estiver ativo. |
 | **`0x87D30065`** | **Tempo esgotado no download do `.intunewin`.** Verifique estabilidade da rede, limites de proxy ou Delivery Optimization no dispositivo. |
 | **`0x87D30067`** | **Falha ao descriptografar ou preparar o `.intunewin`.** Republique o pacote ou verifique inspeção SSL / cache de proxy corrompendo blocos do Azure Storage. |
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 11. Arquitetura e Modelo de Segurança](Arquitetura-e-Seguranca.md) | [Início da Wiki](Inicio-PT.md) | [13. Perguntas Frequentes (FAQ) →](Perguntas-Frequentes.md) |

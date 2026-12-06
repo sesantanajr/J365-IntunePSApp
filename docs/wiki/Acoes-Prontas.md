@@ -1,6 +1,17 @@
-<p align="right"><a href="Ready-Made-Actions.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Ready-Made-Actions.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Ações Prontas (23) e Verificação de Scripts
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 6: 23 Ações Prontas e Auditoria de Scripts**
+
+# 6. 23 Ações Prontas e Auditoria de Scripts
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/actions.png" alt="Etapa 4 — 23 ações prontas do PSAppDeployToolkit 4 e arquivos extras" width="100%"></p>
+
+> [!NOTE]
+> **Registro de Usuário em Pacotes SYSTEM:** Use a ação **Definir valor no registro de todos os usuários** (`SetAllUsersRegistry`) em vez de gravar direto em `HKCU:` — ela utiliza o `Invoke-ADTAllUsersRegistryAction` do PSADT 4 para aplicar em sessões ativas, perfis descarregados (`NTUSER.DAT`) e no perfil padrão.
+
+---
 
 A etapa 4 do editor oferece **23 ações prontas** (`ActionCatalog.cs`) que geram código nativo do **PSAppDeployToolkit v4** e PowerShell 5.1 sem precisar programar, distribuídas em quatro fases:
 
@@ -79,3 +90,9 @@ O botão **Verificar script** (ou `J365.IntunePSApp.exe --audit`) analisa seus s
 - **`J365-SEC005`:** senha em texto claro (`ConvertTo-SecureString -AsPlainText`)
 - **`J365-SEC006`:** escrita em `HKCU` sob `SYSTEM` fora de `Invoke-ADTAllUsersRegistryAction` / `-SID`
 - **`J365-SEC007`:** pausa improvisada com `cmd /c ping -n`
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 5. Regras de Detecção e Marca do Pacote](Regras-de-Deteccao-e-Marca-do-Pacote.md) | [Início da Wiki](Inicio-PT.md) | [7. Empacotamento em Lote e Kits Reutilizáveis →](Empacotamento-em-Lote-e-Kits.md) |

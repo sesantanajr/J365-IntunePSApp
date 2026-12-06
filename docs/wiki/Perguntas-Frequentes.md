@@ -1,6 +1,17 @@
-<p align="right"><a href="FAQ.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="FAQ.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Perguntas Frequentes (FAQ)
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 13: Perguntas Frequentes (FAQ)**
+
+# 13. Perguntas Frequentes (FAQ)
+
+<table><tr><td width="50%"><b>Identidade Visual Corporativa</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/company.png" alt="Padrões da empresa" width="100%"></td><td width="50%"><b>Políticas Padrão de Novos Pacotes</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/defaults.png" alt="Padrões de pacotes" width="100%"></td></tr></table>
+
+> [!NOTE]
+> Tem alguma dúvida ou cenário corporativo específico? [Abra uma issue no GitHub](https://github.com/sesantanajr/J365-IntunePSApp/issues) anexando a saída de `J365.IntunePSApp.exe --analyze <instalador>`.
+
+---
 
 ### O J365 IntunePSApp precisa de administrador no computador do técnico?
 **Não.** Analisar instaladores, usar o catálogo, gerar arquivos `.intunewin`, assinar scripts com certificado do usuário e publicar no Microsoft Intune funcionam sem elevação. Direitos de administrador só são pedidos se você clicar em *Testar instalação / desinstalação* na própria máquina ou instalar o recurso opcional Windows Sandbox.
@@ -22,3 +33,9 @@ O aplicativo aciona automaticamente seu **empacotador `.intunewin` interno** (`I
 
 ### Por que o SmartScreen ou o Smart App Control avisam ao abrir o executável?
 As releases públicas são compiladas pelo GitHub Actions com builds determinísticos, `SHA256SUMS.txt` e atestado criptográfico de procedência do GitHub enquanto o processo gratuito de assinatura de código aberto na SignPath Foundation está em aprovação. No SmartScreen, confira o SHA-256 e clique em *Mais informações › Executar assim mesmo*; para detalhes sobre App Control, consulte [Assinatura de Scripts e App Control](Assinatura-de-Scripts-e-App-Control.md).
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 12. Solução de Problemas e Códigos de Erro](Solucao-de-Problemas-e-Codigos-de-Erro.md) | [Início da Wiki](Inicio-PT.md) | — |

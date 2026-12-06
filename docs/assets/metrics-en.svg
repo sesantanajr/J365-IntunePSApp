@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="114" viewBox="0 0 1080 114" role="img" aria-labelledby="t">
+  <title id="t">J365 IntunePSApp v3.0.10 Key Capabilities</title>
+  <defs>
+    <linearGradient id="stripBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1c38"/>
+      <stop offset="50%" stop-color="#0a1529"/>
+      <stop offset="100%" stop-color="#102142"/>
+    </linearGradient>
+    <linearGradient id="stripRim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#315cf5" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#58c9fa" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.50"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="1078" height="112" rx="18" fill="url(#stripBg)" stroke="url(#stripRim)" stroke-width="1.2"/>
+  <g stroke="#223863" stroke-width="1">
+    <line x1="216" y1="22" x2="216" y2="92"/>
+    <line x1="432" y1="22" x2="432" y2="92"/>
+    <line x1="648" y1="22" x2="648" y2="92"/>
+    <line x1="864" y1="22" x2="864" y2="92"/>
+  </g>
+  <text x="108" y="48" text-anchor="middle" fill="#7aa2ff" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">16,700+</text>
+  <text x="108" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">Winget &amp; Store Apps</text>
+  <text x="108" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">Daily Link Check • SHA-256</text>
+
+  <text x="324" y="48" text-anchor="middle" fill="#58c9fa" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">338 Apps</text>
+  <text x="324" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">Curated Enterprise DB</text>
+  <text x="324" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">Silent Switches • ARP • Processes</text>
+
+  <text x="540" y="48" text-anchor="middle" fill="#a78bfa" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">23 Actions</text>
+  <text x="540" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">PSAppDeployToolkit 4</text>
+  <text x="540" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">Registry • Firewall • Certs • Fonts</text>
+
+  <text x="756" y="48" text-anchor="middle" fill="#fbbf24" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">584 Tests</text>
+  <text x="756" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">Windows CI &amp; CodeQL</text>
+  <text x="756" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">PS 5.1 AST • Graph Mock • UI</text>
+
+  <text x="972" y="48" text-anchor="middle" fill="#34d399" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">~70 MB</text>
+  <text x="972" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">Portable .NET 10 x64</text>
+  <text x="972" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">Zero SDK • Script Signing</text>
+</svg>

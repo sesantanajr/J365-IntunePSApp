@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Inicio-Rapido.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Inicio-Rapido.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Getting Started
+> [Wiki Home](Home.md) › **Chapter 1: Getting Started & First Run**
+
+# 1. Getting Started & First Run
+
+<table><tr><td width="50%"><b>First-Run Tool Preparation</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/setup.png" alt="First-run tool setup" width="100%"></td><td width="50%"><b>Main Workspace (Dark Theme)</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp workspace" width="100%"></td></tr></table>
+
+> [!TIP]
+> **Zero SDK Required:** `J365.IntunePSApp.exe` bundles the complete `.NET 10` runtime inside a single ~70 MB portable executable. Extract the ZIP anywhere and run it directly — no administrator privileges are required to build `.intunewin` packages.
+
+---
 
 **J365 IntunePSApp** is a self-contained Windows x64 application built on **.NET 10 / WPF** that turns `.msi` and `.exe` installers into standardized **PSAppDeployToolkit v4** Win32 packages for **Microsoft Intune**.
 
@@ -33,3 +44,9 @@ On first launch (or via `J365.IntunePSApp.exe --setup`), three components are pr
 
 - **In-app:** **Settings › General › Check now** reads `SHA256SUMS.txt` directly from `github.com` (bypassing the 60 req/hr shared-IP GitHub REST API rate limit on corporate NATs), verifies the SHA-256 of the new release ZIP, replaces the executable in place, and restarts seamlessly.
 - **CLI:** `J365.IntunePSApp.exe --update --check` (returns exit code `10` when an update is available) or `J365.IntunePSApp.exe --update`.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| — | [Wiki Home](Home.md) | [2. Catalog & Deep Installer Analysis →](Catalog-and-Installer-Analysis.md) |

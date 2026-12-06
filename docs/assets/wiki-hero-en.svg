@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="216" viewBox="0 0 1080 216" role="img" aria-labelledby="t d">
+  <title id="t">J365 IntunePSApp Official Wiki &amp; Technical Manual</title>
+  <desc id="d">Complete administration, packaging, detection, and Microsoft Intune publishing handbook</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07152b"/>
+      <stop offset="55%" stop-color="#0f2347"/>
+      <stop offset="100%" stop-color="#1b3f8b"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="85%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#4e7bff" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#4e7bff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="15%" cy="88%" r="42%">
+      <stop offset="0%" stop-color="#58c9fa" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#58c9fa" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="1078" height="214" rx="22" fill="url(#bg)" stroke="#3c61a8" stroke-opacity="0.70" stroke-width="1.2"/>
+  <rect x="1" y="1" width="1078" height="214" rx="22" fill="url(#glow1)"/>
+  <rect x="1" y="1" width="1078" height="214" rx="22" fill="url(#glow2)"/>
+  <!-- Decorative Intune package cube & shield motif on right -->
+  <g transform="translate(946,108)" fill="none">
+    <circle r="68" stroke="#7aa2ff" stroke-opacity="0.25" stroke-width="1.5"/>
+    <circle r="48" stroke="#58c9fa" stroke-opacity="0.42" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <rect x="-28" y="-28" width="56" height="56" rx="15" fill="#315cf5" fill-opacity="0.24" stroke="#8fb3ff" stroke-width="1.6"/>
+    <path d="m-16 -8 16-8 16 8v18l-16 8-16-8zM-16 -8l16 8 16-8M0 0v18" stroke="#e4efff" stroke-width="2.3" stroke-linejoin="round"/>
+  </g>
+  <!-- Top pill badge -->
+  <rect x="44" y="32" width="268" height="28" rx="14" fill="#315cf5" fill-opacity="0.28" stroke="#789dff" stroke-opacity="0.60"/>
+  <text x="178" y="50.5" text-anchor="middle" fill="#dce8ff" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.8">OFFICIAL WIKI • VERSION 3.0.10</text>
+  <!-- Headline -->
+  <text x="44" y="104" fill="#ffffff" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="35" font-weight="800" letter-spacing="-0.4">J365 IntunePSApp Technical Wiki</text>
+  <text x="44" y="136" fill="#bfd2f2" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="15.5" font-weight="400">From MSI/EXE &amp; winget analysis to PSAppDeployToolkit 4 scripts, resilient detection, and Microsoft Intune publishing.</text>
+  <!-- Bottom micro-tags -->
+  <g font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12" font-weight="600" fill="#dce8ff">
+    <rect x="44" y="158" width="154" height="28" rx="8" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="121" y="176.5" text-anchor="middle">PSAppDeployToolkit 4</text>
+    <rect x="208" y="158" width="138" height="28" rx="8" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="277" y="176.5" text-anchor="middle">338 Curated Apps</text>
+    <rect x="356" y="158" width="142" height="28" rx="8" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="427" y="176.5" text-anchor="middle">23 Ready Actions</text>
+    <rect x="508" y="158" width="136" height="28" rx="8" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="576" y="176.5" text-anchor="middle">Intune Graph API</text>
+    <rect x="654" y="158" width="112" height="28" rx="8" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.16"/>
+    <text x="710" y="176.5" text-anchor="middle">EN • PT-BR</text>
+  </g>
+</svg>

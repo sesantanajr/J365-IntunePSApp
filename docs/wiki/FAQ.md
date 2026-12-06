@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Perguntas-Frequentes.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Perguntas-Frequentes.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Frequently Asked Questions (FAQ)
+> [Wiki Home](Home.md) › **Chapter 13: Frequently Asked Questions (FAQ)**
+
+# 13. Frequently Asked Questions (FAQ)
+
+<table><tr><td width="50%"><b>Reusable Company Branding</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/company.png" alt="Company branding defaults" width="100%"></td><td width="50%"><b>Default Package Policies</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/defaults.png" alt="Default package policies" width="100%"></td></tr></table>
+
+> [!NOTE]
+> Have a question or enterprise installer scenario not covered here? [Open an issue on GitHub](https://github.com/sesantanajr/J365-IntunePSApp/issues) with the output of `J365.IntunePSApp.exe --analyze <installer>`.
+
+---
 
 ### Does J365 IntunePSApp require administrator rights on my technician PC?
 **No.** Analysing installers, searching the catalog, building `.intunewin` packages, signing scripts with a `CurrentUser` certificate, and publishing to Microsoft Intune all run as a standard user. Elevation is only requested if you run *Test install / Test uninstall* on your own PC or enable the optional Windows Sandbox feature.
@@ -22,3 +33,9 @@ J365 IntunePSApp automatically falls back to its **built-in `.intunewin` package
 
 ### Why did SmartScreen or Smart App Control warn about `J365.IntunePSApp.exe`?
 Public releases up to `3.0.10` are built deterministically on GitHub Actions with SHA-256 checksums and GitHub Build Provenance Attestations, while open-source Authenticode signing via SignPath Foundation is pending approval. On SmartScreen, verify `SHA256SUMS.txt` and choose *More info › Run anyway*; for WDAC / Smart App Control details, see [Script Signing & App Control](Script-Signing-and-App-Control.md).
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 12. Troubleshooting & Error Code Dictionary](Troubleshooting-and-Error-Codes.md) | [Wiki Home](Home.md) | — |

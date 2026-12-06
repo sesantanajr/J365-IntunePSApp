@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Linha-de-Comando-e-Automacao.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Linha-de-Comando-e-Automacao.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Command Line (CLI) & CI/CD Automation
+> [Wiki Home](Home.md) › **Chapter 10: CLI & CI/CD Automation**
+
+# 10. CLI & CI/CD Automation
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/packages.png" alt="Package library and reusable .j365 projects" width="100%"></p>
+
+> [!TIP]
+> **Inspect Before Packaging in Pipelines:** Run `J365.IntunePSApp.exe --analyze <installer>` in PowerShell (`ConvertFrom-Json`) to inspect silent switches, MSI scope, `ProductCode`, processes to close, and detection metadata without opening a window.
+
+---
 
 `J365.IntunePSApp.exe` includes a full headless CLI for scripting, scheduled tasks, and CI/CD pipelines (GitHub Actions, Azure DevOps, GitLab CI).
 
@@ -77,3 +88,9 @@ J365.IntunePSApp.exe --uninstall --purge --quiet     # Remove per-user copy + da
 ```
 
 Global options: `--lang en|pt-BR`, `--version`, `--help`.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 9. Script Signing & App Control](Script-Signing-and-App-Control.md) | [Wiki Home](Home.md) | [11. Architecture & Security Model →](Architecture-and-Security.md) |

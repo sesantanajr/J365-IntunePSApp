@@ -1,6 +1,17 @@
-<p align="right"><a href="Detection-Rules-and-Package-Mark.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Detection-Rules-and-Package-Mark.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Regras de Detecção e Marca do Pacote
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 5: Regras de Detecção e Marca do Pacote**
+
+# 5. Regras de Detecção e Marca do Pacote
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/detection.png" alt="Etapa 6 — Regras de detecção, botão Procurar e teste local" width="100%"></p>
+
+> [!TIP]
+> **Teste Antes de Gerar:** Use o botão **Testar neste computador** na etapa 6 (e o botão **Procurar...**, que generaliza automaticamente `C:\Program Files\...` para `%ProgramFiles%\...`) para validar sua regra na hora.
+
+---
 
 No Microsoft Intune, toda a decisão de instalar, validar o sucesso pós-instalação ou desinstalar um aplicativo Win32 depende da regra de detecção. O J365 IntunePSApp gera **scripts PowerShell 5.1 100% ASCII puros** (`Detection_<App>.ps1`), garantindo que caracteres acentuados (`ã`, `ç`, `é`) funcionem em qualquer página de código ANSI do Windows.
 
@@ -49,3 +60,9 @@ Com **Exigir a marca deste pacote** (recomendado, ligado por padrão):
    - `HKCU:\Software\J365\IntunePSApp\Apps\<AppId>` (pacotes `Usuário`)
 2. **Por que usar:** Onde o aplicativo foi instalado manualmente ou por outra ferramenta (sem suas ações/políticas), não há marca: o Intune considera *não instalado*, executa o pacote, limpa a cópia antiga conforme a etapa 5 e grava a marca.
 3. **Reinstalação forçada (`ReinstallRound`):** Ligar *Reinstalar também onde o app já está instalado* (etapa 5) grava o identificador da rodada (`ReinstallRound`) na marca e no script de detecção, fazendo o Intune reinstalar o pacote uma única vez em todos os dispositivos atribuídos.
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 4. Motor de Instalação e Desinstalação](Motor-de-Instalacao-e-Desinstalacao.md) | [Início da Wiki](Inicio-PT.md) | [6. 23 Ações Prontas e Auditoria de Scripts →](Acoes-Prontas.md) |

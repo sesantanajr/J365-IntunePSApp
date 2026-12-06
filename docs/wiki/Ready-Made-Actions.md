@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Acoes-Prontas.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Acoes-Prontas.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Ready-Made Actions (23) & Script Auditing
+> [Wiki Home](Home.md) › **Chapter 6: 23 Ready-Made Actions & Script Audit**
+
+# 6. 23 Ready-Made Actions & Script Audit
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/actions.png" alt="Step 4 — 23 ready-made PSAppDeployToolkit 4 actions and extra files" width="100%"></p>
+
+> [!NOTE]
+> **Per-User Settings From a SYSTEM Package:** Use **Set user registry value (all users)** (`SetAllUsersRegistry`) instead of writing to `HKCU:` directly — it leverages PSAppDeployToolkit 4's `Invoke-ADTAllUsersRegistryAction` to update signed-in users, unloaded `NTUSER.DAT` hives, and the Default user profile.
+
+---
 
 Step 4 of the editor includes **23 ready-made actions** (`ActionCatalog.cs`) that compile directly into idiomatic **PSAppDeployToolkit v4** and PowerShell 5.1 commands across four lifecycle phases:
 
@@ -81,3 +92,9 @@ Clicking **Check script** in the editor or running `J365.IntunePSApp.exe --audit
 - **`J365-SEC005`:** Cleartext credentials (`ConvertTo-SecureString -AsPlainText`)
 - **`J365-SEC006`:** Writing to `HKCU:` / `HKCU\` under `SYSTEM` outside `Invoke-ADTAllUsersRegistryAction` / `-SID`
 - **`J365-SEC007`:** Malware-like `cmd /c ping -n` sleep loops
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 5. Detection Rules & Package Mark](Detection-Rules-and-Package-Mark.md) | [Wiki Home](Home.md) | [7. Batch Packaging & Reusable Kits →](Batch-Packaging-and-Kits.md) |

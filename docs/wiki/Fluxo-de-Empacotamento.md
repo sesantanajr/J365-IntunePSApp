@@ -1,6 +1,17 @@
-<p align="right"><a href="Packaging-Workflow.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Packaging-Workflow.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Fluxo de Empacotamento em 8 Etapas
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 3: Fluxo de Empacotamento em 8 Etapas**
+
+# 3. Fluxo de Empacotamento em 8 Etapas
+
+<table><tr><td width="50%"><b>Etapa 2 — Aplicativo e Contexto</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/application.png" alt="Etapa Aplicativo" width="100%"></td><td width="50%"><b>Etapa 3 — Experiência e Prévia</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/experience.png" alt="Etapa Experiência" width="100%"></td></tr><tr><td width="50%"><b>Etapa 7 — Identidade Visual</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/branding.png" alt="Identidade visual" width="100%"></td><td width="50%"><b>Etapa 8 — Pacote Gerado e Pronto</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/generated.png" alt="Pacote pronto" width="100%"></td></tr></table>
+
+> [!NOTE]
+> **Proteção contra Pacote Desatualizado:** Qualquer alteração após gerar o pacote marca imediatamente o resultado como desatualizado (`build-revision.json`) e bloqueia **Testar** e **Publicar** até que você clique em **Gerar** novamente.
+
+---
 
 O editor visual conduz cada pacote Win32 por **8 etapas claras**, monitorando qualquer alteração para impedir que um `.intunewin` desatualizado seja publicado por engano.
 
@@ -45,3 +56,9 @@ O editor visual conduz cada pacote Win32 por **8 etapas claras**, monitorando qu
   - `Package\` — estrutura completa do PSAppDeployToolkit v4.
   - `Intune\` — `.intunewin`, `Detection_<App>.ps1`, `AppIcon.png`, `Intune-Instructions.html` e `.txt`, `intune-app.json`, `Publish-ToIntune.ps1`, `Sandbox-Test.ps1`.
   - `project.json` e `build-revision.json` — protege contra publicação de pacotes alterados sem nova geração.
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 2. Catálogo e Análise de Instaladores](Catalogo-e-Analise-de-Instaladores.md) | [Início da Wiki](Inicio-PT.md) | [4. Motor de Instalação e Desinstalação →](Motor-de-Instalacao-e-Desinstalacao.md) |

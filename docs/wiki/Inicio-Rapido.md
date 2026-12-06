@@ -1,6 +1,17 @@
-<p align="right"><a href="Getting-Started.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Getting-Started.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Início Rápido
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 1: Início Rápido e Primeira Execução**
+
+# 1. Início Rápido e Primeira Execução
+
+<table><tr><td width="50%"><b>Preparação Inicial das Ferramentas</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/setup.png" alt="Preparação inicial de ferramentas" width="100%"></td><td width="50%"><b>Ambiente Principal (Tema Escuro)</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/home-dark.png" alt="Tela inicial no tema escuro" width="100%"></td></tr></table>
+
+> [!TIP]
+> **Nenhum SDK Necessário:** O `J365.IntunePSApp.exe` já traz todo o runtime `.NET 10` embutido em um executável portátil de ~70 MB. Extraia o ZIP em qualquer pasta e abra diretamente — não é necessário privilégio de administrador para gerar pacotes `.intunewin`.
+
+---
 
 O **J365 IntunePSApp** é um aplicativo autossuficiente para Windows x64 construído em **.NET 10 / WPF** que transforma instaladores `.msi` e `.exe` em pacotes Win32 padronizados com **PSAppDeployToolkit v4** para o **Microsoft Intune**.
 
@@ -33,3 +44,9 @@ Na primeira abertura (ou com `J365.IntunePSApp.exe --setup`), três componentes 
 
 - **No aplicativo:** **Configurações › Geral › Verificar agora** lê o `SHA256SUMS.txt` diretamente do `github.com` (sem esbarrar no limite de 60 requisições/hora da API do GitHub em redes corporativas), confere o SHA-256 do novo ZIP, substitui o executável e reinicia mantendo pacotes e configurações.
 - **Na linha de comando:** `J365.IntunePSApp.exe --update --check` (retorna código `10` se houver nova versão) ou `J365.IntunePSApp.exe --update`.
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| — | [Início da Wiki](Inicio-PT.md) | [2. Catálogo e Análise de Instaladores →](Catalogo-e-Analise-de-Instaladores.md) |

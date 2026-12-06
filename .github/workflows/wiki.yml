@@ -37,7 +37,7 @@ jobs:
           WORK_DIR="$(mktemp -d)"
 
           if ! git ls-remote "$WIKI_URL" >/dev/null 2>&1; then
-            echo "::notice::GitHub Wiki git repository is not initialized yet. Open https://github.com/${REPO}/wiki/_new once, click 'Save Page', and re-run this workflow to publish all 25 bilingual Wiki pages."
+            echo "::notice::GitHub Wiki git repository is not initialized yet. Open https://github.com/${REPO}/wiki/_new once, click 'Save Page', and re-run this workflow to publish all 30 bilingual Wiki pages."
             exit 0
           fi
 

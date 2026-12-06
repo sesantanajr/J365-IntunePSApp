@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Assinatura-de-Scripts-e-App-Control.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Assinatura-de-Scripts-e-App-Control.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Script Signing & App Control
+> [Wiki Home](Home.md) › **Chapter 9: Script Signing & App Control**
+
+# 9. Script Signing & App Control
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/components.png" alt="Settings — Components and Authenticode script-signing configuration" width="100%"></p>
+
+> [!WARNING]
+> **Before Enabling Intune Signature Check (`EnforceSignatureCheck`):** Managed endpoints must trust both the **Issuing Root CA** (`Trusted Root`) and your **Code-Signing Leaf Certificate** in `Trusted Publishers` (`Cert:\LocalMachine\TrustedPublisher`). Use **Export .cer and Intune guide** in Settings to generate the exact OMA-URI profile.
+
+---
 
 Organizations enforcing PowerShell `AllSigned` execution policy, **AppLocker**, or **App Control for Business (WDAC)** require both `Invoke-AppDeployToolkit.ps1` and the custom Intune detection script (`Detection_<App>.ps1`) to carry a trusted **Authenticode SHA-256 signature**.
 
@@ -29,3 +40,9 @@ Click **Export .cer and Intune guide** in **Settings › Components**. J365 Intu
    - **Data type:** `String` (Base64 body of the `.cer` — already pre-filled in your exported guide!).
 
 > **Important:** In the *Publish to Intune* dialog, turn on **Enforce the signature check of the detection script** (`enforceSignatureCheck`) **only after** your devices have received the certificate in `Trusted Publishers`. Otherwise, Intune Management Extension rejects the detection script and reports the app as not installed.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 8. Publishing to Intune & Supersedence](Publishing-to-Intune-and-Supersedence.md) | [Wiki Home](Home.md) | [10. CLI & CI/CD Automation →](CLI-and-Automation.md) |

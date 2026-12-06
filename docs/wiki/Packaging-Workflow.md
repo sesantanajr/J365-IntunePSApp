@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Fluxo-de-Empacotamento.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Fluxo-de-Empacotamento.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# 8-Step Packaging Workflow
+> [Wiki Home](Home.md) › **Chapter 3: 8-Step Packaging Workflow**
+
+# 3. 8-Step Packaging Workflow
+
+<table><tr><td width="50%"><b>Step 2 — Application &amp; Context</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/application.png" alt="Application step" width="100%"></td><td width="50%"><b>Step 3 — Experience &amp; Dialog Preview</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/experience.png" alt="Experience step" width="100%"></td></tr><tr><td width="50%"><b>Step 7 — Corporate Branding</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/branding.png" alt="Corporate branding" width="100%"></td><td width="50%"><b>Step 8 — Package Built &amp; Ready</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/generated.png" alt="Generated package" width="100%"></td></tr></table>
+
+> [!NOTE]
+> **Stale-Package Protection:** Editing any field after generating a package immediately flags the output as outdated (`build-revision.json`) and disables **Test** and **Publish** until you click **Generate** again.
+
+---
 
 The visual editor guides every Win32 package through **8 structured steps**, tracking modifications in real time so you never accidentally publish an outdated `.intunewin`.
 
@@ -45,3 +56,9 @@ The visual editor guides every Win32 package through **8 structured steps**, tra
   - `Package\` — complete PSAppDeployToolkit v4 directory (`Files\`, `SupportFiles\`, `Strings\`, `Invoke-AppDeployToolkit.ps1`, `Invoke-AppDeployToolkit.exe`).
   - `Intune\` — `<App>.intunewin`, `Detection_<App>.ps1`, `AppIcon.png`, `Intune-Instructions.html` & `.txt`, `intune-app.json`, `Publish-ToIntune.ps1`, `Sandbox-Test.ps1`.
   - `project.json` & `build-revision.json` — tracks the exact cryptographic state of settings; editing any setting disables *Publish* and *Test* until rebuilt.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 2. Catalog & Deep Installer Analysis](Catalog-and-Installer-Analysis.md) | [Wiki Home](Home.md) | [4. Install & Uninstall Core Engine →](Install-and-Uninstall-Engine.md) |

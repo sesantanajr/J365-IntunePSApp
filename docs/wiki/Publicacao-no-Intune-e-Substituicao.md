@@ -1,6 +1,17 @@
-<p align="right"><a href="Publishing-to-Intune-and-Supersedence.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Publishing-to-Intune-and-Supersedence.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Publicação no Intune, Substituição e Status
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 8: Publicação no Intune e Substituição**
+
+# 8. Publicação no Intune e Substituição
+
+<table><tr><td width="50%"><b>4 Modos de Conexão Entra ID</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/connection.png" alt="Opções de conexão Entra ID" width="100%"></td><td width="50%"><b>Publicação e Atribuições</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/publish.png" alt="Janela de publicação" width="100%"></td></tr><tr><td width="50%"><b>Implantação em Ondas (Supersedence)</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/publish-supersede.png" alt="Substituição de versão anterior" width="100%"></td><td width="50%"><b>Status por Dispositivo no Intune</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/status.png" alt="Status no Intune" width="100%"></td></tr></table>
+
+> [!IMPORTANT]
+> **Sem Client Secrets em Disco:** O modo autônomo com certificado gera uma chave RSA-2048 não exportável dentro do **TPM** do Windows (`Microsoft Platform Crypto Provider`) e assina asserções JWT PS256 de curta duração — nenhum segredo fica exposto.
+
+---
 
 O J365 IntunePSApp conecta-se diretamente ao **Microsoft Graph** usando permissão mínima (`DeviceManagementApps.ReadWrite.All`), sem nunca armazenar senhas ou *client secrets*.
 
@@ -36,3 +47,9 @@ Clique em **Status** no cartão de qualquer pacote publicado (ou na etapa 8) par
 - Cartões interativos de **Instalado**, **Com falha**, **Pendente**, **Não instalado** e **Não aplicável** — clique em qualquer cartão ou pesquise para filtrar dispositivos na hora.
 - Exibe **Atribuições** (incluindo grupos excluídos) e cadeias de **Substituição**.
 - Traduz códigos hexadecimais e erros do MSI/PSADT (`0x87D1041C`, `0x87D30065`, `0x87D30067`, `1601`, `1603`, `1618`, `1624`, `1625`, `1638`, `1639`, `60001`, `69001`, `69002`, etc.) em causas claras, com botão **Exportar CSV**.
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 7. Empacotamento em Lote e Kits Reutilizáveis](Empacotamento-em-Lote-e-Kits.md) | [Início da Wiki](Inicio-PT.md) | [9. Assinatura de Scripts e App Control →](Assinatura-de-Scripts-e-App-Control.md) |

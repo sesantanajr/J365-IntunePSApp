@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Regras-de-Deteccao-e-Marca-do-Pacote.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Regras-de-Deteccao-e-Marca-do-Pacote.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Detection Rules & Package Mark
+> [Wiki Home](Home.md) › **Chapter 5: Detection Rules & Package Mark**
+
+# 5. Detection Rules & Package Mark
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/detection.png" alt="Step 6 — Detection rules, Browse path generalization, and local verification" width="100%"></p>
+
+> [!TIP]
+> **Test Before Building:** Use the **Test on this computer** button on Step 6 (and **Browse...** to automatically generalize `C:\Program Files\...` into `%ProgramFiles%\...`) to validate your rule instantaneously against your workstation.
+
+---
 
 Intune Win32 apps rely completely on their detection rule to decide whether to run an installation, report success after installing, or trigger an uninstallation. J365 IntunePSApp generates **100% pure-ASCII PowerShell 5.1 detection scripts** (`Detection_<App>.ps1`) so Windows PowerShell 5.1 never misreads accented characters (`ã`, `ç`, `é`) regardless of system ANSI code pages.
 
@@ -50,3 +61,9 @@ When **Require the mark of this package** (recommended, enabled by default) is a
    - Values: `Version`, `Name`, `Vendor`, `PackageVersion`, `InstalledUtc`, `Generator`, and optional `ReinstallRound`.
 2. **Why this matters:** If a user or legacy tool installed the app manually without your corporate policies/actions, the device has **no mark**. Intune sees the app as *not detected*, runs your package, cleans up the unmanaged copy according to Step 5, applies your corporate actions, and writes the mark.
 3. **Forced Reinstall Across Managed Devices (`ReinstallRound`):** Turning on *Reinstall also where the app is already installed* on Step 5 stamps a UTC timestamp (`ReinstallRound = '2026-12-06T...'`) in both the package mark and `$RequiredRound` in `Detection_<App>.ps1`, causing every assigned device to execute a one-time clean reinstall.
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 4. Install & Uninstall Core Engine](Install-and-Uninstall-Engine.md) | [Wiki Home](Home.md) | [6. 23 Ready-Made Actions & Script Audit →](Ready-Made-Actions.md) |

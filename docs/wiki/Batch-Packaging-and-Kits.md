@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Empacotamento-em-Lote-e-Kits.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Empacotamento-em-Lote-e-Kits.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Batch Packaging & Reusable Kits (`.j365batch.json`)
+> [Wiki Home](Home.md) › **Chapter 7: Batch Packaging & Reusable Kits**
+
+# 7. Batch Packaging & Reusable Kits
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/batch.png" alt="Batch packaging and publishing across multiple catalog applications" width="100%"></p>
+
+> [!TIP]
+> **Version-Control Your Standard Workstation Stack:** Save your batch selection and fleet settings to a `.j365batch.json` kit file so your team or CI runner can rebuild updated versions anytime via `J365.IntunePSApp.exe --batch @kit.j365batch.json`.
+
+---
 
 When onboarding a new tenant or refreshing standard workstation software, **Batch Packaging** builds — and optionally publishes to Intune — dozens of applications in one unattended run.
 
@@ -50,3 +61,9 @@ J365.IntunePSApp.exe --batch "@Standard-Workstation.j365batch.json" --out "C:\J3
 ```
 
 After a batch finishes, export the full audit trail with **Copy report** (TSV for tickets/sheets) or **Export CSV** (RFC 4180 CSV).
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 6. 23 Ready-Made Actions & Script Audit](Ready-Made-Actions.md) | [Wiki Home](Home.md) | [8. Publishing to Intune & Supersedence →](Publishing-to-Intune-and-Supersedence.md) |

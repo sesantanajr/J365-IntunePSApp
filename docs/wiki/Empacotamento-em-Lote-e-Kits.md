@@ -1,6 +1,17 @@
-<p align="right"><a href="Batch-Packaging-and-Kits.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center">
+  <a href="Batch-Packaging-and-Kits.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong>
+</p>
 
-# Empacotamento em Lote e Kits Reutilizáveis (`.j365batch.json`)
+> [Início da Wiki](Inicio-PT.md) › **Capítulo 7: Empacotamento em Lote e Kits Reutilizáveis**
+
+# 7. Empacotamento em Lote e Kits Reutilizáveis
+
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/batch.png" alt="Empacotamento e deploy em lote de múltiplos aplicativos" width="100%"></p>
+
+> [!TIP]
+> **Versione o Catálogo Padrão da Empresa:** Salve sua seleção e políticas compartilhadas em um arquivo `.j365batch.json` para que sua equipe ou pipeline CI regere versões novas a qualquer momento com `J365.IntunePSApp.exe --batch @kit.j365batch.json`.
+
+---
 
 Ao padronizar um novo tenant ou atualizar os aplicativos base das estações de trabalho, o **Gerar em Lote** constrói — e opcionalmente publica no Intune — dezenas de aplicativos de uma só vez.
 
@@ -49,3 +60,9 @@ J365.IntunePSApp.exe --batch "@Estacao-Padrao.j365batch.json" --out "C:\J365\Pac
 ```
 
 Ao terminar, copie o relatório para chamados/planilhas (**Copiar relatório**) ou salve em **CSV** (**Exportar CSV**).
+
+---
+
+| Anterior | Início | Próximo |
+| :--- | :---: | ---: |
+| [← 6. 23 Ações Prontas e Auditoria de Scripts](Acoes-Prontas.md) | [Início da Wiki](Inicio-PT.md) | [8. Publicação no Intune e Substituição →](Publicacao-no-Intune-e-Substituicao.md) |

@@ -1,6 +1,17 @@
-<p align="right"><strong>English</strong> · <a href="Solucao-de-Problemas-e-Codigos-de-Erro.md">Português (Brasil)</a></p>
+<p align="center">
+  <strong>🇺🇸 English</strong> · <a href="Solucao-de-Problemas-e-Codigos-de-Erro.md">🇧🇷 Português (Brasil)</a>
+</p>
 
-# Troubleshooting & Error Code Dictionary
+> [Wiki Home](Home.md) › **Chapter 12: Troubleshooting & Error Code Dictionary**
+
+# 12. Troubleshooting & Error Code Dictionary
+
+<table><tr><td width="50%"><b>Device Status &amp; Error Hints</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/status.png" alt="Intune status error explanations" width="100%"></td><td width="50%"><b>Connection Diagnostics</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/connect-failed.png" alt="Connection diagnostics" width="100%"></td></tr></table>
+
+> [!TIP]
+> **Click Any Card to Filter:** In **Status in Intune**, click **Failed**, **Installed**, or **Pending** (or search by device, user, or hex code) to isolate affected endpoints and export an RFC 4180 CSV report for ticketing.
+
+---
 
 ## Where Logs Are Stored
 
@@ -49,3 +60,9 @@
 | **`0x87D1041C`** | **Not detected after installation succeeded.** The installer exited `0`, but `Detection_<App>.ps1` did not detect the app. Verify *Program name* (`Show matches on this PC`), architecture (`%ProgramFiles%` vs `%ProgramFiles(x86)%`), or `EnforceSignatureCheck` trust. |
 | **`0x87D30065`** | **Content download timeout / interrupted staging.** Check endpoint network stability, proxy size limits, or Delivery Optimization peers. |
 | **`0x87D30067`** | **Failed to decrypt or stage `.intunewin` content.** Republish the package or check SSL inspection / proxy caching corrupting Azure Storage chunks. |
+
+---
+
+| Previous | Home | Next |
+| :--- | :---: | ---: |
+| [← 11. Architecture & Security Model](Architecture-and-Security.md) | [Wiki Home](Home.md) | [13. Frequently Asked Questions (FAQ) →](FAQ.md) |
