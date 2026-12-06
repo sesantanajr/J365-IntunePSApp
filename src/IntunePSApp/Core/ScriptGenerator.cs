@@ -403,7 +403,8 @@ namespace J365.IntunePSApp.Core
             L.Add("    ## package keeps: the same version and every older one are removed below, before the installation.");
             L.Add("    function Test-J365NewerVersion([string]$Installed, [string]$Package)");
             L.Add("    {");
-            L.Add("        $norm = { param([string]$s) $v = ([string]$s).Trim(); $m = [regex]::Match($v, '^[^0-9.]*(\\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }");
+            L.Add("        $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\\d),\\s*(?=\\d)', '.'); $v = [regex]::Replace($v, '(?<=\\d)_+(?=\\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }");
+            L.Add("        $sufKey = { param([string]$s) [regex]::Replace($s.ToLowerInvariant(), '\\d+', { param($d) $d.Value.PadLeft(18, '0') }) }");
             L.Add("        $pa = @((& $norm $Installed) -split '\\.'); $pb = @((& $norm $Package) -split '\\.')");
             L.Add("        if (-not ([string]$Installed -match '\\d') -or -not ([string]$Package -match '\\d')) { return $false }");
             L.Add("        $len = [System.Math]::Max($pa.Count, $pb.Count)");
@@ -417,9 +418,9 @@ namespace J365.IntunePSApp.Core
             L.Add("            if ($xa -lt $xb) { return $false }");
             L.Add("            if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }");
             L.Add("            if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }");
-            L.Add("            $cmp = [System.String]::Compare($ta, $tb, [System.StringComparison]::OrdinalIgnoreCase)");
+            L.Add("            $cmp = [System.String]::Compare((& $sufKey $ta), (& $sufKey $tb), [System.StringComparison]::Ordinal)");
             L.Add("            if ($cmp -gt 0) { return $true }");
-            L.Add("            if ($cmp -lt 0) { return $false }");
+            L.Add("            if ($cmp -lt $0) { return $false }".Replace("$0", "0"));
             L.Add("        }");
             L.Add("        return $false");
             L.Add("    }");
@@ -526,6 +527,30 @@ namespace J365.IntunePSApp.Core
             ? "        Show-ADTInstallationWelcome -CloseProcesses $adtSession.AppProcessesToClose"
             : "        Show-ADTInstallationWelcome -CloseProcesses $adtSession.AppProcessesToClose -CloseProcessesCountdown 60";
 
+        /// <summary>
+        /// Splits relative .mst transform files out of an MSI argument list ("TRANSFORMS=\"a.mst;b.mst\" ALLUSERS=1") so the
+        /// generated script can resolve each .mst in Files\ or SupportFiles\ instead of failing with MSI error 1624.
+        /// </summary>
+        public static (List<string> RelativeTransforms, string RemainingArgs) SplitMsiTransforms(string args)
+        {
+            var transforms = new List<string>();
+            if (string.IsNullOrWhiteSpace(args)) return (transforms, "");
+            var kept = new List<string>();
+            foreach (Match tok in Regex.Matches(args, "(?:[^\\s\"]+|\"[^\"]*\")+"))
+            {
+                string t = tok.Value;
+                var m = Regex.Match(t, @"^TRANSFORMS=(.+)$", RegexOptions.IgnoreCase);
+                if (!m.Success) { kept.Add(t); continue; }
+                string raw = m.Groups[1].Value.Trim().Trim('"');
+                var parts = raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                // Keep embedded (:transform) or rooted paths untouched in AdditionalArgumentList; resolve relative .mst files.
+                if (parts.Length == 0 || parts.Any(p => p.StartsWith(':') || Path.IsPathRooted(p))) { kept.Add(t); continue; }
+                foreach (var p in parts)
+                    if (!transforms.Contains(p, StringComparer.OrdinalIgnoreCase)) transforms.Add(p);
+            }
+            return (transforms, string.Join(" ", kept).Trim());
+        }
+
         private static string InstallCommand(PackageSettings s, string installerRel, string action)
         {
             string rel = Lit(installerRel);
@@ -533,7 +558,20 @@ namespace J365.IntunePSApp.Core
             if (s.InstallerType == "MSI")
             {
                 string c = $"    Start-ADTMsiProcess -Action '{action}' -FilePath (Join-Path -Path $adtSession.DirFiles -ChildPath {rel})";
-                if (args.Length > 0 && action == "Install") c += $" -AdditionalArgumentList {Lit(args)}";
+                if (action == "Install" && args.Length > 0)
+                {
+                    var (msts, rest) = SplitMsiTransforms(args);
+                    if (msts.Count > 0)
+                    {
+                        var mstExprs = msts.Select(m => $"(if (Test-Path -LiteralPath (Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)})) {{ Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)} }} else {{ Join-Path -Path $adtSession.DirSupportFiles -ChildPath {Lit(m)} }})");
+                        c += $" -Transforms @({string.Join(", ", mstExprs)})";
+                        if (rest.Length > 0) c += $" -AdditionalArgumentList {Lit(rest)}";
+                    }
+                    else
+                    {
+                        c += $" -AdditionalArgumentList {Lit(args)}";
+                    }
+                }
                 return c;
             }
             string cmd = $"        Start-ADTProcess -FilePath (Join-Path -Path $adtSession.DirFiles -ChildPath {rel})";
@@ -617,6 +655,7 @@ namespace J365.IntunePSApp.Core
             string pat = Lit(s.UninstallPattern);
             string code = MsiCode(s);
             string ua = (s.UninstallExeArgs ?? "").Trim();
+            bool userContext = s.InstallBehavior == "User";
             var L = new List<string>
             {
                 "##================================================",
@@ -635,6 +674,11 @@ namespace J365.IntunePSApp.Core
                 // The product of this package also when its name does not match the pattern (counted once when it does).
                 L.Add($"    $found += @(Get-ADTApplication -ProductCode {Lit(code)} -ApplicationType 'MSI' | Where-Object {{ $found.ProductCode -notcontains $_.ProductCode }})");
             }
+            if (userContext)
+            {
+                // Non-elevated user package: machine-wide copies in HKLM cannot be uninstalled without administrator rights.
+                L.Add("    $found = @($found | Where-Object { -not $_.PSObject.Properties['RegistryKeyPath'] -or -not $_.RegistryKeyPath -or ([System.String]$_.RegistryKeyPath -notmatch '^(?i)(HKEY_LOCAL_MACHINE|HKLM:|Microsoft\\.PowerShell\\.Core\\\\Registry::HKEY_LOCAL_MACHINE)\\\\') })");
+            }
             L.AddRange(new[]
             {
                 "    $found",
@@ -652,6 +696,8 @@ namespace J365.IntunePSApp.Core
                 "    param ($Application)",
                 "    ## Inno Setup registers its uninstall key as '<AppId>_is1'.",
                 $"    if ([System.String]$Application.PSChildName -like '*_is1') {{ return {Lit(InnoSilentSwitches)} }}",
+                "    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }",
+                "    $scopeFlag = if ($rawCmd -match '(?i)(?:^|\\s)(/(?:allusers|currentuser))(?:\\s|$)') { $Matches[1] } else { '' }",
                 "    $file = [System.String]$Application.UninstallStringFilePath",
                 "    if ([System.String]::IsNullOrWhiteSpace($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }",
                 "    try",
@@ -695,12 +741,19 @@ namespace J365.IntunePSApp.Core
                 "            $text += [System.Text.Encoding]::ASCII.GetString($tail, 0, $tailRead)",
                 "            $utext += [System.Text.Encoding]::Unicode.GetString($tail, 0, $tailRead)",
                 "        }",
-                "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst') -or $utext.Contains('NullsoftInst')) { return '/S' }",
-                "        if ($text.Contains('.wixburn') -or $utext.Contains('.wixburn')) { return '/uninstall /quiet /norestart' }",
+                "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst') -or $utext.Contains('NullsoftInst')) { return $(if ($scopeFlag) { \"$scopeFlag /S\" } else { '/S' }) }",
+                "        if ($text.Contains('.wixburn') -or $utext.Contains('.wixburn') -or $text.Contains('WixBurnManifest') -or $utext.Contains('WixBundleProviderKey')) { return '/uninstall /quiet /norestart' }",
+                "        if ($text.Contains('BitRock InstallBuilder') -or $text.Contains('--unattendedmodeui') -or $utext.Contains('BitRock InstallBuilder')) { return '--mode unattended --unattendedmodeui none' }",
                 "        if ($text.Contains('install4j') -or $utext.Contains('install4j')) { return '-q' }",
-                "        if ($text.Contains('Inno Setup') -or $utext.Contains('Inno Setup')) { return " + Lit(InnoSilentSwitches) + " }",
+                "        if ($text.Contains('Inno Setup') -or $utext.Contains('Inno Setup') -or $text.Contains('JR.Inno.Setup')) { return " + Lit(InnoSilentSwitches) + " }",
+                "        if ($text.Contains('QtInstallerFramework') -or $text.Contains('QInstaller::') -or $utext.Contains('QtInstallerFramework')) { return '--default-answer --confirm-command purge' }",
                 "        if ($text.Contains('Velopack') -or $utext.Contains('Velopack')) { return '--uninstall --silent' }",
                 "        if ($text.Contains('Squirrel.Windows') -or $text.Contains('SquirrelSetup') -or $utext.Contains('Squirrel.Windows')) { return '--uninstall -s' }",
+                "        if (($rawCmd -match '(?i)--uninstall') -and ($text.Contains('--force-uninstall') -or $utext.Contains('--force-uninstall')))",
+                "        {",
+                "            $existingArgs = if ($Application.PSObject.Properties['UninstallStringArgumentList'] -and $Application.UninstallStringArgumentList) { [System.String]$Application.UninstallStringArgumentList } else { '--uninstall' }",
+                "            return ($existingArgs + ' --force-uninstall').Trim()",
+                "        }",
                 "    }",
                 "    catch",
                 "    {",
@@ -718,13 +771,30 @@ namespace J365.IntunePSApp.Core
                 "        Uninstall-ADTApplication -InstalledApplication $Application",
                 "        return",
                 "    }",
+                "    ## Some installers create a custom Uninstall key without WindowsInstaller = 1 while their UninstallString runs msiexec.exe.",
+                "    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }",
+                "    if ($rawCmd -match '(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n]*(\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\})')",
+                "    {",
+                "        $msiGuid = $Matches[1].ToUpperInvariant()",
+                "        $msiProc = Start-Process -FilePath (Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe') -ArgumentList ('/x ' + $msiGuid + ' /qn REBOOT=ReallySuppress') -Wait -PassThru -NoNewWindow",
+                "        if ($msiProc.ExitCode -notin @(0, 1605, 1641, 3010)) { $adtSession.SetExitCode($msiProc.ExitCode); throw \"msiexec /x $msiGuid exited with $($msiProc.ExitCode).\" }",
+                "        return",
+                "    }",
                 "    ## -WaitForChildProcesses: many uninstallers (NSIS, 7-Zip) copy themselves to %TEMP%, start the copy and exit at",
                 "    ## once. Without waiting for that copy the removal 'finishes' while the program is still installed."
             });
             if (ua.Length > 0)
             {
-                L.Add("    ## The silent switches this package gives to the .exe uninstaller.");
-                L.Add($"    Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList {Lit(ua)} -WaitForChildProcesses");
+                L.Add("    ## The silent switches this package gives to the .exe uninstaller (preserving /allusers or /currentuser when registered by Electron NSIS).");
+                L.Add($"    $pkgSwitches = {Lit(ua)}");
+                L.Add("    if (($rawCmd -match '(?i)(?:^|\\s)(/(?:allusers|currentuser))(?:\\s|$)') -and ($pkgSwitches -notmatch '(?i)/(?:allusers|currentuser)'))");
+                L.Add("    {");
+                L.Add("        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList ($Matches[1] + ' ' + $pkgSwitches) -WaitForChildProcesses");
+                L.Add("    }");
+                L.Add("    else");
+                L.Add("    {");
+                L.Add($"        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList {Lit(ua)} -WaitForChildProcesses");
+                L.Add("    }");
             }
             else
             {
@@ -757,9 +827,11 @@ namespace J365.IntunePSApp.Core
                 $"    ## What is still installed. An uninstaller that finishes in the background gets up to {RemovalWaitSeconds} seconds.",
                 "    $remaining = @(Get-J365InstalledCopies)",
                 $"    $deadline = [System.DateTime]::UtcNow.AddSeconds({RemovalWaitSeconds})",
+                "    $delay = 1",
                 "    while (($remaining.Count -gt 0) -and ([System.DateTime]::UtcNow -lt $deadline))",
                 "    {",
-                "        Start-Sleep -Seconds 5",
+                "        Start-Sleep -Seconds $delay",
+                "        if ($delay -lt 5) { $delay = [System.Math]::Min(5, $delay * 2) }",
                 "        $remaining = @(Get-J365InstalledCopies)",
                 "    }",
                 "    $remaining",
@@ -945,7 +1017,8 @@ namespace J365.IntunePSApp.Core
 {
     if (-not $CheckVersion) { return $true }
     if ([string]::IsNullOrWhiteSpace($Installed)) { return $false }
-    $norm = { param([string]$s) $v = ([string]$s).Trim(); $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }
+    $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\d),\s*(?=\d)', '.'); $v = [regex]::Replace($v, '(?<=\d)_+(?=\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }
+    $sufKey = { param([string]$s) [regex]::Replace($s.ToLowerInvariant(), '\d+', { param($d) $d.Value.PadLeft(18, '0') }) }
     $pa = @((& $norm $Installed) -split '\.'); $pb = @((& $norm $MinimumVersion) -split '\.')
     $len = [System.Math]::Max($pa.Count, $pb.Count)
     for ($i = 0; $i -lt $len; $i++)
@@ -958,7 +1031,7 @@ namespace J365.IntunePSApp.Core
         if ($xa -lt $xb) { return $false }
         if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }
         if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }
-        $cmp = [System.String]::Compare($ta, $tb, [System.StringComparison]::OrdinalIgnoreCase)
+        $cmp = [System.String]::Compare((& $sufKey $ta), (& $sufKey $tb), [System.StringComparison]::Ordinal)
         if ($cmp -gt 0) { return $true }
         if ($cmp -lt 0) { return $false }
     }
@@ -985,16 +1058,18 @@ function Test-PackageMark
     }
     finally { $base.Close() }
 }
-");
-            if (s.DetectionMethod == "File")
-            {
-                sb.AppendLine("# Rule: the file exists (and its version is equal to or higher than the minimum).");
-                sb.AppendLine($"$FilePath = [Environment]::ExpandEnvironmentVariables({AsciiExpression(s.DetectionFilePath)})");
-                sb.AppendLine(@"
-function Find-Application
+
+function Get-J365MajorVersion([string]$Version)
 {
-    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $null }
-    $fv = (Get-Item -LiteralPath $FilePath).VersionInfo
+    $m = [regex]::Match(([string]$Version).Trim(), '^[^0-9]*(\d+)')
+    if ($m.Success) { return [decimal]$m.Groups[1].Value }
+    return $null
+}
+
+function Get-J365FileVersion([string]$Path)
+{
+    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $fv = (Get-Item -LiteralPath $Path).VersionInfo
     $installed = '{0}.{1}.{2}.{3}' -f $fv.FileMajorPart, $fv.FileMinorPart, $fv.FileBuildPart, $fv.FilePrivatePart
     if ($installed -eq '0.0.0.0')
     {
@@ -1006,14 +1081,31 @@ function Find-Application
     $product = ([string]$fv.ProductVersion).Trim()
     $wanted = Get-J365MajorVersion $MinimumVersion
     if ($CheckVersion -and $product -and $null -ne $wanted -and (Get-J365MajorVersion $installed) -ne $wanted -and (Get-J365MajorVersion $product) -eq $wanted) { $installed = $product }
-    if (Test-VersionOk $installed) { return ""$FilePath ($installed)"" }
-    return $null
+    return $installed
 }
 
-function Get-J365MajorVersion([string]$Version)
+function Get-J365IconVersion([string]$DisplayIcon)
 {
-    $m = [regex]::Match(([string]$Version).Trim(), '^[^0-9]*(\d+)')
-    if ($m.Success) { return [decimal]$m.Groups[1].Value }
+    # Fallback only when an installer wrote DisplayName without DisplayVersion: reads the version of its main .exe in DisplayIcon.
+    $raw = ([string]$DisplayIcon).Trim()
+    if (-not $raw) { return $null }
+    if ($raw.StartsWith('""')) { $end = $raw.IndexOf('""', 1); if ($end -gt 1) { $raw = $raw.Substring(1, $end - 1) } }
+    else { $raw = ($raw -replace '\s*,\s*-?\d+\s*$', '').Trim() }
+    if (-not $raw.EndsWith('.exe', [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
+    if ([System.IO.Path]::GetFileNameWithoutExtension($raw) -match '^(?i)(unins|uninst|remove|setup|install|msiexec)') { return $null }
+    return Get-J365FileVersion $raw
+}
+");
+            if (s.DetectionMethod == "File")
+            {
+                sb.AppendLine("# Rule: the file exists (and its version is equal to or higher than the minimum).");
+                sb.AppendLine($"$FilePath = [Environment]::ExpandEnvironmentVariables({AsciiExpression(s.DetectionFilePath)})");
+                sb.AppendLine(@"
+function Find-Application
+{
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $null }
+    $installed = Get-J365FileVersion $FilePath
+    if ($null -ne $installed -and (Test-VersionOk $installed)) { return ""$FilePath ($installed)"" }
     return $null
 }");
             }
@@ -1039,12 +1131,15 @@ function Find-Application
         {
             $k = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\' + $ProductCode)
             if (-not $k) { continue }
+            $di = ''
             try
             {
                 $dn = [string]$k.GetValue('DisplayName')
                 $dv = [string]$k.GetValue('DisplayVersion')
+                $di = [string]$k.GetValue('DisplayIcon')
             }
             finally { $k.Close() }
+            if ([string]::IsNullOrWhiteSpace($dv) -and $CheckVersion) { $dv = [string](Get-J365IconVersion $di) }
             if (Test-VersionOk $dv)
             {
                 if (-not $dn) { $dn = $ProductCode }
@@ -1087,13 +1182,19 @@ function Find-Application
                 {
                     $k = $key.OpenSubKey($sub)
                     if (-not $k) { continue }
+                    $di = ''
                     try
                     {
                         $dn = [string]$k.GetValue('DisplayName')
                         $dv = [string]$k.GetValue('DisplayVersion')
+                        $di = [string]$k.GetValue('DisplayIcon')
                     }
                     finally { $k.Close() }
-                    if (($dn -and ($dn -like $NamePattern)) -and (Test-VersionOk $dv))
+                    if (-not ($dn -and ($dn -like $NamePattern))) { continue }" +
+                    (composite
+                        ? "\r\n                    if ([string]::IsNullOrWhiteSpace($dv) -and $CheckVersion) { $dv = [string](Get-J365FileVersion $FilePath) }"
+                        : "\r\n                    if ([string]::IsNullOrWhiteSpace($dv) -and $CheckVersion) { $dv = [string](Get-J365IconVersion $di) }") + @"
+                    if (Test-VersionOk $dv)
                     {
                         if ($dv -and -not $dn.Contains($dv)) { return ""$dn $dv"" }
                         return $dn

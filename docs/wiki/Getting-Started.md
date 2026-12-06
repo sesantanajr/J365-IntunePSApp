@@ -1,0 +1,35 @@
+<p align="right"><strong>English</strong> · <a href="Inicio-Rapido.md">Português (Brasil)</a></p>
+
+# Getting Started
+
+**J365 IntunePSApp** is a self-contained Windows x64 application built on **.NET 10 / WPF** that turns `.msi` and `.exe` installers into standardized **PSAppDeployToolkit v4** Win32 packages for **Microsoft Intune**.
+
+## System Requirements
+
+| Requirement | Details |
+| --- | --- |
+| **Operating System** | Windows 10 (1809+) or Windows 11 (x64) |
+| **.NET Runtime** | Included inside `J365.IntunePSApp.exe` (self-contained single-file, uncompressed for fast startup and clean AV heuristics) |
+| **Administrator Rights** | **Not required** to run the editor, build `.intunewin` packages, sign scripts, or publish to Intune. Required only for local *Test install / Test uninstall* or enabling Windows Sandbox. |
+| **PowerShell** | Uses built-in **Windows PowerShell 5.1** (the exact PowerShell engine Intune Management Extension runs on endpoints). Optional parallel Graph upload uses PowerShell 7 when run manually. |
+
+## Portable Mode vs Per-User Installation
+
+1. Download `J365-IntunePSApp-3.0.10-win-x64.zip` from [Releases](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest) and verify its SHA-256 against `SHA256SUMS.txt`.
+2. Extract to a local writable folder (avoid OneDrive-synced folders for package output so cloud sync does not lock files during `.intunewin` creation).
+3. Run `J365.IntunePSApp.exe`:
+   - **Portable mode (default):** stores configuration, logs, tools, and the catalog in `IntunePSApp-Data\` next to the executable (unless the folder is read-only, in which case `%LocalAppData%\J365\IntunePSApp` is used). Override at any time with `J365_INTUNEPSAPP_DATA`.
+   - **Installed for your user:** go to **Settings › General › Install for my user** (or run `J365.IntunePSApp.exe --install`). Copies the executable to `%LocalAppData%\Programs\J365 IntunePSApp`, creates Start Menu and *Installed apps* entries without elevation, and migrates portable settings automatically.
+
+## First-Run Preparation
+
+On first launch (or via `J365.IntunePSApp.exe --setup`), three components are prepared and cryptographically verified:
+
+1. **Application Database (`catalog.json.gz`):** ~16,700 winget packages rebuilt daily by GitHub Actions with live link verification and **338 curated enterprise definitions**.
+2. **PSAppDeployToolkit v4 (Stable):** downloaded from the official GitHub release (`PSAppDeployToolkit/PSAppDeployToolkit`). Every `.psd1`/`.psm1`/`.dll`/`.exe` Authenticode signature and publisher is verified before extraction. Pre-release tags (`-alpha`, `-rc`) are never chosen automatically.
+3. **IntuneWinAppUtil.exe (Optional):** Microsoft's Win32 Content Prep Tool, verified for a valid `Microsoft Corporation` signature. If unavailable or if package paths exceed `MAX_PATH`, J365 IntunePSApp automatically switches to its **built-in `.intunewin` packager** (AES-256-CBC + HMAC-SHA256 + `Detection.xml`, byte-compatible with Intune Management Extension).
+
+## Keeping Up to Date
+
+- **In-app:** **Settings › General › Check now** reads `SHA256SUMS.txt` directly from `github.com` (bypassing the 60 req/hr shared-IP GitHub REST API rate limit on corporate NATs), verifies the SHA-256 of the new release ZIP, replaces the executable in place, and restarts seamlessly.
+- **CLI:** `J365.IntunePSApp.exe --update --check` (returns exit code `10` when an update is available) or `J365.IntunePSApp.exe --update`.

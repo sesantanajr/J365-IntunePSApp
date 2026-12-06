@@ -50,7 +50,7 @@ public static class Program
 
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
         {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0.9");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.0.10");
             Stream input = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                 ? await http.GetStreamAsync(source)
                 : File.OpenRead(source);
@@ -285,12 +285,16 @@ public static class Program
     // ------------------------------------------------------------------ versions
 
     /// <summary>
-    /// Drops a prefix that is not part of the number, as winget does: "v2.7.6" is 2.7.6 and "b12532" is 12532
-    /// (only when a digit comes before the first dot). Without it "v10" lost to every plain number and to "v9".
+    /// Normalizes Win32 comma versions, drops SemVer "+build" metadata, turns numeric digit_digit updates into dots, and
+    /// drops a prefix that is not part of the number, as winget does ("v2.7.6" -&gt; "2.7.6", "b12532" -&gt; "12532").
     /// </summary>
     public static string VersionNormalize(string version)
     {
         string v = (version ?? "").Trim();
+        int plus = v.IndexOf('+');
+        if (plus >= 0) v = v[..plus].TrimEnd();
+        if (v.IndexOf(',') >= 0) v = System.Text.RegularExpressions.Regex.Replace(v, @"(?<=\d),\s*(?=\d)", ".");
+        if (v.IndexOf('_') >= 0) v = System.Text.RegularExpressions.Regex.Replace(v, @"(?<=\d)_+(?=\d)", ".");
         int digit = -1;
         for (int i = 0; i < v.Length; i++) if (char.IsDigit(v[i])) { digit = i; break; }
         int dot = v.IndexOf('.');
@@ -311,10 +315,34 @@ public static class Program
             if (nx != ny) return nx.CompareTo(ny);
             if (sx.Length == 0 && sy.Length > 0) return 1;   // 1.0 > 1.0-beta
             if (sx.Length > 0 && sy.Length == 0) return -1;
-            int c = string.Compare(sx, sy, StringComparison.OrdinalIgnoreCase);
+            int c = CompareSuffix(sx, sy);
             if (c != 0) return c;
         }
         return 0;
+    }
+
+    private static int CompareSuffix(string a, string b)
+    {
+        int ia = 0, ib = 0;
+        while (ia < a.Length && ib < b.Length)
+        {
+            if (char.IsDigit(a[ia]) && char.IsDigit(b[ib]))
+            {
+                int sa = ia, sb = ib;
+                while (ia < a.Length && char.IsDigit(a[ia])) ia++;
+                while (ib < b.Length && char.IsDigit(b[ib])) ib++;
+                long.TryParse(a.AsSpan(sa, Math.Min(ia - sa, 18)), out long na);
+                long.TryParse(b.AsSpan(sb, Math.Min(ib - sb, 18)), out long nb);
+                if (na != nb) return na.CompareTo(nb);
+            }
+            else
+            {
+                char ca = char.ToUpperInvariant(a[ia]), cb = char.ToUpperInvariant(b[ib]);
+                if (ca != cb) return ca.CompareTo(cb);
+                ia++; ib++;
+            }
+        }
+        return a.Length.CompareTo(b.Length);
     }
 
     private static void SplitPart(string p, out long num, out string suffix)

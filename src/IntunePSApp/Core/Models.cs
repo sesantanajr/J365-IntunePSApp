@@ -613,11 +613,16 @@ namespace J365.IntunePSApp.Core
         public string Publisher { get; set; }
         public string Type { get; set; }
         public bool QuietUninstall { get; set; }
+        /// <summary>Detected silent removal method when QuietUninstallString is absent ("Inno Setup", "NSIS", "MSI", "WiX Burn"...).</summary>
+        public string SilentMethod { get; set; } = "";
         public string Scope { get; set; }
         public string KeyName { get; set; }
         /// <summary>Icon shown in "Installed apps" ("C:\Program Files\7-Zip\7zFM.exe",0).</summary>
         public string DisplayIcon { get; set; } = "";
-        public string SilentLabel => Type == "MSI" || QuietUninstall ? T("Common_Yes") : T("Installed_NeedsParameter");
+        public string InstallLocation { get; set; } = "";
+        public string SilentLabel => !string.IsNullOrEmpty(SilentMethod) ? $"{T("Common_Yes")} ({SilentMethod})"
+            : Type == "MSI" || QuietUninstall ? T("Common_Yes")
+            : T("Installed_NeedsParameter");
     }
 
     public class PackageHistoryItem

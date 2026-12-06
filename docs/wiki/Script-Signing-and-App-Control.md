@@ -1,0 +1,31 @@
+<p align="right"><strong>English</strong> · <a href="Assinatura-de-Scripts-e-App-Control.md">Português (Brasil)</a></p>
+
+# Script Signing & App Control
+
+Organizations enforcing PowerShell `AllSigned` execution policy, **AppLocker**, or **App Control for Business (WDAC)** require both `Invoke-AppDeployToolkit.ps1` and the custom Intune detection script (`Detection_<App>.ps1`) to carry a trusted **Authenticode SHA-256 signature**.
+
+---
+
+## How Script Signing Works in J365 IntunePSApp
+
+1. Open **Settings › Components › Script signing**.
+2. Select an enterprise **Code Signing certificate** from your Windows certificate store (`Cert:\CurrentUser\My` or `Cert:\LocalMachine\My`), or click **Create self-signed certificate** to create a local RSA-3072 code-signing certificate for testing/internal PKI.
+3. Enable **Sign the scripts of new packages** (or toggle **Sign the scripts** per package on Step 8).
+4. During build (`PackageBuilder.BuildAsync`):
+   - Both `Package\Invoke-AppDeployToolkit.ps1` and `Package\Detection_<App>.ps1` are signed with **SHA-256 Authenticode** and an **RFC 3161 timestamp** (`http://timestamp.digicert.com`, falling back cleanly if offline) **before** `Detection_<App>.ps1` is copied to `Intune\` and **before** the `.intunewin` archive is encrypted and sealed.
+   - `Valid` and `UnknownError` (valid signature from a self-signed cert not yet in the build PC's Root store) are accepted; `NotTrusted` or `HashMismatch` fails the build immediately.
+
+---
+
+## Deploying the Signing Certificate to Managed Devices
+
+Click **Export .cer and Intune guide** in **Settings › Components**. J365 IntunePSApp exports the public `.cer` file alongside a tailored `Intune-Certificate-Guide.txt` with exact Intune configuration profiles:
+
+1. **Root Trust (for self-signed or private CA certificates):**
+   - Intune profile: *Templates › Trusted certificate* -> **Computer certificate store - Root**.
+2. **Trusted Publishers Store (required for `AllSigned` / `EnforceSignatureCheck`):**
+   - Because Intune's built-in *Trusted certificate* template does not target `TrustedPublisher`, deploy a *Templates › Custom* OMA-URI profile using Microsoft's documented `RootCATrustedCertificates` CSP:
+   - **OMA-URI:** `./Device/Vendor/MSFT/RootCATrustedCertificates/TrustedPublisher/<THUMBPRINT>/EncodedCertificate`
+   - **Data type:** `String` (Base64 body of the `.cer` — already pre-filled in your exported guide!).
+
+> **Important:** In the *Publish to Intune* dialog, turn on **Enforce the signature check of the detection script** (`enforceSignatureCheck`) **only after** your devices have received the certificate in `Trusted Publishers`. Otherwise, Intune Management Extension rejects the detection script and reports the app as not installed.

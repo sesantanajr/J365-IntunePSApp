@@ -1,0 +1,1 @@
+**J365 IntunePSApp 3.0.10** · Open source (MIT) · Built on [PSAppDeployToolkit v4](https://psappdeploytoolkit.com) · Created by [Sérgio Sant'Ana Junior](https://www.linkedin.com/in/sergiosantanacloud/) ([Jornada 365](https://jornada365.cloud))

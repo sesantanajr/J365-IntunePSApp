@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — Manual de uso
 
-De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.9** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip.
+De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.10** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip. Consulte também a **[Wiki no GitHub](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
 
 | Você quer… | Vá para |
 | --- | --- |
@@ -257,7 +257,8 @@ Uma versão publicada há menos de um ou dois minutos pode ainda não aparecer: 
 ## 12. Linha de comando
 
 ```powershell
-J365.IntunePSApp.exe --build <project.json|instalador> [--out <pasta>] [--native]
+J365.IntunePSApp.exe --analyze <instalador.msi|instalador.exe> [--out <arquivo>]
+J365.IntunePSApp.exe --build <project.json|instalador> [--mode Silent|Notify] [--company <nome>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <pasta>] [--native]
 J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [--mode Silent|Notify] [--company <nome>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <pasta>]
                      [--publish [--if-exists Update|Supersede|CreateNew|Fail [--supersedence Update|Replace]]
                                 [--assign none|available|required|uninstall] [--assign-to AllUsers|AllDevices|Group] [--group <id>]]

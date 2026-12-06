@@ -1255,7 +1255,38 @@ namespace J365.IntunePSApp.Views
             InstalledInfo.Text = list.Count > 0 ? T("Ed_InstalledFound", list.Count, pat) : T("Ed_InstalledNone", pat);
         }
 
-        private void Det_Changed(object sender, RoutedEventArgs e) => UpdateDetectionPanels();
+        private void Det_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_loading && (RbDetFile?.IsChecked == true || RbDetComposite?.IsChecked == true) && string.IsNullOrWhiteSpace(TxtDetFile?.Text))
+            {
+                string suggested = InstallerAnalyzer.SuggestDetectionFileFromInstalled(TxtPattern?.Text?.Trim());
+                if (!string.IsNullOrEmpty(suggested)) TxtDetFile.Text = suggested;
+            }
+            UpdateDetectionPanels();
+        }
+
+        private void DetFileBrowse_Click(object sender, RoutedEventArgs e)
+        {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            var dlg = new OpenFileDialog
+            {
+                Title = T("Ed_DetFile"),
+                Filter = T("Filter_Executables") + "|*.exe;*.dll|" + T("Filter_All") + "|*.*",
+                InitialDirectory = Directory.Exists(pf) ? pf : null
+            };
+            if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+            TxtDetFile.Text = InstallerAnalyzer.GeneralizePath(dlg.FileName);
+            if (string.IsNullOrWhiteSpace(TxtDetVersion.Text))
+            {
+                try
+                {
+                    var vi = System.Diagnostics.FileVersionInfo.GetVersionInfo(dlg.FileName);
+                    string v = Names.CleanVersion(!string.IsNullOrWhiteSpace(vi.FileVersion) ? vi.FileVersion : vi.ProductVersion);
+                    if (!string.IsNullOrEmpty(v)) TxtDetVersion.Text = Names.TrimVersionZeros(v);
+                }
+                catch { }
+            }
+        }
 
         private void UpdateDetectionPanels()
         {

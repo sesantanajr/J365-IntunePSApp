@@ -1,0 +1,70 @@
+name: Publish Wiki
+
+# Publishes the bilingual documentation in docs/wiki/ (English and Português) to the repository's
+# GitHub Wiki (J365-IntunePSApp.wiki.git) whenever docs/wiki/ changes on main or on manual dispatch.
+# Note: GitHub creates .wiki.git only after a maintainer saves the very first Wiki page once in the web UI.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths: [ 'docs/wiki/**', '.github/workflows/wiki.yml' ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-wiki
+  cancel-in-progress: true
+
+jobs:
+  sync-wiki:
+    name: Sync docs/wiki to GitHub Wiki
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Publish pages to .wiki.git
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WIKI_URL="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.wiki.git"
+          WORK_DIR="$(mktemp -d)"
+
+          if ! git ls-remote "$WIKI_URL" >/dev/null 2>&1; then
+            echo "::notice::GitHub Wiki git repository is not initialized yet. Open https://github.com/${REPO}/wiki/_new once, click 'Save Page', and re-run this workflow to publish all 25 bilingual Wiki pages."
+            exit 0
+          fi
+
+          git clone --depth 1 "$WIKI_URL" "$WORK_DIR"
+          find "$WORK_DIR" -maxdepth 1 -name '*.md' -delete
+
+          python3 - "$WORK_DIR" << 'PY'
+          import glob, os, re, sys
+          dest = sys.argv[1]
+          src_files = [p for p in sorted(glob.glob('docs/wiki/*.md')) if os.path.basename(p) != 'README.md']
+          pages = {os.path.splitext(os.path.basename(p))[0] for p in src_files}
+          for p in src_files:
+              txt = open(p, encoding='utf-8').read()
+              txt = re.sub(r'\]\(([A-Za-z0-9\-]+)\.md\)', lambda m: f']({m.group(1)})' if m.group(1) in pages else m.group(0), txt)
+              txt = re.sub(r'href="([A-Za-z0-9\-]+)\.md"', lambda m: f'href="{m.group(1)}"' if m.group(1) in pages else m.group(0), txt)
+              with open(os.path.join(dest, os.path.basename(p)), 'w', encoding='utf-8') as out:
+                  out.write(txt)
+          print(f"Prepared {len(src_files)} Wiki pages.")
+          PY
+
+          cd "$WORK_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "GitHub Wiki is already up to date."
+          else
+            git commit -m "Sync bilingual Wiki (EN / PT-BR) from docs/wiki"
+            git push origin HEAD
+          fi

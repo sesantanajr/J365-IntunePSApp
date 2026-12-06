@@ -11,7 +11,7 @@
     <RootNamespace>J365.IntunePSApp</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>3.0.9</Version>
+    <Version>3.0.10</Version>
     <!-- From the version, so the build of a release (-p:Version=...) stamps the same number everywhere. -->
     <AssemblyVersion>$(Version).0</AssemblyVersion>
     <FileVersion>$(Version).0</FileVersion>
