@@ -32,7 +32,7 @@ Open Step 5 (**Uninstall**), turn on **Reinstall also where the app is already i
 J365 IntunePSApp automatically falls back to its **built-in `.intunewin` packager** (`IntuneWinBuilder.cs`), which implements the exact AES-256-CBC + HMAC-SHA256 + `Detection.xml` container specification expected by Intune Management Extension, with no 260-character path ceiling.
 
 ### Why did SmartScreen or Smart App Control warn about `J365.IntunePSApp.exe`?
-Public releases up to `3.0.10` are built deterministically on GitHub Actions with SHA-256 checksums and GitHub Build Provenance Attestations, while open-source Authenticode signing via SignPath Foundation is pending approval. On SmartScreen, verify `SHA256SUMS.txt` and choose *More info › Run anyway*; for WDAC / Smart App Control details, see [Script Signing & App Control](Script-Signing-and-App-Control.md).
+Public releases up to `3.1.0` are built deterministically on GitHub Actions with SHA-256 checksums and GitHub Build Provenance Attestations, while open-source Authenticode signing via SignPath Foundation is pending approval. On SmartScreen, verify `SHA256SUMS.txt` and choose *More info › Run anyway*; for WDAC / Smart App Control details, see [Script Signing & App Control](Script-Signing-and-App-Control.md).
 
 ---
 

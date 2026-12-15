@@ -40,6 +40,14 @@ In **3.0.10**, `Registry`, `ProductCode`, and `RegistryAndFile` detection automa
 
 ---
 
+## Product Code Detection That Accepts a Newer Version (New in 3.1.0)
+
+A major upgrade of an MSI changes its `ProductCode`. With *Keep newer version* on, a device that already has version 5 keeps it, and a detection that looks for the product code of version 4 would answer "not installed" forever, so Intune would retry the installation at every cycle.
+
+When the MSI declares a **major upgrade** (its versions replace each other) and the project knows its `UpgradeCode`, the `ProductCode` detection script gets `Find-FamilyApplication` (MSIs that share an upgrade code to be installed side by side are not versions of each other, so they get the plain detection): if the exact product code is not installed, it reads the products Windows Installer registered under the upgrade code and accepts one **whose version is at least the version of the package**. An older member of the family is never accepted (the package still has to install), and the package mark is checked as usual when it is required. The validation warning about *Keep newer version* with product-code detection no longer appears for these packages; `--analyze` reports it as `detectsUpgradeFamily`.
+
+---
+
 ## Unified Version Comparison (`VersionUtil` & `Test-VersionOk`)
 
 C# (`VersionUtil.Compare`, `CatalogBuilder`) and PowerShell (`Test-VersionOk`, `Test-J365NewerVersion`, `Publish-ToIntune.ps1` `Get-VersionKey`) share identical version comparison rules:

@@ -67,7 +67,7 @@ public class Release30Tests
         var s = PackageBuilder.LoadProject(tmp.File("project.json", old));
         Assert.Equal("Notify", s.DeployMode);
         Assert.Equal(PackageSettings.CurrentSchema, s.SchemaVersion);
-        Assert.Equal(3, PackageSettings.CurrentSchema);
+        Assert.Equal(4, PackageSettings.CurrentSchema); // 3.1: what the script takes from the installer file
         Assert.True(s.RemovePreviousVersions);
         // The removal is mandatory unless the package says otherwise.
         Assert.False(s.InstallIfRemovalFails);

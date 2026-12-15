@@ -1,21 +1,21 @@
 <p align="center"><a href="README.md">🇺🇸 English</a> · <strong>🇧🇷 Português (Brasil)</strong></p>
 
-<p align="center"><img src="docs/assets/hero-pt-BR.svg" alt="J365 IntunePSApp 3.0.10 — do instalador ao Intune, com controle em cada etapa" width="100%"></p>
+<p align="center"><img src="docs/assets/hero-pt-BR.svg" alt="J365 IntunePSApp 3.1.0 — do instalador ao Intune, com controle em cada etapa" width="100%"></p>
 
 <p align="center"><b>Menos tarefas repetitivas. Mais consistência nos seus pacotes.</b><br>Um ambiente visual e CLI 100% autossuficiente para analisar, empacotar, testar, assinar e publicar aplicativos Windows no Microsoft Intune com <b>PSAppDeployToolkit 4</b>.</p>
 
 <p align="center">
-  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip"><img src="docs/assets/download-pt-BR.svg" alt="Baixar J365 IntunePSApp 3.0.10 — Windows x64" width="380"></a>
+  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip"><img src="docs/assets/download-pt-BR.svg" alt="Baixar J365 IntunePSApp 3.1.0 — Windows x64" width="380"></a>
   &nbsp;
   <a href="https://github.com/sesantanajr/J365-IntunePSApp/wiki/Inicio-PT"><img src="docs/assets/open-wiki-pt-BR.svg" alt="Abrir Wiki Oficial Bilíngue e Manual de Uso" width="360"></a>
 </p>
 
 <p align="center">
-  <a href="#novidades-3010">Novidades da 3.0.10</a> ·
+  <a href="#novidades-310">Novidades da 3.1.0</a> ·
   <a href="#wiki-oficial-e-manual"><b>Wiki e Manual (PT / EN)</b></a> ·
   <a href="#recursos">Conheça os recursos</a> ·
   <a href="#cli-e-automacao">CLI e Automação</a> ·
-  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Notas da versão (v3.0.10)</a>
+  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.1.0">Notas da versão (v3.1.0)</a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
   <img alt="PSAppDeployToolkit 4" src="https://img.shields.io/badge/PSADT-v4-D99B26?style=flat-square">
 </p>
 
-<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.0.10: 16.700+ Apps, 338 Apps Curados, 23 Ações, 584 Testes, ~70 MB Portátil" width="100%"></p>
+<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.1.0: 16.700+ Apps, 338 Apps Curados, 23 Ações, 639 Testes, ~70 MB Portátil" width="100%"></p>
 
 ---
 
@@ -42,8 +42,8 @@ Transforme qualquer instalador `.msi` ou `.exe` — ou qualquer aplicativo dos *
 
 <table>
   <tr>
-    <td width="50%"><b>Ambiente Inicial — Tema Escuro</b><br><a href="docs/screenshots/pt-BR/home-dark.png"><img src="docs/screenshots/pt-BR/home-dark.png" alt="J365 IntunePSApp 3.0.10 no tema escuro: banco de dados, pacotes, toolkit e conexão com o Intune" width="100%"></a></td>
-    <td width="50%"><b>Ambiente Inicial — Tema Claro</b><br><a href="docs/screenshots/pt-BR/home.png"><img src="docs/screenshots/pt-BR/home.png" alt="J365 IntunePSApp 3.0.10 no tema claro: banco de dados, pacotes, toolkit e conexão com o Intune" width="100%"></a></td>
+    <td width="50%"><b>Ambiente Inicial — Tema Escuro</b><br><a href="docs/screenshots/pt-BR/home-dark.png"><img src="docs/screenshots/pt-BR/home-dark.png" alt="J365 IntunePSApp 3.1.0 no tema escuro: banco de dados, pacotes, toolkit e conexão com o Intune" width="100%"></a></td>
+    <td width="50%"><b>Ambiente Inicial — Tema Claro</b><br><a href="docs/screenshots/pt-BR/home.png"><img src="docs/screenshots/pt-BR/home.png" alt="J365 IntunePSApp 3.1.0 no tema claro: banco de dados, pacotes, toolkit e conexão com o Intune" width="100%"></a></td>
   </tr>
 </table>
 
@@ -125,7 +125,7 @@ Transforme qualquer instalador `.msi` ou `.exe` — ou qualquer aplicativo dos *
 <a id="recursos"></a>
 ## Conheça o que você pode fazer
 
-Capturas reais do fluxo da **3.0.10** com uma empresa demonstrativa (Contoso) e o MSI do 7-Zip, empacotado de verdade. Clique em qualquer imagem para ampliar. A conexão com o Intune é demonstrativa: nada foi publicado em um tenant real.
+Capturas reais do fluxo da **3.1.0** com uma empresa demonstrativa (Contoso) e o MSI do 7-Zip, empacotado de verdade. Clique em qualquer imagem para ampliar. A conexão com o Intune é demonstrativa: nada foi publicado em um tenant real.
 
 ### 01 · Encontre qualquer aplicativo
 
@@ -205,7 +205,7 @@ Execute de forma portátil em qualquer pasta ou instale no seu perfil de usuári
 <a id="comecar"></a>
 ## Comece em três passos
 
-1. **[Baixe o ZIP portátil](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip)** (~70 MB) e extraia para qualquer pasta.
+1. **[Baixe o ZIP portátil](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip)** (~70 MB) e extraia para qualquer pasta.
 2. Abra **`J365.IntunePSApp.exe`** e conclua a preparação automática do PSAppDeployToolkit 4, `IntuneWinAppUtil.exe` e catálogo diário. O runtime `.NET 10` já vem embutido — nenhum SDK é necessário.
 3. Escolha um aplicativo no catálogo ou solte seu próprio `.msi` / `.exe`, revise as etapas preenchidas, clique em **Gerar**, teste localmente ou no **Windows Sandbox** e publique em um grupo piloto no Microsoft Intune.
 
@@ -234,6 +234,20 @@ J365.IntunePSApp.exe --audit "C:\Saida\App\Source"
 ```
 
 ---
+
+<a id="novidades-310"></a>
+## Novidades da 3.1.0 (o pacote sabe o que instala e o que remove)
+
+A 3.1.0 é o maior salto do motor desde a 3.0. Cada comando gerado foi conferido com o código-fonte do PSAppDeployToolkit 4.1.8:
+
+- **Cópias instaladas só para um usuário finalmente são removidas:** um pacote que roda como `SYSTEM` não enxerga os instaladores "de usuário" do Chrome, Zoom, Teams ou VS Code. Agora o pacote encontra essas cópias e as remove **como o usuário conectado** (`J365-UserCleanup.ps1` via `Start-ADTProcessAsUser`); com *todos os usuários*, o Active Setup atende os demais no próximo logon. Opção nova na etapa 5 e `--peruser Ignore|ActiveUser|AllUsers` na linha de comando.
+- **Remoção que se recupera sozinha:** uma cópia ainda registrada depois do desinstalador ganha uma **segunda chance** (o que ainda roda da pasta daquela cópia é fechado e o desinstalador roda mais uma vez); uma **entrada órfã** (desinstalador e pasta já não existem) é retirada da lista de programas em vez de travar toda implantação com `69001`; entradas MSI que o toolkit ignora são removidas com `msiexec /x {GUID}`; um MSI que declara major upgrade remove **todo produto do seu `UpgradeCode`**, seja qual for o nome registrado. E com cuidado: nada é fechado em pasta compartilhada com outro aplicativo instalado (um componente de uma suíte nunca fecha os programas da suíte), a versão mais nova da família é preservada quando *manter versão mais nova* está ativo, e um comando de desinstalação que aponta para outro produto não é executado.
+- **Tecnologia do instalador lida da estrutura do arquivo:** a tabela de seções do PE e o overlay decidem antes de qualquer texto (`.wixburn`, cabeçalho NSIS no overlay, manifesto e versão do motor do Inno Setup, assinaturas 7-Zip/RAR), com **confiança** e **evidências** na análise. Novos: **IExpress**, **WinRAR SFX**, **InstallAnywhere** e o **instalador do próprio 7-Zip**.
+- **Comando de instalação que conta o que aconteceu:** Inno Setup, WiX Burn, Advanced Installer e BitRock gravam **o próprio log** ao lado do log do toolkit; Inno Setup com `/NORESTART` recebe `/RESTARTEXITCODE=3010`, então reinício pendente vira soft reboot; os códigos de saída do Inno Setup e do NSIS são explicados no log.
+- **MSI do jeito certo:** o mesmo código de produto com versão mais antiga recebe uma **atualização menor** (`REINSTALL=ALL REINSTALLMODE=vomus`) em vez de ser pulado como "já instalado"; gabinetes fora do `.msi` são validados antes de gerar; `ISSETUPDRIVEN=1` para MSIs do InstallShield; e `TRANSFORMS=` não para mais a instalação com *"The term 'if' is not recognized"*.
+- **A detecção por código de produto aceita uma versão mais nova** da mesma família de upgrade, então *manter versão mais nova* e detecção por código de produto funcionam juntas.
+
+Veja o [changelog](CHANGELOG.md) e o [capítulo 4 da Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Motor-de-Instalacao-e-Desinstalacao) para os detalhes.
 
 <a id="novidades-3010"></a>
 ## Novidades da 3.0.10 (Core mais assertivo e Wiki bilíngue)
@@ -280,11 +294,11 @@ A 3.0.10 aprofunda a precisão dos motores de **instalação, desinstalação e 
 
 ## Evolução com qualidade
 
-Cada release passa por **584 testes automatizados** no Windows (scripts gerados validados pelo Windows PowerShell 5.1, empacotamento, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, comparação de versões SemVer/Win32/pré-lançamento, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas, a assinatura e a verificação de scripts, a extração segura de `.zip`/`.7z`, a publicação de ponta a ponta contra um Microsoft Graph simulado, o status de instalação e a exportação CSV, a leitura da Microsoft Store, o planejamento do lote e os kits `.j365batch.json`, as 338 entradas curadas e os idiomas), além da análise **CodeQL** e da renderização das telas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
+Cada release passa por **639 testes automatizados** no Windows (scripts gerados validados pelo Windows PowerShell 5.1, empacotamento, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, comparação de versões SemVer/Win32/pré-lançamento, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas, a assinatura e a verificação de scripts, a extração segura de `.zip`/`.7z`, a publicação de ponta a ponta contra um Microsoft Graph simulado, o status de instalação e a exportação CSV, a leitura da Microsoft Store, o planejamento do lote e os kits `.j365batch.json`, as 338 entradas curadas e os idiomas), além da análise **CodeQL** e da renderização das telas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
 
 Projetos antigos continuam legíveis. Atualizar o editor não altera automaticamente aplicativos já publicados no tenant. **Compatibilidade:** editor WPF/.NET 10 para Windows x64. Parâmetros silenciosos, detecção e reinício dependem do instalador — valide sempre com um grupo piloto antes da distribuição ampla.
 
-**Assinatura:** as releases ainda não têm assinatura Authenticode (a 3.0.10 também não). Consulte a [política de assinatura de código](#política-de-assinatura-de-código-code-signing-policy) abaixo e as [orientações de assinatura](docs/SIGNING.md) se uma política do Windows bloquear a execução; o mesmo guia mostra como assinar os scripts dos seus pacotes com o seu próprio certificado.
+**Assinatura:** as releases ainda não têm assinatura Authenticode (a 3.1.0 também não). Consulte a [política de assinatura de código](#política-de-assinatura-de-código-code-signing-policy) abaixo e as [orientações de assinatura](docs/SIGNING.md) se uma política do Windows bloquear a execução; o mesmo guia mostra como assinar os scripts dos seus pacotes com o seu próprio certificado.
 
 ## Política de assinatura de código (Code signing policy)
 
@@ -300,7 +314,7 @@ As releases assinadas começam na primeira versão publicada depois que o projet
 
 [Wiki Oficial (PT-BR)](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Inicio-PT) · [Official Wiki (EN)](https://github.com/sesantanajr/J365-IntunePSApp/wiki) · [Manual de uso](docs/USER-GUIDE.pt-BR.md) · [Novidades por versão](CHANGELOG.md) · [Análise técnica](docs/QUALITY.md) · [Publicação no Intune](docs/INTUNE-PUBLISH.md) · [Compilar](docs/BUILDING.md) · [Arquitetura](docs/ARCHITECTURE.md)
 
-[Contribuir](CONTRIBUTING.md) · [Relatar um problema](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Segurança](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/SHA256SUMS.txt)
+[Contribuir](CONTRIBUTING.md) · [Relatar um problema](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Segurança](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/SHA256SUMS.txt)
 
 ---
 

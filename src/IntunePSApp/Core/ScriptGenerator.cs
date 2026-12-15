@@ -355,6 +355,12 @@ namespace J365.IntunePSApp.Core
             // removal of the versions already installed, so they can help it.
             AddActions(L, s, "PreInstall");
             if (s.RemovePreviousVersions) { L.AddRange(RemoveBeforeInstallLines(s, installerRel)); L.Add(""); }
+            if (s.RemovePreviousVersions && RemovesUserCopies(s))
+            {
+                L.Add("    ## Copies installed for one user are not seen by the removal above, which runs as SYSTEM: they are removed as that user.");
+                L.Add("    Invoke-J365UserCleanup");
+                L.Add("");
+            }
             L.Add("");
             Mark(L, "Install", "$adtSession.DeploymentType");
             L.Add("    ## Installs " + Comment($"{s.AppName} {s.AppVersion}".Trim()) + ".");
@@ -401,6 +407,43 @@ namespace J365.IntunePSApp.Core
             L.Add("    ## A newer version than this package is already installed (the application updated itself, or it was installed");
             L.Add("    ## some other way): it is kept, because installing this package would downgrade it. It is the only copy the");
             L.Add("    ## package keeps: the same version and every older one are removed below, before the installation.");
+            L.AddRange(NewerVersionFunction());
+            L.Add($"    $keptApps = @(Get-ADTApplication -Name {pat} -NameMatch 'Wildcard' | Where-Object {{ Test-J365NewerVersion -Installed $_.DisplayVersion -Package {Lit(version)} }})");
+            if (RemovalFamily(s) != null)
+            {
+                // The removal below also takes the other versions of the product (same upgrade code): a newer one among
+                // them is kept like a newer copy found by name, or the package would downgrade it.
+                L.Add("    ## A newer version of the same MSI product (same upgrade code) is kept too, whatever name it registered.");
+                L.Add("    foreach ($familyCode in @(Get-J365FamilyProductCodes))");
+                L.Add("    {");
+                L.Add($"        $keptApps += @(Get-ADTApplication -ProductCode $familyCode -ApplicationType 'MSI' | Where-Object {{ ($keptApps.ProductCode -notcontains $_.ProductCode) -and (Test-J365NewerVersion -Installed $_.DisplayVersion -Package {Lit(version)}) }})");
+                L.Add("    }");
+            }
+            L.Add("    if ($keptApps.Count -gt 0)");
+            L.Add("    {");
+            L.Add("        Write-ADTLogEntry -Message ('A newer version is already installed and is kept (this package would downgrade it): ' + (($keptApps | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; '))");
+            // The copy that is kept gets the configuration of the package too (registry settings, shortcuts, files): the
+            // post-install actions run before the mark, so a failed action leaves no mark and Intune tries again.
+            var post = s.Actions.Where(a => a.Phase == "PostInstall").ToList();
+            if (post.Count > 0)
+            {
+                L.Add("        ## The post-install actions of the package also apply to the copy that is kept.");
+                foreach (var a in post) L.AddRange(ActionCatalog.Generate(a, s.InstallBehavior == "User").Select(x => x.Length > 0 ? "    " + x : x));
+            }
+            if (s.DetectionRequireMark) L.AddRange(WriteMarkLines(s).Select(x => x.Length > 0 ? "    " + x : x));
+            L.Add("        return");
+            L.Add("    }");
+            L.Add("");
+            return L;
+        }
+
+        /// <summary>
+        /// Test-J365NewerVersion, written inside a function of the package (four spaces in): true when the installed
+        /// version is higher than the version of the package. Numbers are compared as numbers, a suffix after them as text.
+        /// </summary>
+        internal static List<string> NewerVersionFunction()
+        {
+            var L = new List<string>();
             L.Add("    function Test-J365NewerVersion([string]$Installed, [string]$Package)");
             L.Add("    {");
             L.Add("        $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\\d),\\s*(?=\\d)', '.'); $v = [regex]::Replace($v, '(?<=\\d)_+(?=\\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }");
@@ -424,22 +467,6 @@ namespace J365.IntunePSApp.Core
             L.Add("        }");
             L.Add("        return $false");
             L.Add("    }");
-            L.Add($"    $keptApps = @(Get-ADTApplication -Name {pat} -NameMatch 'Wildcard' | Where-Object {{ Test-J365NewerVersion -Installed $_.DisplayVersion -Package {Lit(version)} }})");
-            L.Add("    if ($keptApps.Count -gt 0)");
-            L.Add("    {");
-            L.Add("        Write-ADTLogEntry -Message ('A newer version is already installed and is kept (this package would downgrade it): ' + (($keptApps | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; '))");
-            // The copy that is kept gets the configuration of the package too (registry settings, shortcuts, files): the
-            // post-install actions run before the mark, so a failed action leaves no mark and Intune tries again.
-            var post = s.Actions.Where(a => a.Phase == "PostInstall").ToList();
-            if (post.Count > 0)
-            {
-                L.Add("        ## The post-install actions of the package also apply to the copy that is kept.");
-                foreach (var a in post) L.AddRange(ActionCatalog.Generate(a, s.InstallBehavior == "User").Select(x => x.Length > 0 ? "    " + x : x));
-            }
-            if (s.DetectionRequireMark) L.AddRange(WriteMarkLines(s).Select(x => x.Length > 0 ? "    " + x : x));
-            L.Add("        return");
-            L.Add("    }");
-            L.Add("");
             return L;
         }
 
@@ -485,11 +512,23 @@ namespace J365.IntunePSApp.Core
             L.Add("        catch");
             L.Add("        {");
             L.Add($"            if (Test-J365InstallerBusy) {{ Exit-J365Deployment -ExitCode {ExitRetry} -Message ('The uninstaller failed while Windows Installer was busy: ' + $_.Exception.Message + '. Intune tries again') }}");
-            L.Add("            throw");
+            if (s.SmartRemoval)
+            {
+                L.Add("            ## Second chance: the programs still running from the folder of the copy are closed and its uninstaller runs once");
+                L.Add("            ## more. Nothing to close, or a second failure: the uninstallation fails as it did.");
+                L.Add("            if (-not (Invoke-J365SecondRemoval -Application $installedCopy -KeepFailure)) { throw }");
+            }
+            else L.Add("            throw");
             L.Add("        }");
             L.Add("    }");
             L.Add("");
             L.AddRange(VerifyRemovedLines());
+            if (RemovesUserCopies(s))
+            {
+                L.Add("    ## The copies installed for the user who is signed in are removed as that user.");
+                L.Add("    Invoke-J365UserCleanup -Uninstall");
+                L.Add("");
+            }
             if (s.DetectionRequireMark) L.AddRange(RemoveMarkLines(s));
             L.Add("");
             Mark(L, "Post-Uninstallation", "\"Post-$($adtSession.DeploymentType)\"");
@@ -563,7 +602,7 @@ namespace J365.IntunePSApp.Core
                     var (msts, rest) = SplitMsiTransforms(args);
                     if (msts.Count > 0)
                     {
-                        var mstExprs = msts.Select(m => $"(if (Test-Path -LiteralPath (Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)})) {{ Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)} }} else {{ Join-Path -Path $adtSession.DirSupportFiles -ChildPath {Lit(m)} }})");
+                        var mstExprs = msts.Select(m => $"$(if (Test-Path -LiteralPath (Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)})) {{ Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)} }} else {{ Join-Path -Path $adtSession.DirSupportFiles -ChildPath {Lit(m)} }})");
                         c += $" -Transforms @({string.Join(", ", mstExprs)})";
                         if (rest.Length > 0) c += $" -AdditionalArgumentList {Lit(rest)}";
                     }
@@ -572,17 +611,24 @@ namespace J365.IntunePSApp.Core
                         c += $" -AdditionalArgumentList {Lit(args)}";
                     }
                 }
-                return c;
+                return action == "Install" ? MinorUpdateLines(s, rel, args, c) : c;
             }
+            var native = NativeSetup(s, args);
             string cmd = $"        Start-ADTProcess -FilePath (Join-Path -Path $adtSession.DirFiles -ChildPath {rel})";
-            if (args.Length > 0) cmd += $" -ArgumentList {Lit(args)}";
+            if (native.LogArgument != null) cmd += $" -ArgumentList ({Lit(native.Arguments)} + \" {native.LogArgument}\")";
+            else if (native.Arguments.Length > 0) cmd += $" -ArgumentList {Lit(native.Arguments)}";
             if (s.WaitForChildProcesses) cmd += " -WaitForChildProcesses";
             cmd += " -WaitForMsiExec";
             string setup = Lit(SetupName(installerRel));
-            return string.Join("\r\n", new[]
+            var lines = new List<string>
             {
                 "    ## -WaitForMsiExec: a setup that runs an MSI inside (Adobe, InstallShield, WiX Burn...) waits for Windows Installer",
-                "    ## instead of colliding with another installation; still busy after the wait, the toolkit ends with 1618 (retry).",
+                "    ## instead of colliding with another installation; still busy after the wait, the toolkit ends with 1618 (retry)."
+            };
+            lines.AddRange(native.Comments);
+            if (native.LogArgument != null) lines.Add("    $setupLog = Join-Path -Path $adtSession.LogPath -ChildPath ($adtSession.InstallName + '_Setup.log')");
+            lines.AddRange(new[]
+            {
                 "    try",
                 "    {",
                 cmd,
@@ -591,10 +637,135 @@ namespace J365.IntunePSApp.Core
                 "    {",
                 "        ## The setup failed while Windows Installer or another copy of it was busy (two apps of the same product at",
                 "        ## once, an update): Intune tries again in 5 minutes (1618) instead of reporting a failure.",
-                $"        if (Test-J365InstallerBusy -SetupName {setup}) {{ Exit-J365Deployment -ExitCode {ExitRetry} -Message ('The setup failed while Windows Installer or another setup was busy: ' + $_.Exception.Message + ' Intune tries again') }}",
-                "        throw",
+                $"        if (Test-J365InstallerBusy -SetupName {setup}) {{ Exit-J365Deployment -ExitCode {ExitRetry} -Message ('The setup failed while Windows Installer or another setup was busy: ' + $_.Exception.Message + ' Intune tries again') }}"
+            });
+            if (native.Hints.Count > 0)
+            {
+                lines.Add($"        ## What the exit code means for a setup made with {native.Technology}, for whoever reads the log.");
+                lines.Add("        $setupHint = switch ($adtSession.GetExitCode()) { " + string.Join(" ", native.Hints.Select(h => $"{h.Code.ToString(CultureInfo.InvariantCulture)} {{ {Lit(h.Text)} }}")) + " }");
+                lines.Add($"        if ($setupHint) {{ Write-ADTLogEntry -Message ({Lit(native.Technology + ": ")} + $setupHint) -Severity 3 }}");
+            }
+            lines.Add("        throw");
+            lines.Add("    }");
+            return string.Join("\r\n", lines);
+        }
+
+        /// <summary>What the package knows about the setup of an .exe from its technology.</summary>
+        internal sealed class NativeSetupInfo
+        {
+            /// <summary>Technology of the setup; "" when it is not known.</summary>
+            public string Technology = "";
+            /// <summary>The arguments of the package, plus the fixed ones the technology gains.</summary>
+            public string Arguments = "";
+            /// <summary>Argument that names the log of the setup, as the inside of a PowerShell "..." string that uses $setupLog; null when there is none.</summary>
+            public string LogArgument;
+            /// <summary>Comment lines of the script that say what was added.</summary>
+            public List<string> Comments = new();
+            /// <summary>Exit codes of the technology and what each one means.</summary>
+            public List<(int Code, string Text)> Hints = new();
+        }
+
+        /// <summary>
+        /// What the technology of an .exe setup lets the package do better than a blind command: a log written by the
+        /// setup itself (the reason of a failure is there, not in the exit code), the restart a silent setup needs
+        /// reported to Intune, and the meaning of its exit codes. Nothing is added when the technology is not known, when
+        /// the package has no arguments (it is not silent), or when the arguments already say it.
+        /// </summary>
+        internal static NativeSetupInfo NativeSetup(PackageSettings s, string args)
+        {
+            args = (args ?? "").Trim();
+            var info = new NativeSetupInfo { Arguments = args };
+            string tech = (s?.InstallerTechnology ?? "").Trim();
+            if (s == null || s.InstallerType != "EXE" || tech.Length == 0) return info;
+            info.Technology = tech;
+            bool Has(string pattern) => Regex.IsMatch(args, pattern, RegexOptions.IgnoreCase);
+            switch (tech)
+            {
+                case "Inno Setup":
+                    info.Hints.AddRange(new[]
+                    {
+                        (1, "the setup failed to initialize."),
+                        (2, "the setup was cancelled before the installation started (it may be asking a question: check the silent arguments)."),
+                        (3, "a fatal error occurred while preparing the installation."),
+                        (4, "a fatal error occurred during the installation."),
+                        (5, "the installation was cancelled while it was running."),
+                        (7, "the 'Preparing to Install' stage decided that the setup cannot go on (an application in use, or a requirement that is missing)."),
+                        (8, "the setup cannot go on until the computer is restarted.")
+                    });
+                    break;
+                case "NSIS":
+                    info.Hints.AddRange(new[]
+                    {
+                        (1, "the setup was cancelled (it may not accept the silent mode, or a requirement it checks is missing)."),
+                        (2, "the script of the setup stopped the installation (a requirement it checks is missing).")
+                    });
+                    break;
+            }
+            if (!s.NativeInstallerLog || args.Length == 0) return info;
+            switch (tech)
+            {
+                case "Inno Setup":
+                    if (Has(@"(^|\s)/NORESTART(\s|$)") && !Has(@"(^|\s)/RESTARTEXITCODE="))
+                    {
+                        info.Arguments = args + " /RESTARTEXITCODE=3010";
+                        info.Comments.Add("    ## /RESTARTEXITCODE=3010: a restart the setup needs is reported to Intune (soft reboot) instead of being hidden by /NORESTART.");
+                    }
+                    if (!Has(@"(^|\s)/LOG(=|\s|$)")) info.LogArgument = "/LOG=`\"$setupLog`\"";
+                    break;
+                case "WiX Burn":
+                    if (!Has(@"(^|\s)[/-](l|log)(\s|$)")) info.LogArgument = "/log `\"$setupLog`\"";
+                    break;
+                case "Advanced Installer":
+                    if (!Has(@"(^|\s)/l[*a-z!+]*(\s|$)")) info.LogArgument = "/L*V `\"$setupLog`\"";
+                    break;
+                case "BitRock InstallBuilder":
+                    if (!Has(@"--debugtrace")) info.LogArgument = "--debugtrace `\"$setupLog`\"";
+                    break;
+            }
+            if (info.LogArgument != null)
+                info.Comments.Add($"    ## {tech}: the setup writes a log of its own, kept next to the log of the toolkit (the reason of a failure is there).");
+            return info;
+        }
+
+        /// <summary>
+        /// An MSI with the product code of the package and an older version is a minor update of the product: Windows
+        /// Installer installs it over the copy only when asked to reinstall from the new package, and the toolkit skips
+        /// an MSI whose product code is installed. It matters when the installed copy is not removed first.
+        /// </summary>
+        private static string MinorUpdateLines(PackageSettings s, string rel, string args, string normal)
+        {
+            string code = MsiCode(s);
+            string version = Ascii(s.AppVersion ?? "").Trim();
+            bool removedFirst = s.RemovePreviousVersions && !s.InstallIfRemovalFails;
+            if (code == null || removedFirst || !Regex.IsMatch(version, @"\d") || Regex.IsMatch(args, @"(^|\s)REINSTALL(MODE)?=", RegexOptions.IgnoreCase)) return normal;
+            var (msts, rest) = SplitMsiTransforms(args);
+            string minor = $"        Start-ADTMsiProcess -Action 'Install' -FilePath (Join-Path -Path $adtSession.DirFiles -ChildPath {rel})";
+            if (msts.Count > 0)
+            {
+                var mstExprs = msts.Select(m => $"$(if (Test-Path -LiteralPath (Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)})) {{ Join-Path -Path $adtSession.DirFiles -ChildPath {Lit(m)} }} else {{ Join-Path -Path $adtSession.DirSupportFiles -ChildPath {Lit(m)} }})");
+                minor += $" -Transforms @({string.Join(", ", mstExprs)})";
+            }
+            minor += $" -AdditionalArgumentList {Lit(("REINSTALL=ALL REINSTALLMODE=vomus " + rest).Trim())} -SkipMSIAlreadyInstalledCheck";
+            var L = new List<string>();
+            // The comparison of versions is written once in the function: the check that keeps a newer copy has it too.
+            if (KeepNewerLines(s).Count == 0) L.AddRange(NewerVersionFunction());
+            L.AddRange(new[]
+            {
+                "    ## The same product code with an older version is installed: a minor update of the MSI. Windows Installer",
+                "    ## updates that copy only when asked to reinstall from the new package (REINSTALL=ALL REINSTALLMODE=vomus);",
+                "    ## the toolkit alone would skip the MSI as already installed and the old version would stay.",
+                $"    $sameProduct = @(Get-ADTApplication -ProductCode {Lit(code)} -ApplicationType 'MSI')",
+                $"    if (($sameProduct.Count -gt 0) -and (Test-J365NewerVersion -Installed {Lit(version)} -Package ([System.String]$sameProduct[0].DisplayVersion)))",
+                "    {",
+                $"        Write-ADTLogEntry -Message \"Minor update: $($sameProduct[0].DisplayName) $($sameProduct[0].DisplayVersion) has the product code of this package and is updated from it to {Ascii(version).Replace("\"", "").Replace("`", "").Replace("$", "")}.\"",
+                minor,
+                "    }",
+                "    else",
+                "    {",
+                "    " + normal,
                 "    }"
             });
+            return string.Join("\r\n", L);
         }
 
         /// <summary>
@@ -654,6 +825,7 @@ namespace J365.IntunePSApp.Core
         {
             string pat = Lit(s.UninstallPattern);
             string code = MsiCode(s);
+            string family = RemovalFamily(s);
             string ua = (s.UninstallExeArgs ?? "").Trim();
             bool userContext = s.InstallBehavior == "User";
             var L = new List<string>
@@ -661,23 +833,37 @@ namespace J365.IntunePSApp.Core
                 "##================================================",
                 "## MARK: Removal of installed copies",
                 "##================================================",
-                "",
+                ""
+            };
+            if (family != null) L.AddRange(FamilyHelpers(family));
+            L.AddRange(new[]
+            {
                 "function Get-J365InstalledCopies",
                 "{",
                 code == null
                     ? "    ## Every installed copy of the application: the programs with its name, MSI and EXE."
                     : "    ## Every installed copy of the application: the programs with its name (MSI and EXE) and the MSI with the product code of this package.",
                 $"    $found = @(Get-ADTApplication -Name {pat} -NameMatch 'Wildcard')"
-            };
+            });
             if (code != null)
             {
                 // The product of this package also when its name does not match the pattern (counted once when it does).
                 L.Add($"    $found += @(Get-ADTApplication -ProductCode {Lit(code)} -ApplicationType 'MSI' | Where-Object {{ $found.ProductCode -notcontains $_.ProductCode }})");
             }
+            if (family != null)
+            {
+                // Every version of the product shares the upgrade code: found also when a version registered another name.
+                L.Add("    ## The other versions of the same MSI product (same upgrade code), whatever name they registered.");
+                L.Add("    foreach ($familyCode in @(Get-J365FamilyProductCodes))");
+                L.Add("    {");
+                L.Add("        $found += @(Get-ADTApplication -ProductCode $familyCode -ApplicationType 'MSI' | Where-Object { $found.ProductCode -notcontains $_.ProductCode })");
+                L.Add("    }");
+            }
             if (userContext)
             {
                 // Non-elevated user package: machine-wide copies in HKLM cannot be uninstalled without administrator rights.
-                L.Add("    $found = @($found | Where-Object { -not $_.PSObject.Properties['RegistryKeyPath'] -or -not $_.RegistryKeyPath -or ([System.String]$_.RegistryKeyPath -notmatch '^(?i)(HKEY_LOCAL_MACHINE|HKLM:|Microsoft\\.PowerShell\\.Core\\\\Registry::HKEY_LOCAL_MACHINE)\\\\') })");
+                // The toolkit gives the key of an entry in PSPath (RegistryKeyPath is read too, for a toolkit that names it so).
+                L.Add("    $found = @($found | Where-Object { $j365Key = if ($_.PSObject.Properties['PSPath']) { [System.String]$_.PSPath } elseif ($_.PSObject.Properties['RegistryKeyPath']) { [System.String]$_.RegistryKeyPath } else { '' }; $j365Key -notmatch '^(?i)(Microsoft\\.PowerShell\\.Core\\\\Registry::)?(HKEY_LOCAL_MACHINE|HKLM:?)\\\\' })");
             }
             L.AddRange(new[]
             {
@@ -690,94 +876,51 @@ namespace J365.IntunePSApp.Core
                 "    (@($Application) | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; '",
                 "}",
                 "",
-                "function Get-J365SilentSwitches",
-                "{",
-                "    ## An .exe uninstaller that registered no silent command: the switches of its setup technology, when it is recognised.",
-                "    param ($Application)",
-                "    ## Inno Setup registers its uninstall key as '<AppId>_is1'.",
-                $"    if ([System.String]$Application.PSChildName -like '*_is1') {{ return {Lit(InnoSilentSwitches)} }}",
-                "    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }",
-                "    $scopeFlag = if ($rawCmd -match '(?i)(?:^|\\s)(/(?:allusers|currentuser))(?:\\s|$)') { $Matches[1] } else { '' }",
-                "    $file = [System.String]$Application.UninstallStringFilePath",
-                "    if ([System.String]::IsNullOrWhiteSpace($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }",
-                "    try",
-                "    {",
-                "        ## Scans the first 4 MB (and last 512 KB when larger) in both ASCII and UTF-16LE for known uninstaller stubs.",
-                "        $stream = [System.IO.File]::Open($file, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)",
-                "        try",
-                "        {",
-                "            $buffer = New-Object -TypeName 'System.Byte[]' -ArgumentList ([System.Int32][System.Math]::Min($stream.Length, 4194304))",
-                "            $read = 0",
-                "            while ($read -lt $buffer.Length)",
-                "            {",
-                "                $count = $stream.Read($buffer, $read, $buffer.Length - $read)",
-                "                if ($count -le 0) { break }",
-                "                $read += $count",
-                "            }",
-                "            $tail = $null; $tailRead = 0",
-                "            if ($stream.Length -gt $buffer.Length)",
-                "            {",
-                "                $tailLen = [System.Int32][System.Math]::Min($stream.Length - $buffer.Length, 524288)",
-                "                # UTF-16 text starts at even offsets: an odd start would hide every marker of the tail.",
-                "                if ((($stream.Length - $tailLen) % 2) -ne 0) { $tailLen-- }",
-                "                $tail = New-Object -TypeName 'System.Byte[]' -ArgumentList $tailLen",
-                "                $null = $stream.Seek(-$tailLen, [System.IO.SeekOrigin]::End)",
-                "                while ($tailRead -lt $tailLen)",
-                "                {",
-                "                    $count = $stream.Read($tail, $tailRead, $tailLen - $tailRead)",
-                "                    if ($count -le 0) { break }",
-                "                    $tailRead += $count",
-                "                }",
-                "            }",
-                "        }",
-                "        finally",
-                "        {",
-                "            $stream.Dispose()",
-                "        }",
-                "        $text = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $read)",
-                "        $utext = [System.Text.Encoding]::Unicode.GetString($buffer, 0, $read)",
-                "        if ($tailRead -gt 0)",
-                "        {",
-                "            $text += [System.Text.Encoding]::ASCII.GetString($tail, 0, $tailRead)",
-                "            $utext += [System.Text.Encoding]::Unicode.GetString($tail, 0, $tailRead)",
-                "        }",
-                "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst') -or $utext.Contains('NullsoftInst')) { return $(if ($scopeFlag) { \"$scopeFlag /S\" } else { '/S' }) }",
-                "        if ($text.Contains('.wixburn') -or $utext.Contains('.wixburn') -or $text.Contains('WixBurnManifest') -or $utext.Contains('WixBundleProviderKey')) { return '/uninstall /quiet /norestart' }",
-                "        if ($text.Contains('BitRock InstallBuilder') -or $text.Contains('--unattendedmodeui') -or $utext.Contains('BitRock InstallBuilder')) { return '--mode unattended --unattendedmodeui none' }",
-                "        if ($text.Contains('install4j') -or $utext.Contains('install4j')) { return '-q' }",
-                "        if ($text.Contains('Inno Setup') -or $utext.Contains('Inno Setup') -or $text.Contains('JR.Inno.Setup')) { return " + Lit(InnoSilentSwitches) + " }",
-                "        if ($text.Contains('QtInstallerFramework') -or $text.Contains('QInstaller::') -or $utext.Contains('QtInstallerFramework')) { return '--default-answer --confirm-command purge' }",
-                "        if ($text.Contains('Velopack') -or $utext.Contains('Velopack')) { return '--uninstall --silent' }",
-                "        if ($text.Contains('Squirrel.Windows') -or $text.Contains('SquirrelSetup') -or $utext.Contains('Squirrel.Windows')) { return '--uninstall -s' }",
-                "        if (($rawCmd -match '(?i)--uninstall') -and ($text.Contains('--force-uninstall') -or $utext.Contains('--force-uninstall')))",
-                "        {",
-                "            $existingArgs = if ($Application.PSObject.Properties['UninstallStringArgumentList'] -and $Application.UninstallStringArgumentList) { [System.String]$Application.UninstallStringArgumentList } else { '--uninstall' }",
-                "            return ($existingArgs + ' --force-uninstall').Trim()",
-                "        }",
-                "    }",
-                "    catch",
-                "    {",
-                "        Write-ADTLogEntry -Message \"Could not read the uninstaller [$file]: $($_.Exception.Message)\" -Severity 2",
-                "    }",
-                "    return $null",
-                "}",
+            });
+            L.AddRange(SilentSwitchFunction(false));
+            L.AddRange(CommandProductCodeFunction(pat, "Write-ADTLogEntry -Severity 2 -Message"));
+            L.AddRange(CopyKeyFunction());
+            L.Add("");
+            L.Add("## The copies whose uninstaller was not started (no silent command, or a command that names another product).");
+            L.Add("$script:j365NotStarted = @()");
+            L.AddRange(new[]
+            {
                 "",
                 "function Remove-J365InstalledCopy",
                 "{",
                 "    param ($Application)",
-                "    if ($Application.WindowsInstaller)",
+                "    $script:j365CodeBefore = if ($adtSession -and $adtSession.PSObject.Methods['GetExitCode']) { $adtSession.GetExitCode() } else { 0 }",
+                "    ## The toolkit knows the product code of a Windows Installer product only when the key of its entry is the code.",
+                "    $hasCode = $Application.PSObject.Properties['ProductCode'] -and $Application.ProductCode",
+                "    if ($Application.WindowsInstaller -and $hasCode)",
                 "    {",
                 "        ## Windows Installer: msiexec /x by the product code.",
                 "        Uninstall-ADTApplication -InstalledApplication $Application",
                 "        return",
                 "    }",
-                "    ## Some installers create a custom Uninstall key without WindowsInstaller = 1 while their UninstallString runs msiexec.exe.",
-                "    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }",
-                "    if ($rawCmd -match '(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n]*(\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\})')",
+                "    ## Some installers create a custom Uninstall key while their UninstallString runs msiexec.exe. The toolkit marks",
+                "    ## such an entry as Windows Installer without a product code and skips it: the code is read from the command.",
+                "    $rawCmd = (@('UninstallString', 'QuietUninstallString') | ForEach-Object { if ($Application.PSObject.Properties[$_]) { [System.String]$Application.$_ } }) -join ' '",
+                "    $msiGuid = Get-J365CommandProductCode -Entry $Application",
+                "    if ($msiGuid -eq '!')",
                 "    {",
-                "        $msiGuid = $Matches[1].ToUpperInvariant()",
+                "        ## Its command would remove another product: nothing is started (and nothing is tried again for it).",
+                "        $script:j365NotStarted += (Get-J365CopyKey -Application $Application)",
+                "        return",
+                "    }",
+                "    if ($msiGuid)",
+                "    {",
                 "        $msiProc = Start-Process -FilePath (Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe') -ArgumentList ('/x ' + $msiGuid + ' /qn REBOOT=ReallySuppress') -Wait -PassThru -NoNewWindow",
                 "        if ($msiProc.ExitCode -notin @(0, 1605, 1641, 3010)) { $adtSession.SetExitCode($msiProc.ExitCode); throw \"msiexec /x $msiGuid exited with $($msiProc.ExitCode).\" }",
+                "        ## A restart Windows Installer asks for is reported like the toolkit reports it for its own removals.",
+                "        if ($msiProc.ExitCode -in @(1641, 3010)) { $adtSession.SetExitCode(3010) }",
+                "        return",
+                "    }",
+                "    if ($Application.WindowsInstaller)",
+                "    {",
+                "        ## A Windows Installer entry whose command names no product code: left to the toolkit, which logs why it skips it.",
+                "        $script:j365NotStarted += (Get-J365CopyKey -Application $Application)",
+                "        Uninstall-ADTApplication -InstalledApplication $Application",
                 "        return",
                 "    }",
                 "    ## -WaitForChildProcesses: many uninstallers (NSIS, 7-Zip) copy themselves to %TEMP%, start the copy and exit at",
@@ -815,6 +958,7 @@ namespace J365.IntunePSApp.Core
                     "        return",
                     "    }",
                     "    ## Not started: without silent switches its window would wait for an answer nobody can give.",
+                    "    $script:j365NotStarted += (Get-J365CopyKey -Application $Application)",
                     "    Write-ADTLogEntry -Message \"[$copy] registers no silent uninstall command and its setup technology was not recognised: it was not removed.\" -Severity 2"
                 });
             }
@@ -834,6 +978,10 @@ namespace J365.IntunePSApp.Core
                 "        if ($delay -lt 5) { $delay = [System.Math]::Min(5, $delay * 2) }",
                 "        $remaining = @(Get-J365InstalledCopies)",
                 "    }",
+            });
+            if (s.SmartRemoval) L.Add("    if ($remaining.Count -gt 0) { $remaining = @(Invoke-J365RemovalRecovery -Application $remaining) }");
+            L.AddRange(new[]
+            {
                 "    $remaining",
                 "}",
                 "",
@@ -856,6 +1004,8 @@ namespace J365.IntunePSApp.Core
                 "    Close-ADTSession -ExitCode $ExitCode",
                 "}"
             });
+            if (s.SmartRemoval) L.AddRange(RecoveryHelpers());
+            if (RemovesUserCopies(s)) L.AddRange(UserCopyHelpers(s));
             return L;
         }
 
@@ -914,6 +1064,758 @@ namespace J365.IntunePSApp.Core
             L.Add("        }");
             L.Add("    }");
             return L;
+        }
+
+        // ------------------------------------------------------------------ 3.1: MSI family, recovery, per-user copies
+
+        /// <summary>
+        /// Get-J365CommandProductCode: the product code in the uninstall command of an entry that runs msiexec under a key
+        /// that is not the code. Nothing when the command does not run msiexec; "!" when it names a product that is not
+        /// this application (the entry of that product has another name: an add-in whose command changes the suite it
+        /// belongs to), because removing it would remove more than was asked. <paramref name="pattern"/> is the
+        /// PowerShell expression of the name of the application; <paramref name="log"/> the command that writes the log.
+        /// </summary>
+        internal static List<string> CommandProductCodeFunction(string pattern, string log) => new List<string>
+        {
+            "",
+            "function Get-J365CommandProductCode",
+            "{",
+            "    ## The product code in the uninstall command of an entry that runs msiexec (\"MsiExec.exe /X{GUID}\" under a key",
+            "    ## that is not the code): the first code after msiexec, never one further on in the text. '!' when that product",
+            "    ## is registered with another name: it is not this application (an add-in whose command changes its suite).",
+            "    param ($Entry)",
+            "    $guid = '\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\}'",
+            "    foreach ($property in @('UninstallString', 'QuietUninstallString'))",
+            "    {",
+            "        if (-not $Entry.PSObject.Properties[$property]) { continue }",
+            "        if ([System.String]$Entry.$property -notmatch \"(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n{]*($guid)\") { continue }",
+            "        $code = $Matches[1].ToUpperInvariant()",
+            "        foreach ($hive in @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryHive]::CurrentUser))",
+            "        {",
+            "            foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32))",
+            "            {",
+            "                $name = ''",
+            "                try",
+            "                {",
+            "                    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)",
+            "                    try",
+            "                    {",
+            "                        $key = $base.OpenSubKey('SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + $code)",
+            "                        if ($key) { try { $name = [System.String]$key.GetValue('DisplayName') } finally { $key.Close() } }",
+            "                    }",
+            "                    finally { $base.Close() }",
+            "                }",
+            "                catch { }",
+            $"                if ($name -and ($name -notlike {pattern}))",
+            "                {",
+            $"                    {log} \"The uninstall command of [$($Entry.DisplayName)] runs msiexec for $code, which is [$name]: another product, so it is not removed.\"",
+            "                    return '!'",
+            "                }",
+            "            }",
+            "        }",
+            "        return $code",
+            "    }",
+            "}"
+        };
+
+        /// <summary>Get-J365CopyKey: what tells one installed copy from another (the key of its entry, when the toolkit gives it).</summary>
+        private static List<string> CopyKeyFunction() => new List<string>
+        {
+            "",
+            "function Get-J365CopyKey",
+            "{",
+            "    param ($Application)",
+            "    if ($Application.PSObject.Properties['PSPath'] -and $Application.PSPath) { return [System.String]$Application.PSPath }",
+            "    $child = if ($Application.PSObject.Properties['PSChildName']) { [System.String]$Application.PSChildName } else { '' }",
+            "    return \"$($Application.DisplayName)|$($Application.DisplayVersion)|$child\"",
+            "}"
+        };
+
+        /// <summary>
+        /// Get-J365SilentSwitches: the silent switches of an .exe uninstaller that registered none, from the technology of
+        /// its file. <paramref name="standalone"/>: the form used by the script that runs as the user, which has no
+        /// toolkit (it takes the key name, the command and the file instead of an application of the toolkit).
+        /// </summary>
+        internal static List<string> SilentSwitchFunction(bool standalone)
+        {
+            var L = new List<string>
+            {
+                "function Get-J365SilentSwitches",
+                "{",
+                "    ## An .exe uninstaller that registered no silent command: the switches of its setup technology, when it is recognised.",
+                "    param ($Application)",
+                "    ## Inno Setup registers its uninstall key as '<AppId>_is1'.",
+                $"    if ([System.String]$Application.PSChildName -like '*_is1') {{ return {Lit(InnoSilentSwitches)} }}",
+                "    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }",
+                "    $scopeFlag = if ($rawCmd -match '(?i)(?:^|\\s)(/(?:allusers|currentuser))(?:\\s|$)') { $Matches[1] } else { '' }",
+                "    $file = [System.String]$Application.UninstallStringFilePath",
+                "    if ([System.String]::IsNullOrWhiteSpace($file) -or -not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }",
+                "    try",
+                "    {",
+                "        ## Scans the first 4 MB (and last 512 KB when larger) in both ASCII and UTF-16LE for known uninstaller stubs.",
+                "        $stream = [System.IO.File]::Open($file, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)",
+                "        try",
+                "        {",
+                "            $buffer = New-Object -TypeName 'System.Byte[]' -ArgumentList ([System.Int32][System.Math]::Min($stream.Length, 4194304))",
+                "            $read = 0",
+                "            while ($read -lt $buffer.Length)",
+                "            {",
+                "                $count = $stream.Read($buffer, $read, $buffer.Length - $read)",
+                "                if ($count -le 0) { break }",
+                "                $read += $count",
+                "            }",
+                "            $tail = $null; $tailRead = 0",
+                "            if ($stream.Length -gt $buffer.Length)",
+                "            {",
+                "                $tailLen = [System.Int32][System.Math]::Min($stream.Length - $buffer.Length, 524288)",
+                "                # UTF-16 text starts at even offsets: an odd start would hide every marker of the tail.",
+                "                if ((($stream.Length - $tailLen) % 2) -ne 0) { $tailLen-- }",
+                "                $tail = New-Object -TypeName 'System.Byte[]' -ArgumentList $tailLen",
+                "                $null = $stream.Seek(-$tailLen, [System.IO.SeekOrigin]::End)",
+                "                while ($tailRead -lt $tailLen)",
+                "                {",
+                "                    $count = $stream.Read($tail, $tailRead, $tailLen - $tailRead)",
+                "                    if ($count -le 0) { break }",
+                "                    $tailRead += $count",
+                "                }",
+                "            }",
+                "        }",
+                "        finally",
+                "        {",
+                "            $stream.Dispose()",
+                "        }",
+                "        $text = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $read)",
+                "        $utext = [System.Text.Encoding]::Unicode.GetString($buffer, 0, $read)",
+                "        if ($tailRead -gt 0)",
+                "        {",
+                "            $text += [System.Text.Encoding]::ASCII.GetString($tail, 0, $tailRead)",
+                "            $utext += [System.Text.Encoding]::Unicode.GetString($tail, 0, $tailRead)",
+                "        }",
+                "        if ($text.Contains('Nullsoft.NSIS') -or $text.Contains('NullsoftInst') -or $utext.Contains('NullsoftInst')) { return $(if ($scopeFlag) { \"$scopeFlag /S\" } else { '/S' }) }",
+                "        if ($text.Contains('.wixburn') -or $utext.Contains('.wixburn') -or $text.Contains('WixBurnManifest') -or $utext.Contains('WixBundleProviderKey')) { return '/uninstall /quiet /norestart' }",
+                "        if ($text.Contains('BitRock InstallBuilder') -or $text.Contains('--unattendedmodeui') -or $utext.Contains('BitRock InstallBuilder')) { return '--mode unattended --unattendedmodeui none' }",
+                "        if ($text.Contains('install4j') -or $utext.Contains('install4j')) { return '-q' }",
+                "        if ($text.Contains('Inno Setup') -or $utext.Contains('Inno Setup') -or $text.Contains('JR.Inno.Setup')) { return " + Lit(InnoSilentSwitches) + " }",
+                "        if ($text.Contains('QtInstallerFramework') -or $text.Contains('QInstaller::') -or $utext.Contains('QtInstallerFramework')) { return '--default-answer --confirm-command purge' }",
+                "        if ($text.Contains('Velopack') -or $utext.Contains('Velopack')) { return '--uninstall --silent' }",
+                "        if ($text.Contains('InstallAnywhere') -or $text.Contains('LaunchAnywhere') -or $utext.Contains('InstallAnywhere')) { return '-i silent' }",
+                "        if ($text.Contains('Squirrel.Windows') -or $text.Contains('SquirrelSetup') -or $utext.Contains('Squirrel.Windows')) { return '--uninstall -s' }",
+                "        if (($rawCmd -match '(?i)--uninstall') -and ($text.Contains('--force-uninstall') -or $utext.Contains('--force-uninstall')))",
+                "        {",
+                "            $existingArgs = if ($Application.PSObject.Properties['UninstallStringArgumentList'] -and $Application.UninstallStringArgumentList) { [System.String]$Application.UninstallStringArgumentList } else { '--uninstall' }",
+                "            return ($existingArgs + ' --force-uninstall').Trim()",
+                "        }",
+                "    }",
+                "    catch",
+                "    {",
+                "        Write-ADTLogEntry -Message \"Could not read the uninstaller [$file]: $($_.Exception.Message)\" -Severity 2",
+                "    }",
+                "    return $null",
+                "}"
+            };
+            if (!standalone) return L;
+            var swaps = new (string From, string To)[]
+            {
+                ("    param ($Application)", "    param ([System.String]$KeyName, [System.String]$RawCommand, [System.String]$File, [System.String]$Arguments)"),
+                ("[System.String]$Application.PSChildName -like", "$KeyName -like"),
+                ("    $rawCmd = if ($Application.PSObject.Properties['UninstallString']) { [System.String]$Application.UninstallString } else { '' }", "    $rawCmd = $RawCommand"),
+                ("    $file = [System.String]$Application.UninstallStringFilePath", "    $file = [System.Environment]::ExpandEnvironmentVariables($File)"),
+                ("$existingArgs = if ($Application.PSObject.Properties['UninstallStringArgumentList'] -and $Application.UninstallStringArgumentList) { [System.String]$Application.UninstallStringArgumentList } else { '--uninstall' }", "$existingArgs = if ($Arguments) { $Arguments } else { '--uninstall' }"),
+                ("Write-ADTLogEntry -Message \"Could not read the uninstaller [$file]: $($_.Exception.Message)\" -Severity 2", "Write-J365Log \"Could not read the uninstaller [$file]: $($_.Exception.Message)\""),
+            };
+            foreach (var (from, to) in swaps)
+            {
+                int at = L.FindIndex(l => l.Contains(from));
+                if (at < 0) throw new InvalidOperationException("Get-J365SilentSwitches changed: " + from);
+                L[at] = L[at].Replace(from, to);
+            }
+            if (L.Any(l => l.Contains("$Application") || l.Contains("-ADT"))) throw new InvalidOperationException("Get-J365SilentSwitches still needs the toolkit.");
+            return L;
+        }
+
+
+        /// <summary>The upgrade code of the package as {GUID}; null when it has none.</summary>
+        public static string UpgradeCode(PackageSettings s)
+            => s != null && MsiReader.NormalizeGuid(s.MsiUpgradeCode) is { Length: > 0 } g ? g : null;
+
+        /// <summary>
+        /// The upgrade code whose products the package removes with the copies it finds by name: only that of an MSI
+        /// that removes the earlier versions of its own product when it installs (a major upgrade): its versions replace
+        /// each other. Products that share an upgrade code to be installed side by side are left alone. Null otherwise.
+        /// </summary>
+        public static string RemovalFamily(PackageSettings s) => s != null && s.MsiMajorUpgrade ? UpgradeCode(s) : null;
+
+        /// <summary>
+        /// PowerShell expression that turns the 32 characters Windows Installer writes under its registry keys ($packed,
+        /// upper case) back into a product code: the first three groups reversed, the characters of every other byte swapped.
+        /// </summary>
+        private const string UnpackGuid = "'{' + (-join $packed[7..0]) + '-' + (-join $packed[11..8]) + '-' + (-join $packed[15..12]) + '-' + (-join $packed[17, 16, 19, 18]) + '-' + (-join $packed[21, 20, 23, 22, 25, 24, 27, 26, 29, 28, 31, 30]) + '}'";
+
+        /// <summary>
+        /// The products Windows Installer registered under the upgrade code of the package: every version of the product
+        /// shares that code, so a version that registered another name (or none) is found too.
+        /// </summary>
+        private static List<string> FamilyHelpers(string upgradeCode) => new List<string>
+        {
+            "function Get-J365FamilyProductCodes",
+            "{",
+            $"    ## The product codes registered under the upgrade code {upgradeCode} of this package: every version of the product.",
+            "    ## Read from the 64-bit view of the registry, where Windows Installer keeps them for both architectures.",
+            "    $codes = @()",
+            $"    $family = {Lit(MsiReader.PackedGuid(upgradeCode))}",
+            "    $roots = @(",
+            "        @([Microsoft.Win32.RegistryHive]::LocalMachine, 'SOFTWARE\\Classes\\Installer\\UpgradeCodes\\'),",
+            "        @([Microsoft.Win32.RegistryHive]::LocalMachine, 'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer\\UpgradeCodes\\'),",
+            "        @([Microsoft.Win32.RegistryHive]::CurrentUser, 'Software\\Microsoft\\Installer\\UpgradeCodes\\')",
+            "    )",
+            "    foreach ($root in $roots)",
+            "    {",
+            "        try",
+            "        {",
+            "            $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($root[0], [Microsoft.Win32.RegistryView]::Registry64)",
+            "            try",
+            "            {",
+            "                $key = $base.OpenSubKey($root[1] + $family)",
+            "                if (-not $key) { continue }",
+            "                try { $names = @($key.GetValueNames()) } finally { $key.Close() }",
+            "                foreach ($name in $names)",
+            "                {",
+            "                    if ($name -notmatch '^[0-9A-Fa-f]{32}$') { continue }",
+            "                    $packed = $name.ToUpperInvariant()",
+            $"                    $code = [System.Guid]({UnpackGuid})",
+            "                    if ($codes -notcontains $code) { $codes += $code }",
+            "                }",
+            "            }",
+            "            finally { $base.Close() }",
+            "        }",
+            "        catch { }",
+            "    }",
+            "    $codes",
+            "}",
+            ""
+        };
+
+        /// <summary>
+        /// The second chance of a copy that is still installed after its removal: an entry whose program is gone is taken
+        /// out of "Installed apps", and for any other copy the programs still running from its folder are closed and its
+        /// uninstaller runs once more. Only the folder of the application itself is touched, never a shared one.
+        /// </summary>
+        private static List<string> RecoveryHelpers() => new List<string>
+        {
+            "",
+            "function Test-J365AppFolder",
+            "{",
+            "    ## True for a folder that belongs to one application: it exists, it is at least two levels below the root of its",
+            "    ## drive, and it is neither Windows, nor a profile, nor one of the folders every application shares.",
+            "    param ([System.String]$Path)",
+            "    if ([System.String]::IsNullOrWhiteSpace($Path)) { return $false }",
+            "    $raw = [System.Environment]::ExpandEnvironmentVariables($Path.Trim().Trim('\"'))",
+            "    if ($raw -notmatch '^[A-Za-z]:\\\\') { return $false }",
+            "    try { $full = [System.IO.Path]::GetFullPath($raw).TrimEnd('\\') } catch { return $false }",
+            "    if ($full -notmatch '^[A-Za-z]:\\\\[^\\\\]+\\\\[^\\\\]+') { return $false }",
+            "    if (-not (Test-Path -LiteralPath $full -PathType Container)) { return $false }",
+            "    $windows = ([System.String]$env:SystemRoot).TrimEnd('\\')",
+            "    if ($windows -and (($full -ieq $windows) -or $full.StartsWith($windows + '\\', [System.StringComparison]::OrdinalIgnoreCase))) { return $false }",
+            "    foreach ($shared in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:CommonProgramFiles, ${env:CommonProgramFiles(x86)}, $env:CommonProgramW6432, $env:ProgramData, $env:PUBLIC))",
+            "    {",
+            "        if ($shared -and ($full -ieq ([System.String]$shared).TrimEnd('\\'))) { return $false }",
+            "    }",
+            "    if ($full -match '(?i)^[A-Za-z]:\\\\Users\\\\[^\\\\]+(\\\\(AppData(\\\\(Local(\\\\(Programs|Temp))?|LocalLow|Roaming))?|Desktop|Documents|Downloads))?$') { return $false }",
+            "    ## Common Files holds components several applications use, WindowsApps the packaged apps of every user.",
+            "    foreach ($common in @($env:CommonProgramFiles, ${env:CommonProgramFiles(x86)}, $env:CommonProgramW6432))",
+            "    {",
+            "        if ($common -and $full.StartsWith(([System.String]$common).TrimEnd('\\') + '\\', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }",
+            "    }",
+            "    if ($full -match '(?i)\\\\WindowsApps(\\\\|$)') { return $false }",
+            "    return $true",
+            "}",
+            "",
+            "function Stop-J365CopyProcesses",
+            "{",
+            "    ## Closes the programs running from the folder of an installed copy (its helpers, its tray agent, its updater):",
+            "    ## they keep its files open and make its uninstaller fail. Returns how many were closed.",
+            "    param ($Application)",
+            "    $folder = [System.String]$Application.InstallLocation",
+            "    if ([System.String]::IsNullOrWhiteSpace($folder))",
+            "    {",
+            "        $file = [System.String]$Application.UninstallStringFilePath",
+            "        if (-not [System.String]::IsNullOrWhiteSpace($file) -and ($file -match '^[A-Za-z]:\\\\')) { $folder = [System.IO.Path]::GetDirectoryName($file) }",
+            "    }",
+            "    if (-not (Test-J365AppFolder -Path $folder)) { return 0 }",
+            "    $prefix = [System.IO.Path]::GetFullPath([System.Environment]::ExpandEnvironmentVariables($folder.Trim().Trim('\"'))).TrimEnd('\\') + '\\'",
+            "    ## A folder other applications are installed in too is the folder of a suite, not of this copy (Microsoft 365 Apps,",
+            "    ## Visio and Project share one): closing what runs from it would close programs nobody asked to remove.",
+            "    $mine = @(Get-J365InstalledCopies | ForEach-Object { Get-J365CopyKey -Application $_ }) + (Get-J365CopyKey -Application $Application)",
+            "    foreach ($other in @(Get-ADTApplication))",
+            "    {",
+            "        if (-not $other.PSObject.Properties['InstallLocation'] -or ($mine -contains (Get-J365CopyKey -Application $other))) { continue }",
+            "        $place = [System.String]$other.InstallLocation",
+            "        if ([System.String]::IsNullOrWhiteSpace($place)) { continue }",
+            "        try { $place = [System.IO.Path]::GetFullPath([System.Environment]::ExpandEnvironmentVariables($place.Trim().Trim('\"'))).TrimEnd('\\') + '\\' } catch { continue }",
+            "        if ($place.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase))",
+            "        {",
+            "            Write-ADTLogEntry -Message \"[$prefix] is also the folder of [$($other.DisplayName)]: the programs running from it are not closed.\"",
+            "            return 0",
+            "        }",
+            "    }",
+            "    $closed = 0",
+            "    foreach ($process in @(Get-Process -ErrorAction Ignore))",
+            "    {",
+            "        $path = $null",
+            "        ## GetFullPath also writes a short (8.3) name in full, as it did for the folder: both are compared alike.",
+            "        try { $path = [System.String]$process.Path; if ($path) { $path = [System.IO.Path]::GetFullPath($path) } } catch { }",
+            "        if (-not $path -or ($process.Id -eq $PID) -or -not $path.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }",
+            "        try",
+            "        {",
+            "            Stop-Process -Id $process.Id -Force -ErrorAction Stop",
+            "            Write-ADTLogEntry -Message \"Closed [$($process.ProcessName)], which was running from [$prefix].\"",
+            "            $closed++",
+            "        }",
+            "        catch",
+            "        {",
+            "            Write-ADTLogEntry -Message \"Could not close [$($process.ProcessName)]: $($_.Exception.Message)\" -Severity 2",
+            "        }",
+            "    }",
+            "    if ($closed -gt 0) { Start-Sleep -Seconds 2 }",
+            "    return $closed",
+            "}",
+            "",
+            "function Test-J365OrphanEntry",
+            "{",
+            "    ## True for an entry of \"Installed apps\" whose program is gone: the uninstaller it names no longer exists, and",
+            "    ## neither does the folder it registered, on a drive that is there. Such a leftover of a broken uninstallation",
+            "    ## would stop every installation. Windows Installer products are never judged here: msiexec knows them.",
+            "    param ($Application)",
+            "    if ($Application.WindowsInstaller) { return $false }",
+            "    if (-not $Application.PSObject.Properties['PSPath'] -or [System.String]::IsNullOrWhiteSpace([System.String]$Application.PSPath)) { return $false }",
+            "    $file = [System.Environment]::ExpandEnvironmentVariables(([System.String]$Application.UninstallStringFilePath).Trim().Trim('\"'))",
+            "    $folder = [System.Environment]::ExpandEnvironmentVariables(([System.String]$Application.InstallLocation).Trim().Trim('\"'))",
+            "    if (($file -notmatch '^[A-Za-z]:\\\\.') -or ($folder -notmatch '^[A-Za-z]:\\\\.')) { return $false }",
+            "    if (-not (Test-Path -LiteralPath $file.Substring(0, 3)) -or -not (Test-Path -LiteralPath $folder.Substring(0, 3))) { return $false }",
+            "    return (-not (Test-Path -LiteralPath $file)) -and (-not (Test-Path -LiteralPath $folder))",
+            "}",
+            "",
+            "function Invoke-J365SecondRemoval",
+            "{",
+            "    ## Closes the programs still running from the folder of a copy and runs its uninstaller once more. True when that",
+            "    ## second removal ended without an error. -KeepFailure: a second failure keeps its exit code (the caller reports it).",
+            "    param ($Application, [switch]$KeepFailure)",
+            "    ## A copy whose uninstaller was never started (no silent command, or a command that names another product) would not",
+            "    ## be removed the second time either: nothing is closed for it.",
+            "    if ($script:j365NotStarted -contains (Get-J365CopyKey -Application $Application)) { return $false }",
+            "    $before = $script:j365CodeBefore",
+            "    $closed = Stop-J365CopyProcesses -Application $Application",
+            "    if ($closed -le 0) { return $false }",
+            "    $copy = Format-J365Copies -Application $Application",
+            "    Write-ADTLogEntry -Message \"[$copy] could not be removed: $closed program(s) still running from its folder were closed and its uninstaller runs once more.\"",
+            "    try",
+            "    {",
+            "        Remove-J365InstalledCopy -Application $Application",
+            "        if ($null -ne $before) { $adtSession.SetExitCode($before) }",
+            "        return $true",
+            "    }",
+            "    catch",
+            "    {",
+            "        Write-ADTLogEntry -Message \"The second removal of [$copy] failed: $($_.Exception.Message)\" -Severity 2",
+            "        if (-not $KeepFailure -and ($null -ne $before)) { $adtSession.SetExitCode($before) }",
+            "        return $false",
+            "    }",
+            "}",
+            "",
+            "function Invoke-J365RemovalRecovery",
+            "{",
+            "    ## A second chance for what is still installed after its removal. Returns what is left afterwards.",
+            "    param ($Application)",
+            "    $retried = $false",
+            "    foreach ($copy in @($Application))",
+            "    {",
+            "        if (Test-J365OrphanEntry -Application $copy)",
+            "        {",
+            "            Write-ADTLogEntry -Message \"[$(Format-J365Copies -Application $copy)] is an orphan entry (its uninstaller and its folder no longer exist): removed from the list of installed applications.\" -Severity 2",
+            "            try { Remove-Item -LiteralPath $copy.PSPath -Recurse -Force -ErrorAction Stop }",
+            "            catch { Write-ADTLogEntry -Message \"Could not remove the orphan entry: $($_.Exception.Message)\" -Severity 2 }",
+            "            continue",
+            "        }",
+            "        if (Invoke-J365SecondRemoval -Application $copy) { $retried = $true }",
+            "    }",
+            "    $left = @(Get-J365InstalledCopies)",
+            "    if ($retried)",
+            "    {",
+            $"        $deadline = [System.DateTime]::UtcNow.AddSeconds({RemovalWaitSeconds})",
+            "        while (($left.Count -gt 0) -and ([System.DateTime]::UtcNow -lt $deadline))",
+            "        {",
+            "            Start-Sleep -Seconds 2",
+            "            $left = @(Get-J365InstalledCopies)",
+            "        }",
+            "    }",
+            "    $left",
+            "}"
+        };
+
+        /// <summary>File name, in SupportFiles, of the script that removes the copies of the current user.</summary>
+        public const string UserCleanupFile = "J365-UserCleanup.ps1";
+
+        /// <summary>Name of the Active Setup entry of a package (one per application).</summary>
+        public static string UserCleanupKey(PackageSettings s) => "J365.UserCleanup." + MarkId(s);
+
+        /// <summary>Minutes one uninstaller of a per-user copy may take before the script moves on.</summary>
+        public const int UserCleanupMinutesPerCopy = 5;
+
+        /// <summary>
+        /// True when the package removes the copies installed for one user: a package that runs as SYSTEM, set to remove
+        /// them, with a name precise enough to look for (three characters besides the wildcards).
+        /// </summary>
+        public static bool RemovesUserCopies(PackageSettings s)
+            => s != null && PerUserCopies.Applies(s) && (s.UninstallPattern ?? "").Trim().Trim('*', '?', ' ').Length >= 3;
+
+        /// <summary>
+        /// Copies installed for one user. Each user has a list of "Installed apps" of their own, which a package that runs
+        /// as SYSTEM does not see: they are found in the registry hive of every user who is signed in, and removed by a
+        /// script of the package that runs as the user (<see cref="UserCleanupScript"/>).
+        /// </summary>
+        private static List<string> UserCopyHelpers(PackageSettings s)
+        {
+            bool allUsers = PerUserCopies.Of(s) == PerUserCopies.AllUsers;
+            string key = Lit(UserCleanupKey(s));
+            string description = Lit((Ascii(s.AppName ?? "").Trim() + " (per-user copies)").Trim());
+            var L = new List<string>
+            {
+                "",
+                "function Get-J365UserCopies",
+                "{",
+                "    ## Copies installed for one user: each user has a list of \"Installed apps\" of their own, which the removal above",
+                "    ## does not see while the package runs as SYSTEM. Read from the registry hive of every user who is signed in.",
+                "    $copies = @()",
+                "    try",
+                "    {",
+                "        $users = [Microsoft.Win32.Registry]::Users",
+                "        foreach ($sid in $users.GetSubKeyNames())",
+                "        {",
+                "            ## Accounts of the domain or of the computer (S-1-5-21) and of Microsoft Entra ID (S-1-12-1).",
+                "            if ($sid -notmatch '^S-1-(5-21|12-1)(-\\d+)+$') { continue }",
+                "            $key = $users.OpenSubKey($sid + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall')",
+                "            if (-not $key) { continue }",
+                "            try",
+                "            {",
+                "                foreach ($sub in $key.GetSubKeyNames())",
+                "                {",
+                "                    $entry = $key.OpenSubKey($sub)",
+                "                    if (-not $entry) { continue }",
+                "                    try { $name = [System.String]$entry.GetValue('DisplayName'); $version = [System.String]$entry.GetValue('DisplayVersion') }",
+                "                    finally { $entry.Close() }",
+                $"                    if ($name -and ($name -like {Lit((s.UninstallPattern ?? "").Trim())})) {{ $copies += [pscustomobject]@{{ Sid = $sid; DisplayName = $name; DisplayVersion = $version }} }}",
+                "                }",
+                "            }",
+                "            finally { $key.Close() }",
+                "        }",
+                "    }",
+                "    catch",
+                "    {",
+                "        Write-ADTLogEntry -Message \"Could not read the applications installed per user: $($_.Exception.Message)\" -Severity 2",
+                "    }",
+                "    $copies",
+                "}",
+                "",
+                "function Invoke-J365UserCleanup",
+                "{",
+                $"    ## Copies installed for one user are removed by {UserCleanupFile}, a script of this package that runs as that user",
+                "    ## (an uninstaller started as SYSTEM would look in the profile of SYSTEM). It is copied to a folder only",
+                "    ## administrators can write to. Nothing here stops the deployment: a copy that stays is said in the log.",
+                "    param ([switch]$Uninstall)",
+                "    $j365Code = $adtSession.GetExitCode()",
+                "    $target = $null",
+                "    try",
+                "    {",
+                "        $userCopies = @(Get-J365UserCopies)"
+            };
+            // Nothing installed for a user and nothing to register: the package goes on without touching anything.
+            if (!allUsers) L.Add("        if ($userCopies.Count -eq 0) { return }");
+            L.AddRange(new[]
+            {
+                $"        $source = Join-Path -Path $adtSession.DirSupportFiles -ChildPath {Lit(UserCleanupFile)}",
+                "        $folder = Join-Path -Path ([System.Environment]::GetFolderPath('ProgramFiles')) -ChildPath 'J365\\IntunePSApp\\UserCleanup'",
+                // Set-ADTActiveSetup copies a file of Files\ with the name of the stub over it: the name is one no file of a package has.
+                $"        $target = Join-Path -Path $folder -ChildPath {Lit(UserCleanupKey(s) + ".ps1")}",
+                "        $mode = if ($Uninstall) { ' -Uninstall' } else { '' }",
+                "        $present = Test-Path -LiteralPath $source -PathType Leaf"
+            });
+            if (allUsers)
+            {
+                L.AddRange(new[]
+                {
+                    "        if ($present)",
+                    "        {",
+                    "            ## Active Setup: Windows runs the script once for every user at their next sign-in, so the copies of the users",
+                    "            ## who are not signed in now are removed too. The user who is signed in is served right below. -Detach: Windows",
+                    "            ## runs Active Setup before the desktop appears, so the script goes on in the background and the sign-in is not held.",
+                    "            $null = New-Item -Path $folder -ItemType Directory -Force",
+                    "            Copy-Item -LiteralPath $source -Destination $target -Force",
+                    $"            if ($Uninstall) {{ Set-ADTActiveSetup -StubExePath $target -Arguments '-Detach -Uninstall' -Key {key} -Description {description} -ExecutionPolicy Bypass -NoExecuteForCurrentUser }}",
+                    $"            else {{ Set-ADTActiveSetup -StubExePath $target -Arguments '-Detach' -Key {key} -Description {description} -ExecutionPolicy Bypass -NoExecuteForCurrentUser }}",
+                    "        }"
+                });
+            }
+            if (allUsers) L.Add("        if ($userCopies.Count -eq 0) { return }");
+            L.AddRange(new[]
+            {
+                "        Write-ADTLogEntry -Message ('Copies installed for one user: ' + (Format-J365Copies -Application $userCopies))",
+                "        if (-not $present) { throw \"$source is not in the package.\" }",
+                "        $activeUser = (Get-ADTEnvironmentTable).RunAsActiveUser",
+                "        $activeSid = if ($activeUser) { [System.String]$activeUser.SID } else { '' }",
+                "        $mine = @($userCopies | Where-Object { $_.Sid -eq $activeSid })",
+                "        if ($mine.Count -eq 0)",
+                "        {",
+                allUsers
+                    ? "            Write-ADTLogEntry -Message 'None of them belongs to the user who is signed in now: each one is removed when its user signs in.'"
+                    : "            Write-ADTLogEntry -Message 'None of them belongs to the user who is signed in now: they stay installed.' -Severity 2",
+                "            return",
+                "        }",
+                "        $null = New-Item -Path $folder -ItemType Directory -Force",
+                "        Copy-Item -LiteralPath $source -Destination $target -Force",
+                "        $shell = Join-Path -Path $env:SystemRoot -ChildPath 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'",
+                "        Start-ADTProcessAsUser -FilePath $shell -ArgumentList \"-ExecutionPolicy Bypass -NoProfile -NoLogo -NonInteractive -WindowStyle Hidden -File `\"$target`\"$mode\" -CreateNoWindow -Timeout (New-TimeSpan -Minutes 30) -TimeoutAction SilentlyContinue -IgnoreExitCodes '*'",
+                "        $left = @(Get-J365UserCopies | Where-Object { $_.Sid -eq $activeSid })",
+                "        if ($left.Count -gt 0) { Write-ADTLogEntry -Message ('Still installed for the user who is signed in (a newer version that is kept, or an uninstaller with no silent mode): ' + (Format-J365Copies -Application $left) + '. The log of the removal is in %LOCALAPPDATA%\\J365\\IntunePSApp\\Logs of that user.') -Severity 2 }",
+                "        else { Write-ADTLogEntry -Message 'The copies installed for the user who is signed in were removed.' }",
+                "    }",
+                "    catch",
+                "    {",
+                "        Write-ADTLogEntry -Message \"The copies installed per user could not be removed now: $($_.Exception.Message)\" -Severity 2",
+                "        $adtSession.SetExitCode($j365Code)",
+                "    }"
+            });
+            if (!allUsers)
+            {
+                L.AddRange(new[]
+                {
+                    "    finally",
+                    "    {",
+                    "        ## The copy of the script is of this run only.",
+                    "        if ($target -and (Test-Path -LiteralPath $target -PathType Leaf)) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }",
+                    "    }"
+                });
+            }
+            L.Add("}");
+            return L;
+        }
+
+        /// <summary>
+        /// The script that removes the copies installed for the current user, in ASCII. It runs as that user, without the
+        /// toolkit and without elevation: started by the package for the user who is signed in, and by Active Setup at the
+        /// next sign-in of every other user when the package removes the copies of all users. It always ends with 0 (a
+        /// sign-in must never fail because of it): what it does is written to a log in the profile of the user.
+        /// </summary>
+        public static string UserCleanupScript(PackageSettings s)
+        {
+            string pattern = (s.UninstallPattern ?? "").Trim();
+            string version = PackageVersion(s);
+            bool keepNewer = s.KeepNewerVersion && Regex.IsMatch(version ?? "", @"\d");
+            string switches = (s.UninstallExeArgs ?? "").Trim();
+            var L = new List<string>
+            {
+                "<#",
+                $"    {AppInfo.Name} - removes the copies of an application installed for the current user",
+                $"    Application : {Comment($"{s.AppName} {s.AppVersion}")}",
+                $"    Generated by: {AppInfo.Name} ({AppInfo.RepoUrl})",
+                "    Runs as the user, never elevated: every user has a list of \"Installed apps\" of their own, which a package",
+                "    that runs as SYSTEM cannot uninstall. It is started by the package for the user who is signed in and, when the",
+                "    package removes the copies of all users, by Active Setup at the next sign-in of each other user.",
+                "    -Uninstall  : the application is being uninstalled, so a newer copy is removed too.",
+                "    Result      : always 0. What was removed, kept or left is written to the log:",
+                "                  %LOCALAPPDATA%\\J365\\IntunePSApp\\Logs",
+                "#>",
+                "[CmdletBinding()]",
+                "param ([switch]$Uninstall, [switch]$Detach)",
+                "",
+                "if ($Detach)",
+                "{",
+                "    ## Started by Active Setup, which Windows runs before the desktop appears: the removal goes on in the background,",
+                "    ## in a process of its own, so the sign-in of the user is not held by an uninstaller.",
+                "    try",
+                "    {",
+                "        $again = '-ExecutionPolicy Bypass -NoProfile -NoLogo -NonInteractive -WindowStyle Hidden -File \"' + $PSCommandPath + '\"'",
+                "        if ($Uninstall) { $again += ' -Uninstall' }",
+                "        $null = Start-Process -FilePath (Join-Path -Path $env:SystemRoot -ChildPath 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -ArgumentList $again -WindowStyle Hidden",
+                "    }",
+                "    catch { }",
+                "    exit 0",
+                "}",
+                "",
+                "$ErrorActionPreference = 'Stop'",
+                $"$NamePattern = {Lit(AsciiWildcard(pattern))}",
+                $"$PackageVersion = {Lit(Ascii(version ?? ""))}",
+                $"$KeepNewer = {(keepNewer ? "$true" : "$false")}",
+                $"$PackageSwitches = {Lit(Ascii(switches))}",
+                $"$WaitMinutes = {UserCleanupMinutesPerCopy.ToString(CultureInfo.InvariantCulture)}",
+                "$logFolder = Join-Path -Path ([System.Environment]::GetFolderPath('LocalApplicationData')) -ChildPath 'J365\\IntunePSApp\\Logs'",
+                $"$logFile = Join-Path -Path $logFolder -ChildPath {Lit(MarkId(s) + "_UserCleanup.log")}",
+                "",
+                "function Write-J365Log([string]$Message)",
+                "{",
+                "    ## The log never stops the removal: a folder that cannot be written to is ignored.",
+                "    try",
+                "    {",
+                "        if (-not (Test-Path -LiteralPath $logFolder -PathType Container)) { $null = New-Item -Path $logFolder -ItemType Directory -Force }",
+                "        if ((Test-Path -LiteralPath $logFile -PathType Leaf) -and ((Get-Item -LiteralPath $logFile).Length -gt 524288)) { Remove-Item -LiteralPath $logFile -Force }",
+                "        Add-Content -LiteralPath $logFile -Value ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f [System.DateTime]::Now, $Message) -Encoding UTF8",
+                "    }",
+                "    catch { }",
+                "}",
+                ""
+            };
+            L.AddRange(NewerVersionFunction().Select(x => x.StartsWith("    ", StringComparison.Ordinal) ? x.Substring(4) : x));
+            L.Add("");
+            L.AddRange(SilentSwitchFunction(true));
+            L.AddRange(CommandProductCodeFunction("$NamePattern", "Write-J365Log"));
+            L.AddRange(new[]
+            {
+                "",
+                "function Get-J365OwnCopies",
+                "{",
+                "    ## The applications with the name of the package in the list of \"Installed apps\" of the current user.",
+                "    $list = @()",
+                "    $root = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall')",
+                "    if (-not $root) { return $list }",
+                "    try",
+                "    {",
+                "        foreach ($sub in $root.GetSubKeyNames())",
+                "        {",
+                "            $entry = $root.OpenSubKey($sub)",
+                "            if (-not $entry) { continue }",
+                "            try",
+                "            {",
+                "                $name = [System.String]$entry.GetValue('DisplayName')",
+                "                if (-not $name -or ($name -notlike $NamePattern)) { continue }",
+                "                $list += [pscustomobject]@{",
+                "                    KeyName              = $sub",
+                "                    DisplayName          = $name",
+                "                    DisplayVersion       = [System.String]$entry.GetValue('DisplayVersion')",
+                "                    UninstallString      = [System.String]$entry.GetValue('UninstallString')",
+                "                    QuietUninstallString = [System.String]$entry.GetValue('QuietUninstallString')",
+                "                    WindowsInstaller     = ([System.String]$entry.GetValue('WindowsInstaller') -eq '1')",
+                "                }",
+                "            }",
+                "            finally { $entry.Close() }",
+                "        }",
+                "    }",
+                "    finally { $root.Close() }",
+                "    $list",
+                "}",
+                "",
+                "function Split-J365Command([string]$Command)",
+                "{",
+                "    ## The file and the arguments of a registered command: \"C:\\folder\\uninstall.exe\" /x, or without quotes (then the",
+                "    ## file ends at the first .exe that exists, because its folder may have spaces).",
+                "    $text = ([System.String]$Command).Trim()",
+                "    if ($text -match '^\"([^\"]+)\"\\s*(.*)$') { return @($Matches[1], $Matches[2]) }",
+                "    foreach ($m in [regex]::Matches($text, '(?i)\\.(exe|com|bat|cmd)(?=\\s|$)'))",
+                "    {",
+                "        $file = $text.Substring(0, $m.Index + $m.Length)",
+                "        if (Test-Path -LiteralPath ([System.Environment]::ExpandEnvironmentVariables($file)) -PathType Leaf) { return @($file, $text.Substring($m.Index + $m.Length).Trim()) }",
+                "    }",
+                "    @($text, '')",
+                "}",
+                "",
+                "function Remove-J365OwnCopy($Copy)",
+                "{",
+                "    ## Each copy is removed the way it can be removed without a window. One nobody knows how to silence is not started.",
+                "    $label = \"$($Copy.DisplayName) $($Copy.DisplayVersion)\".Trim()",
+                "    $guid = '\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\}'",
+                "    $file = $null; $arguments = ''",
+                "    $ownCode = $Copy.WindowsInstaller -and ($Copy.KeyName -match \"^$guid$\")",
+                "    $commandCode = if ($ownCode) { $null } else { Get-J365CommandProductCode -Entry $Copy }",
+                "    ## Its command would remove another product: nothing is started.",
+                "    if ($commandCode -eq '!') { return }",
+                "    if ($ownCode)",
+                "    {",
+                "        ## Windows Installer: msiexec /x by the product code.",
+                "        $file = Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe'",
+                "        $arguments = '/x ' + $Copy.KeyName + ' /qn /norestart'",
+                "    }",
+                "    elseif ($commandCode)",
+                "    {",
+                "        ## A custom key whose command runs msiexec: the product code is read from the command.",
+                "        $file = Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe'",
+                "        $arguments = '/x ' + $commandCode + ' /qn /norestart'",
+                "    }",
+                "    elseif ($PackageSwitches)",
+                "    {",
+                "        ## The silent switches this package gives to the .exe uninstaller (keeping /allusers or /currentuser when registered).",
+                "        $parts = Split-J365Command $Copy.UninstallString",
+                "        $file = $parts[0]; $arguments = $PackageSwitches",
+                "        if (($Copy.UninstallString -match '(?i)(?:^|\\s)(/(?:allusers|currentuser))(?:\\s|$)') -and ($PackageSwitches -notmatch '(?i)/(?:allusers|currentuser)')) { $arguments = $Matches[1] + ' ' + $PackageSwitches }",
+                "    }",
+                "    elseif ($Copy.QuietUninstallString)",
+                "    {",
+                "        ## The silent command the program registered.",
+                "        $parts = Split-J365Command $Copy.QuietUninstallString",
+                "        $file = $parts[0]; $arguments = [System.String]$parts[1]",
+                "    }",
+                "    elseif ($Copy.UninstallString)",
+                "    {",
+                "        ## No silent command registered: the switches of the setup technology of the uninstaller, when it is recognised.",
+                "        $parts = Split-J365Command $Copy.UninstallString",
+                "        $file = $parts[0]",
+                "        $arguments = Get-J365SilentSwitches -KeyName $Copy.KeyName -RawCommand $Copy.UninstallString -File $file -Arguments ([System.String]$parts[1])",
+                "        if (-not $arguments)",
+                "        {",
+                "            Write-J365Log \"Left installed: [$label] registers no silent uninstall command and its setup technology was not recognised.\"",
+                "            return",
+                "        }",
+                "    }",
+                "    if (-not $file)",
+                "    {",
+                "        Write-J365Log \"Left installed: [$label] registers no uninstall command.\"",
+                "        return",
+                "    }",
+                "    $file = [System.Environment]::ExpandEnvironmentVariables($file)",
+                "    Write-J365Log \"Removing [$label]: `\"$file`\" $arguments\"",
+                "    ## Windows PowerShell 5.1 refuses an empty -ArgumentList; the handle is read so the exit code is kept.",
+                "    if ($arguments) { $process = Start-Process -FilePath $file -ArgumentList $arguments -PassThru -WindowStyle Hidden }",
+                "    else { $process = Start-Process -FilePath $file -PassThru -WindowStyle Hidden }",
+                "    $null = $process.Handle",
+                "    if (-not $process.WaitForExit($WaitMinutes * 60000))",
+                "    {",
+                "        Write-J365Log \"The uninstaller of [$label] is still running after $WaitMinutes minutes: it is left to finish.\"",
+                "        return",
+                "    }",
+                "    Write-J365Log \"The uninstaller of [$label] ended with $($process.ExitCode).\"",
+                "}",
+                "",
+                "try",
+                "{",
+                "    $copies = @(Get-J365OwnCopies)",
+                "    if ($copies.Count -eq 0) { exit 0 }",
+                "    Write-J365Log ('Installed for this user: ' + (($copies | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; '))",
+                "    foreach ($copy in $copies)",
+                "    {",
+                "        if ($KeepNewer -and -not $Uninstall -and (Test-J365NewerVersion -Installed $copy.DisplayVersion -Package $PackageVersion))",
+                "        {",
+                "            Write-J365Log \"Kept: [$($copy.DisplayName) $($copy.DisplayVersion)] is newer than the package ($PackageVersion).\"",
+                "            continue",
+                "        }",
+                "        try { Remove-J365OwnCopy $copy }",
+                "        catch { Write-J365Log \"[$($copy.DisplayName)] could not be removed: $($_.Exception.Message)\" }",
+                "    }",
+                "    ## Uninstallers that copy themselves to %TEMP% end before the removal does: the entries are given a moment to go.",
+                "    $deadline = [System.DateTime]::UtcNow.AddSeconds(" + RemovalWaitSeconds.ToString(CultureInfo.InvariantCulture) + ")",
+                "    do",
+                "    {",
+                "        $left = @(Get-J365OwnCopies | Where-Object { $Uninstall -or -not $KeepNewer -or -not (Test-J365NewerVersion -Installed $_.DisplayVersion -Package $PackageVersion) })",
+                "        if ($left.Count -eq 0) { break }",
+                "        Start-Sleep -Seconds 2",
+                "    }",
+                "    while ([System.DateTime]::UtcNow -lt $deadline)",
+                "    if ($left.Count -gt 0) { Write-J365Log ('Still installed for this user: ' + (($left | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; ')) }",
+                "    else { Write-J365Log 'The copies installed for this user were removed.' }",
+                "}",
+                "catch",
+                "{",
+                "    Write-J365Log \"Stopped: $($_.Exception.Message)\"",
+                "}",
+                "exit 0"
+            });
+            return Ascii(string.Join("\r\n", L) + "\r\n");
         }
 
         // ------------------------------------------------------------------ config.psd1 and strings.psd1
@@ -977,6 +1879,15 @@ namespace J365.IntunePSApp.Core
 
         /// <summary>First words the detection script writes when the application is there but the package mark is not.</summary>
         public const string NoMarkPrefix = "Not detected:";
+
+        /// <summary>
+        /// True when the detection by product code also accepts another version of the same MSI product (same upgrade
+        /// code) that is equal to or higher than the package: an application that updates itself changes its product code.
+        /// Only for an MSI that declares a major upgrade, whose versions replace each other: products that share an upgrade
+        /// code to be installed side by side are different applications to the detection.
+        /// </summary>
+        public static bool DetectsFamily(PackageSettings s)
+            => s != null && s.DetectionMethod == "ProductCode" && s.MsiMajorUpgrade && UpgradeCode(s) != null && MsiCode(s) != null && Regex.IsMatch(PackageVersion(s), @"\d");
 
         public static string DetectionScript(PackageSettings s)
         {
@@ -1151,6 +2062,54 @@ function Find-Application
     }
     return $null
 }");
+                if (DetectsFamily(s))
+                {
+                    sb.AppendLine(@"
+# Rule of the family: another version of the same MSI product (same upgrade code), equal to or higher than this
+# package. An application that updated itself changed its product code: it still counts as installed, otherwise
+# Intune would run the package at every check and put the older version back.");
+                    sb.AppendLine($"$UpgradeCodePacked = {Lit(MsiReader.PackedGuid(UpgradeCode(s)))}");
+                    sb.AppendLine($"$FamilyVersion = {Lit(PackageVersion(s))}");
+                    sb.AppendLine(@"
+function Find-FamilyApplication
+{
+    $roots = @(
+        @([Microsoft.Win32.RegistryHive]::LocalMachine, 'SOFTWARE\Classes\Installer\UpgradeCodes\'),
+        @([Microsoft.Win32.RegistryHive]::LocalMachine, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\')
+    )
+    if ($IncludeCurrentUser) { $roots += ,@([Microsoft.Win32.RegistryHive]::CurrentUser, 'Software\Microsoft\Installer\UpgradeCodes\') }
+    $codes = @()
+    foreach ($root in $roots)
+    {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($root[0], [Microsoft.Win32.RegistryView]::Registry64)
+        try
+        {
+            $k = $base.OpenSubKey($root[1] + $UpgradeCodePacked)
+            if (-not $k) { continue }
+            try { $names = @($k.GetValueNames()) } finally { $k.Close() }
+            foreach ($name in $names)
+            {
+                if ($name -notmatch '^[0-9A-Fa-f]{32}$') { continue }
+                $packed = $name.ToUpperInvariant()
+                $code = " + UnpackGuid + @"
+                if ($code -ne $ProductCode -and $codes -notcontains $code) { $codes += $code }
+            }
+        }
+        finally { $base.Close() }
+    }
+    # Find-Application reads these three names: here they hold a member of the family, and its version must reach the
+    # version of this package whatever the rule of the version says (an older member is not this application installed).
+    $CheckVersion = $true
+    $MinimumVersion = $FamilyVersion
+    foreach ($code in $codes)
+    {
+        $ProductCode = $code
+        $hit = Find-Application
+        if ($hit) { return $hit }
+    }
+    return $null
+}");
+                }
             }
             else
             {
@@ -1209,7 +2168,7 @@ function Find-Application
 }");
             }
             sb.AppendLine(@"
-$found = Find-Application
+$found = Find-Application" + (DetectsFamily(s) ? "\r\nif (-not $found) { $found = Find-FamilyApplication }" : "") + @"
 if (-not $found) { exit 1 }
 if ($RequireMark -and -not (Test-PackageMark))
 {

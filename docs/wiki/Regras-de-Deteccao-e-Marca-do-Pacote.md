@@ -40,6 +40,14 @@ Na **3.0.10**, os métodos `Registry`, `ProductCode` e `RegistryAndFile` resgata
 
 ---
 
+## Detecção por Código de Produto que Aceita Versão Mais Nova (Novidade na 3.1.0)
+
+Um major upgrade de MSI troca o `ProductCode`. Com *Manter versão mais nova* ativo, um dispositivo que já tem a versão 5 fica com ela, e uma detecção que procura o código de produto da versão 4 responderia "não instalado" para sempre: o Intune tentaria instalar de novo a cada ciclo.
+
+Quando o MSI declara um **major upgrade** (as versões se substituem) e o projeto conhece o `UpgradeCode`, o script de detecção por `ProductCode` ganha o `Find-FamilyApplication` (MSIs que compartilham o código de upgrade para conviver lado a lado não são versões um do outro, então ficam com a detecção simples): se o código de produto exato não está instalado, ele lê os produtos que o Windows Installer registrou sob o código de upgrade e aceita um **cuja versão seja pelo menos a versão do pacote**. Um membro mais antigo da família nunca é aceito (o pacote ainda precisa instalar), e a marca do pacote continua sendo conferida quando exigida. O aviso de validação sobre *Manter versão mais nova* com detecção por código de produto deixa de aparecer para esses pacotes; o `--analyze` informa como `detectsUpgradeFamily`.
+
+---
+
 ## Comparação Unificada de Versões (`VersionUtil` e `Test-VersionOk`)
 
 O C# (`VersionUtil.Compare`, `CatalogBuilder`) e o PowerShell (`Test-VersionOk`, `Test-J365NewerVersion`, `Get-VersionKey` no `Publish-ToIntune.ps1`) aplicam exatamente as mesmas regras:

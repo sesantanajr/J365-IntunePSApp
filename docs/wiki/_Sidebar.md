@@ -35,7 +35,7 @@
 ---
 
 ### Downloads & Links
-- [Download ZIP v3.0.10 (~70 MB)](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip)
+- [Download ZIP v3.1.0 (~70 MB)](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip)
 - [All Release Assets](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest)
 - [Repository README](https://github.com/sesantanajr/J365-IntunePSApp)
 - [Changelog](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/CHANGELOG.md)

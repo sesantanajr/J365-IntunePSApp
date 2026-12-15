@@ -47,7 +47,8 @@ namespace J365.IntunePSApp.Tests
             Assert.True(check > 0);
             int welcome = script.IndexOf("Show-ADTInstallationWelcome", StringComparison.Ordinal);
             Assert.True(welcome < 0 || check < welcome, "The check runs before the welcome dialog.");
-            Assert.True(check < script.IndexOf("Start-ADTProcess", StringComparison.Ordinal), "The check runs before the installer.");
+            // The installer of the package: "Start-ADTProcess -FilePath" (3.1 has Start-ADTProcessAsUser among its helpers, above).
+            Assert.True(check < script.IndexOf("Start-ADTProcess -FilePath", StringComparison.Ordinal), "The check runs before the installer.");
             // The newer copy is adopted: the mark is written, then the installation stops there.
             string block = script.Substring(check, script.IndexOf("Show-ADTInstallationProgress", check, StringComparison.Ordinal) - check);
             Assert.Contains("SetValue('Version', '133.0')", block);

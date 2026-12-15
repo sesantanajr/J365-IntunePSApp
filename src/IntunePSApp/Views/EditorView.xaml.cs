@@ -79,7 +79,7 @@ namespace J365.IntunePSApp.Views
             _loading = true;
             foreach (ComboBoxItem item in CmbMinOs.Items)
                 if (item.Tag is string code) item.Content = PackageBuilder.MinimumOsLabel(code);
-            SettingsView.RefreshSelection(CmbArch, CmbBehavior, CmbStyle, CmbLanguage, CmbExisting, CmbMinOs);
+            SettingsView.RefreshSelection(CmbArch, CmbBehavior, CmbStyle, CmbLanguage, CmbExisting, CmbPerUser, CmbMinOs);
             _loading = false;
             BuildSwatches();
             BuildQuickActions();
@@ -144,6 +144,7 @@ namespace J365.IntunePSApp.Views
                 _extraFiles.Clear(); foreach (var f in s.ExtraFiles) _extraFiles.Add(f);
                 SelectTag(CmbExisting, ExistingVersions.Of(s));
                 ChkInstallOver.IsChecked = s.InstallIfRemovalFails;
+                SelectTag(CmbPerUser, PerUserCopies.Of(s));
                 // A project that asks for a reinstall without a round (edited by hand) gets one before it is shown as saved.
                 if (s.ForceReinstall && string.IsNullOrWhiteSpace(s.ReinstallRound)) s.ReinstallRound = ScriptGenerator.NewReinstallRound();
                 ChkReinstall.IsChecked = s.ForceReinstall;
@@ -358,6 +359,7 @@ namespace J365.IntunePSApp.Views
             // Installing over keeps "keep a newer version" as loaded: the project does not change by being shown.
             ExistingVersions.Set(s, TagOf(CmbExisting));
             s.InstallIfRemovalFails = ChkInstallOver.IsChecked == true;
+            s.PerUserCopies = PerUserCopies.Normalize(TagOf(CmbPerUser)) ?? PerUserCopies.ActiveUser;
             // The round comes with the package (it starts when the option is turned on): collecting does not start another.
             s.ForceReinstall = ChkReinstall.IsChecked == true;
             if (!s.ForceReinstall) s.ReinstallRound = "";
@@ -677,6 +679,27 @@ namespace J365.IntunePSApp.Views
 
         private void GoUninstall_Click(object sender, RoutedEventArgs e) => GoStep(4);
 
+        private void PerUser_Changed(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading) return;
+            UpdatePerUser();
+            UpdateWorkspaceState();
+        }
+
+        /// <summary>What the choice for the copies installed for one user does; a package installed for the user already sees them.</summary>
+        private void UpdatePerUser()
+        {
+            if (PerUserHint == null || CmbPerUser == null) return;
+            bool userPackage = TagOf(CmbBehavior) == "User";
+            CmbPerUser.IsEnabled = !userPackage;
+            PerUserHint.Text = userPackage ? T("Ed_PerUserHintUserPackage") : TagOf(CmbPerUser) switch
+            {
+                PerUserCopies.AllUsers => T("Ed_PerUserHintAll"),
+                PerUserCopies.Ignore => T("Ed_PerUserHintIgnore"),
+                _ => T("Ed_PerUserHintActive")
+            };
+        }
+
         // The name and the version of the detection are the ones of the Uninstall and Application steps until they are
         // changed on the Detection step: typing them once is enough (both were asked twice before 2.6).
         private string _followedPattern = "", _followedVersion = "";
@@ -721,6 +744,7 @@ namespace J365.IntunePSApp.Views
         {
             if (ExistingFlow == null) return;
             UpdateReinstall();
+            UpdatePerUser();
             string pattern = TxtPattern.Text.Trim();
             var others = CatalogService.Instance.OthersMatching(pattern, _s?.CatalogId);
             PatternOthers.Visibility = others.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -20,6 +20,8 @@
 | **Logs do Aplicativo** (`Configurações › Geral › Logs` -> `...\logs\app-AAAAMMDD.log`) | Downloads, análises de instaladores, gerações, publicações no Graph e verificações de versão (mantidos por 14 dias). |
 | **Log de Geração do Pacote** (`<PastaDoPacote>\build.log`) | Registro completo passo a passo da montagem daquele pacote. |
 | **Logs no Dispositivo (IME e PSADT)** (`C:\ProgramData\Microsoft\IntuneManagementExtension\Logs`) | `<App>_PSAppDeployToolkit_Install.log` (ou `Uninstall.log`), logs detalhados de MSI, `AppWorkload.log` e `IntuneManagementExtension.log`. (Se o redirecionamento para a pasta do Intune estiver desligado: `C:\Windows\Logs\Software`.) |
+| **Log do Próprio Instalador** (mesma pasta, `<InstallName>_Setup.log`, *3.1.0*) | Gravado pelo Inno Setup, WiX Burn, Advanced Installer e BitRock quando o pacote pede: o primeiro lugar a olhar quando o próprio instalador falha. |
+| **Log da Limpeza por Usuário** (`%LOCALAPPDATA%\J365\IntunePSApp\Logs\<Pacote>_UserCleanup.log`, *3.1.0*) | No perfil de cada usuário: quais cópias por usuário foram encontradas, removidas, mantidas por serem mais novas ou deixadas instaladas. |
 
 ---
 

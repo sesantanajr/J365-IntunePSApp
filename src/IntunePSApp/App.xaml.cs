@@ -328,6 +328,7 @@ namespace J365.IntunePSApp
                 if (!string.IsNullOrWhiteSpace(manifest.Owner)) o.Owner = manifest.Owner;
                 if (DeployModes.IsKnown(manifest.DeployMode)) o.DeployMode = DeployModes.Normalize(manifest.DeployMode);
                 if (ExistingVersions.Normalize(manifest.ExistingVersions) is string mev) o.ExistingVersions = mev;
+                if (PerUserCopies.Normalize(manifest.PerUserCopies) is string mpu) o.PerUserCopies = mpu;
                 o.ForceReinstall = manifest.ForceReinstall;
                 o.SignScripts = manifest.SignScripts;
                 if (manifest.Publish) o.Publish = true;
@@ -350,6 +351,8 @@ namespace J365.IntunePSApp
             // --existing RemoveAll: every package removes any version already installed (older, the same or newer) and installs again.
             if (Arg("--existing") is string existing && (o.ExistingVersions = ExistingVersions.Normalize(existing)) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
             // --reinstall: also where the application is already installed (by an earlier package too), once per device.
+            // --peruser: the copies installed for one user (Ignore, ActiveUser, AllUsers).
+            if (Arg("--peruser") is string perUser && (o.PerUserCopies = PerUserCopies.Normalize(perUser)) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
             if (HasArg("--reinstall")) o.ForceReinstall = true;
             if (Arg("--out") is string output) o.OutputRoot = output;
             o.NativePackager = HasArg("--native");
@@ -435,6 +438,11 @@ namespace J365.IntunePSApp
                     if (ExistingVersions.Normalize(projExisting) is not string normProjEx) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
                     ExistingVersions.Set(s, normProjEx);
                 }
+                if (Arg("--peruser") is string buildPerUser)
+                {
+                    if (PerUserCopies.Normalize(buildPerUser) is not string normPerUser) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
+                    s.PerUserCopies = normPerUser;
+                }
                 if (HasArg("--reinstall"))
                 {
                     s.ForceReinstall = true;
@@ -475,6 +483,9 @@ namespace J365.IntunePSApp
                 sha256 = info.Sha256,
                 type = info.Type,
                 technology = info.Technology,
+                technologyConfidence = info.TechnologyConfidence,
+                technologyEvidence = info.Evidence,
+                engineVersion = info.EngineVersion,
                 architecture = info.AppArch,
                 signedBy = info.Signer,
                 appName = info.AppName,
@@ -482,6 +493,9 @@ namespace J365.IntunePSApp
                 appVersion = info.AppVersion,
                 productCode = info.ProductCode,
                 upgradeCode = info.UpgradeCode,
+                msiMajorUpgrade = info.MsiMajorUpgrade,
+                companionFiles = info.Companions,
+                launchConditions = info.LaunchConditions,
                 catalogMatch = info.CatalogMatch,
                 catalogId = info.CatalogId,
                 catalogVersion = info.CatalogVersion,
@@ -491,6 +505,10 @@ namespace J365.IntunePSApp
                 uninstallCommand = cmds.Uninstall,
                 uninstallPattern = s.UninstallPattern,
                 uninstallExeArgs = s.UninstallExeArgs,
+                perUserCopies = PerUserCopies.Of(s),
+                removesUpgradeFamily = ScriptGenerator.RemovalFamily(s) != null,
+                detectsUpgradeFamily = ScriptGenerator.DetectsFamily(s),
+                setupLog = ScriptGenerator.NativeSetup(s, s.InstallArgs).LogArgument != null,
                 processesToClose = s.ProcessesToClose,
                 detectionMethod = s.DetectionMethod,
                 detectionNamePattern = s.DetectionNamePattern,

@@ -1,21 +1,21 @@
 <p align="center"><strong>🇺🇸 English</strong> · <a href="README.pt-BR.md">🇧🇷 Português (Brasil)</a></p>
 
-<p align="center"><img src="docs/assets/hero-en.svg" alt="J365 IntunePSApp 3.0.10 — from installer to Intune, with control at every step" width="100%"></p>
+<p align="center"><img src="docs/assets/hero-en.svg" alt="J365 IntunePSApp 3.1.0 — from installer to Intune, with control at every step" width="100%"></p>
 
 <p align="center"><b>Fewer repetitive tasks. More consistent deployment packages.</b><br>A 100% self-contained visual workspace and CLI to analyze, package, test, sign, and publish Windows applications to Microsoft Intune on <b>PSAppDeployToolkit 4</b>.</p>
 
 <p align="center">
-  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.10 — Windows x64" width="380"></a>
+  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip"><img src="docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.1.0 — Windows x64" width="380"></a>
   &nbsp;
   <a href="https://github.com/sesantanajr/J365-IntunePSApp/wiki"><img src="docs/assets/open-wiki-en.svg" alt="Open Official Bilingual Wiki and User Manual" width="360"></a>
 </p>
 
 <p align="center">
-  <a href="#new-in-3010">What's new in 3.0.10</a> ·
+  <a href="#new-in-310">What's new in 3.1.0</a> ·
   <a href="#official-wiki-and-manual"><b>Wiki &amp; Manual (EN / PT)</b></a> ·
   <a href="#features">Explore the features</a> ·
   <a href="#cli-and-automation">CLI &amp; Automation</a> ·
-  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10">Release notes (v3.0.10)</a>
+  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.1.0">Release notes (v3.1.0)</a>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
   <img alt="PSAppDeployToolkit 4" src="https://img.shields.io/badge/PSADT-v4-D99B26?style=flat-square">
 </p>
 
-<p align="center"><img src="docs/assets/metrics-en.svg" alt="J365 IntunePSApp v3.0.10 Key Metrics: 16,700+ Apps, 338 Curated Apps, 23 Actions, 584 Tests, ~70 MB Portable" width="100%"></p>
+<p align="center"><img src="docs/assets/metrics-en.svg" alt="J365 IntunePSApp v3.1.0 Key Metrics: 16,700+ Apps, 338 Curated Apps, 23 Actions, 639 Tests, ~70 MB Portable" width="100%"></p>
 
 ---
 
@@ -42,8 +42,8 @@ Turn any `.msi` or `.exe` installer — or any application from the **16,700+ wi
 
 <table>
   <tr>
-    <td width="50%"><b>Workspace — Dark Theme</b><br><a href="docs/screenshots/en/home-dark.png"><img src="docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp 3.0.10 dark workspace: database, packages, toolkit and Intune connection" width="100%"></a></td>
-    <td width="50%"><b>Workspace — Light Theme</b><br><a href="docs/screenshots/en/home.png"><img src="docs/screenshots/en/home.png" alt="J365 IntunePSApp 3.0.10 light workspace: database, packages, toolkit and Intune connection" width="100%"></a></td>
+    <td width="50%"><b>Workspace — Dark Theme</b><br><a href="docs/screenshots/en/home-dark.png"><img src="docs/screenshots/en/home-dark.png" alt="J365 IntunePSApp 3.1.0 dark workspace: database, packages, toolkit and Intune connection" width="100%"></a></td>
+    <td width="50%"><b>Workspace — Light Theme</b><br><a href="docs/screenshots/en/home.png"><img src="docs/screenshots/en/home.png" alt="J365 IntunePSApp 3.1.0 light workspace: database, packages, toolkit and Intune connection" width="100%"></a></td>
   </tr>
 </table>
 
@@ -125,7 +125,7 @@ Turn any `.msi` or `.exe` installer — or any application from the **16,700+ wi
 <a id="features"></a>
 ## Explore the features
 
-Actual **3.0.10** workflow captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click any image to enlarge. The Intune connection is a sample: nothing was published to a live tenant.
+Actual **3.1.0** workflow captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click any image to enlarge. The Intune connection is a sample: nothing was published to a live tenant.
 
 ### 01 · Find any application
 
@@ -205,7 +205,7 @@ Run portably from any folder or install for your user, switch instantly between 
 <a id="get-started"></a>
 ## Get started in three steps
 
-1. **[Download the portable ZIP](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip)** (~70 MB) and extract it to any folder.
+1. **[Download the portable ZIP](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip)** (~70 MB) and extract it to any folder.
 2. Open **`J365.IntunePSApp.exe`** and let first-run setup fetch PSAppDeployToolkit 4, `IntuneWinAppUtil.exe`, and the daily catalog. The `.NET 10` runtime is built in — no SDK required.
 3. Pick an application from the catalog or drop your own `.msi` / `.exe`, review the pre-filled steps, click **Generate**, test locally or in **Windows Sandbox**, and publish to a pilot group in Microsoft Intune.
 
@@ -234,6 +234,20 @@ J365.IntunePSApp.exe --audit "C:\Out\App\Source"
 ```
 
 ---
+
+<a id="new-in-310"></a>
+## New in 3.1.0 (the package knows what it installs and what it removes)
+
+3.1.0 is the biggest step of the engine since 3.0. Every generated command was checked against the source of PSAppDeployToolkit 4.1.8:
+
+- **Copies installed for one user are finally removed:** a package that runs as `SYSTEM` cannot see the "user" setups of Chrome, Zoom, Teams or VS Code. The package now finds those copies and removes them **as the signed-in user** (`J365-UserCleanup.ps1` through `Start-ADTProcessAsUser`); with *every user*, Active Setup serves the other users at their next sign-in. New option on step 5 and `--peruser Ignore|ActiveUser|AllUsers` on the command line.
+- **Removal that recovers by itself:** a copy still registered after its uninstaller gets a **second chance** (what still runs from the folder of that copy is closed and the uninstaller runs once more); an **orphan entry** (uninstaller and folder gone) is taken out of the list of programs instead of stopping every deployment with `69001`; MSI entries the toolkit skips are removed with `msiexec /x {GUID}`; an MSI that declares a major upgrade removes **every product of its `UpgradeCode`**, whatever name it registered. It stays careful: nothing is closed in a folder another installed application shares (a component of a suite never closes the programs of the suite), a newer version of the family is kept when *keep a newer version* is on, and an uninstall command that names another product is not run.
+- **Setup technology read from the structure of the file:** the PE section table and the overlay decide before any text does (`.wixburn`, the NSIS overlay header, the Inno Setup manifest and engine version, 7-Zip/RAR signatures), with **confidence** and **evidence** in the analysis. New: **IExpress**, **WinRAR SFX**, **InstallAnywhere** and the **installer of 7-Zip itself**.
+- **An installation command that tells what happened:** Inno Setup, WiX Burn, Advanced Installer and BitRock write **their own log** next to the toolkit log; Inno Setup with `/NORESTART` gets `/RESTARTEXITCODE=3010` so a pending restart is a soft reboot; Inno Setup and NSIS exit codes are explained in the log.
+- **MSI done right:** the same product code with an older version gets a **minor update** (`REINSTALL=ALL REINSTALLMODE=vomus`) instead of being skipped as "already installed"; cabinets outside the `.msi` are validated before the build; `ISSETUPDRIVEN=1` for InstallShield MSIs; and `TRANSFORMS=` no longer stops the installation with *"The term 'if' is not recognized"*.
+- **Detection by product code accepts a newer version** of the same upgrade family, so *keep a newer version* and product-code detection work together.
+
+See the [changelog](CHANGELOG.md) and [chapter 4 of the Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Install-and-Uninstall-Engine) for the details.
 
 <a id="new-in-3010"></a>
 ## New in 3.0.10 (Core Accuracy &amp; Reliability Overhaul)
@@ -280,11 +294,11 @@ J365.IntunePSApp.exe --audit "C:\Out\App\Source"
 
 ## Quality as the product evolves
 
-Every release passes **584 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile` and blank `DisplayVersion` rescue, SemVer/Win32/pre-release version comparison, custom return codes, `.mst` transforms, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, end-to-end publication against a local Microsoft Graph stand-in, install status and CSV export, Microsoft Store parsing, batch planning and `.j365batch.json` kits, 338 curated entries, localization) plus **CodeQL** analysis and UI checks across both languages and themes. See the [quality review](docs/QUALITY.md).
+Every release passes **639 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile` and blank `DisplayVersion` rescue, SemVer/Win32/pre-release version comparison, custom return codes, `.mst` transforms, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, end-to-end publication against a local Microsoft Graph stand-in, install status and CSV export, Microsoft Store parsing, batch planning and `.j365batch.json` kits, 338 curated entries, localization) plus **CodeQL** analysis and UI checks across both languages and themes. See the [quality review](docs/QUALITY.md).
 
 Existing projects remain readable. Updating the editor does not change existing tenant applications. **Compatibility:** WPF/.NET 10 editor for Windows x64. Silent switches, detection, and restart behavior depend on the installer — always validate with a pilot group before broad rollout.
 
-**Signing:** releases are not Authenticode-signed yet (3.0.10 included). See the [code signing policy](#code-signing-policy) below and the [signing guidance](docs/SIGNING.md) if Windows policy blocks execution; the same guide shows how to sign the scripts of your packages with your own certificate.
+**Signing:** releases are not Authenticode-signed yet (3.1.0 included). See the [code signing policy](#code-signing-policy) below and the [signing guidance](docs/SIGNING.md) if Windows policy blocks execution; the same guide shows how to sign the scripts of your packages with your own certificate.
 
 ## Code signing policy
 
@@ -300,7 +314,7 @@ Signed releases start with the first version published after the project is acce
 
 [Official Wiki (EN)](https://github.com/sesantanajr/J365-IntunePSApp/wiki) · [Wiki Oficial (PT-BR)](https://github.com/sesantanajr/J365-IntunePSApp/wiki/Inicio-PT) · [User manual](docs/USER-GUIDE.md) · [Changelog](CHANGELOG.md) · [Quality review](docs/QUALITY.md) · [Intune publishing](docs/INTUNE-PUBLISH.md) · [Building](docs/BUILDING.md) · [Architecture](docs/ARCHITECTURE.md)
 
-[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/SHA256SUMS.txt)
+[Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/sesantanajr/J365-IntunePSApp/issues) · [Security](SECURITY.md) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/SHA256SUMS.txt)
 
 ---
 

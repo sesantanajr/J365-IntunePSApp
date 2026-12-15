@@ -43,6 +43,53 @@ flowchart TD
 
 ---
 
+## New in 3.1.0
+
+### 1. Copies Installed for One User (`PerUserCopies`)
+A package that runs as `NT AUTHORITY\SYSTEM` only sees `HKLM` and its own `HKCU`: the "user" setups of Chrome, Zoom, Teams or VS Code that somebody installed without administrator rights are invisible to it, and the old copy would stay next to the new one. Step 5 now has **Copies installed for one user only**:
+
+| Option | What the package does |
+| --- | --- |
+| **Remove the copies of the user who is signed in** (`ActiveUser`, default) | `Get-J365UserCopies` looks for the application in every loaded user hive; `Invoke-J365UserCleanup` copies `SupportFiles\J365-UserCleanup.ps1` to `%ProgramFiles%\J365\IntunePSApp\UserCleanup` and runs it **as the signed-in user** with `Start-ADTProcessAsUser` (hidden, 30-minute limit). The copy of the script is deleted afterwards. |
+| **Remove the copies of every user** (`AllUsers`) | The same, plus `Set-ADTActiveSetup`: Windows runs the script once for every other user at their next sign-in. The script stays in `%ProgramFiles%` as `J365.UserCleanup.<id>.ps1` (a name no file of the package has, because the toolkit copies a file of `Files\` with the name of the stub over it). Active Setup starts it with `-Detach`: Windows runs Active Setup before the desktop appears, so the script starts itself again in the background and the sign-in is never held by an uninstaller. On uninstallation Active Setup is registered again with `-Detach -Uninstall`. |
+| **Leave them installed** (`Ignore`) | The behaviour of 3.0.10. |
+
+`J365-UserCleanup.ps1` is plain ASCII, does not need the toolkit or elevation, uses the same version comparison and the same silent switches by technology as the package, keeps a newer copy when *Keep newer version* is on (the uninstallation removes it too), writes `%LOCALAPPDATA%\J365\IntunePSApp\Logs\<Package>_UserCleanup.log` and **always exits with `0`**: a copy of a user never fails the deployment of the computer. Packages with `InstallBehavior = User` already see the copies of their user and are not affected. When script signing is on, the cleanup script is signed with the others.
+
+### 2. Removal by MSI Upgrade Family
+When the MSI declares a **major upgrade** (a row of its `Upgrade` table that removes its own `UpgradeCode`), `Get-J365FamilyProductCodes` reads the products Windows Installer registered under that code (`HKLM\SOFTWARE\Classes\Installer\UpgradeCodes`, `HKLM\...\CurrentVersion\Installer\UpgradeCodes` and the per-user root) and `Get-J365InstalledCopies` adds them to the copies found by name. A product that changed its display name between versions is removed too. MSIs that share an upgrade code to install side by side (no major upgrade) are never removed by family. With *Keep newer version*, the check that keeps a newer copy also asks the family: a newer product of the same upgrade code is kept whatever name it registered, so the package never downgrades it.
+
+### 3. A Second Chance and Orphan Entries (`SmartRemoval`)
+When an uninstaller ends and its copy is still registered after the wait, `Invoke-J365RemovalRecovery` acts once per copy:
+1. **Orphan entry:** the uninstaller of the entry and its install folder no longer exist → the registry entry is removed and logged. Before, such an entry stopped every deployment with `69001`.
+2. **Second removal:** processes that still run **from the folder of that copy** are closed and the uninstaller runs once more. The folder must be a real application folder: Windows, `Program Files` itself, `ProgramData`, anything under `Common Files`, `WindowsApps`, a profile root, a drive root, relative and network paths never qualify (`Test-J365AppFolder`).
+
+Two more rules keep the second removal from touching what nobody asked to remove:
+- **A folder other applications are installed in is the folder of a suite.** When another installed application (one the package is not removing) registers the same folder, or a folder inside it, nothing is closed: a component such as Visio or Project never closes Word, Excel and Outlook, which run from the folder they share. The log says which application shares the folder.
+- **A copy whose uninstaller was never started gets no second removal.** A copy without a silent command and of an unrecognised technology, a Windows Installer entry without a product code, or an entry whose command names another product would not be removed the second time either, so its programs are left running.
+
+On uninstallation the same second removal runs when the uninstaller throws. `"SmartRemoval": false` in the project restores the script of 3.0.10.
+
+### 4. MSI Entries the Toolkit Skips
+PSAppDeployToolkit reports a custom `Uninstall` key whose command runs `msiexec` as a Windows Installer entry **without a product code**, and `Uninstall-ADTApplication` skips such entries. `Remove-J365InstalledCopy` now takes the `{GUID}` from `UninstallString`/`QuietUninstallString` and runs `msiexec.exe /x {GUID} /qn REBOOT=ReallySuppress` itself.
+
+`Get-J365CommandProductCode` reads the code that follows `msiexec` in each command (never a code further on in the text, such as the folder of a package cache). When that code is registered under `Uninstall\{GUID}` with a name the package is **not** removing, the entry belongs to another product (an add-in whose command changes the suite it belongs to): nothing is started and the log says why. A restart Windows Installer asks for (`3010`) ends the package with `3010`.
+
+### 5. The Setup's Own Log and Exit Codes (`NativeInstallerLog`)
+| Technology | Added to the installation command | Why |
+| --- | --- | --- |
+| **Inno Setup** | `/LOG="<LogPath>\<InstallName>_Setup.log"` and, with `/NORESTART`, `/RESTARTEXITCODE=3010` | The setup log lands next to the toolkit log (collected by Intune diagnostics); a restart the setup needs is reported as a **soft reboot** instead of success. |
+| **WiX Burn** | `/log "<...>_Setup.log"` | Bundle log with every chained package. |
+| **Advanced Installer** | `/L*V "<...>_Setup.log"` | Verbose Windows Installer log of the wrapped MSI. |
+| **BitRock InstallBuilder** | `--debugtrace "<...>_Setup.log"` | Trace of the unattended installation. |
+
+Arguments that already name a log or a restart code are left untouched, and nothing is added to an empty argument list. When Inno Setup (`1`–`8`) or NSIS (`1`, `2`) fails, the meaning of the exit code is written to the log (for example *"Inno Setup: the setup was cancelled before the installation started (it may be asking a question: check the silent arguments)"*).
+
+### 6. MSI Minor Update
+When the package installs over what is there (or goes on after a removal that failed) and **the same product code is installed with an older version**, the installation runs `Start-ADTMsiProcess ... -AdditionalArgumentList 'REINSTALL=ALL REINSTALLMODE=vomus ...' -SkipMSIAlreadyInstalledCheck`. Without it the toolkit logs *"The MSI is already installed on this system. Skipping action"* and the old version stays while Intune shows success.
+
+---
+
 ## Key Engine Capabilities in 3.0.10
 
 ### 1. Automatic MSI `.mst` Transform Path Resolution

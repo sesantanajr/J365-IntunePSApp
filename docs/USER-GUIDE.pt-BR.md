@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — Manual de uso
 
-De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.0.10** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip. Consulte também a **[Wiki no GitHub](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
+De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app Win32 no Microsoft Intune: este manual percorre todas as telas do **J365 IntunePSApp 3.1.0** com capturas reais. Os exemplos usam uma empresa fictícia, a *Contoso*, e o MSI do 7-Zip. Consulte também a **[Wiki no GitHub](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
 
 | Você quer… | Vá para |
 | --- | --- |
@@ -107,6 +107,12 @@ Ações prontas (23 desde a 3.0.8), cada uma na sua fase (*antes/depois da insta
   - **Remover versões mais antigas e a mesma; manter uma versão mais nova** (padrão): nunca rebaixa um aplicativo que se atualizou sozinho.
   - **Não remover: instalar por cima do que existir.**
 - **Se a remoção falhar, instalar por cima mesmo assim** (desligado por padrão): desligado, se uma cópia continuar instalada a instalação para com erro, o log diz qual cópia ficou e o Intune informa a falha, de modo que a versão nova nunca fica ao lado da antiga. Ligado, a versão nova é instalada por cima.
+- **Cópias instaladas só para um usuário (instalação por usuário)** (3.1.0) — um pacote que roda como SYSTEM não enxerga o que um usuário instalou só para si (os instaladores "de usuário" do Chrome, Zoom, Teams ou VS Code), então a cópia antiga ficaria ao lado da nova:
+  - **Remover as cópias do usuário conectado** (padrão): o pacote encontra essas cópias e as remove com um pequeno script que roda como aquele usuário, em silêncio; nada fica no dispositivo.
+  - **Remover as cópias de todos os usuários (os demais no próximo logon)**: o mesmo, e o Windows executa o script uma vez para cada outro usuário quando ele entrar (Active Setup). Para computadores compartilhados.
+  - **Deixar instaladas.**
+  A cópia de um usuário nunca derruba a implantação: o que não pôde ser removido fica registrado em `%LOCALAPPDATA%\J365\IntunePSApp\Logs`. Pacotes instalados para o usuário já enxergam as cópias do próprio usuário, por isso a escolha fica desativada para eles; um pacote que instala por cima do que existir só remove essas cópias quando é desinstalado.
+- **Uma cópia que continua depois do desinstalador** (3.1.0) ganha sozinha uma segunda chance: o pacote fecha o que ainda roda da pasta daquela cópia e executa o desinstalador mais uma vez; uma entrada cujo desinstalador e pasta já não existem (entrada órfã) é retirada da lista de programas instalados. Um MSI que remove as próprias versões anteriores também remove todo produto do seu código de atualização (UpgradeCode), seja qual for o nome registrado.
 - **Reinstalar também onde o app já está instalado** (desligado por padrão): todo pacote de um app grava a mesma marca, então onde um pacote anterior já instalou o app na versão exigida o Intune o considera instalado e não executa o pacote novo — a escolha acima nem chega a ser aplicada. Ligado, o Intune executa o pacote uma vez em cada dispositivo da atribuição, que remove as versões instaladas conforme a escolha acima e instala de novo. A rodada começa quando você liga a opção: gerar o pacote de novo não reinstala outra vez; para uma nova rodada, desligue e ligue. Precisa da marca do pacote (etapa 6).
 - **Nome do programa em "Aplicativos instalados"** (aceita curingas) é usado para encontrar, remover e detectar o aplicativo; **Ver correspondências neste PC** mostra o que ele encontraria. Pacotes MSI desinstalam pelo código do produto; um `.exe` precisa dos seus parâmetros silenciosos de desinstalação.
 

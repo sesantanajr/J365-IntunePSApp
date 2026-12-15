@@ -26,7 +26,7 @@ Analyses an `.msi` or `.exe` installer, applies catalog/curated rules, runs pre-
 J365.IntunePSApp.exe --analyze "C:\Installers\postgresql-17.2-windows-x64.exe" --out "C:\Temp\analysis.json"
 ```
 
-Returns JSON containing `sha256`, `type`, `technology`, `architecture`, `signedBy`, `appName`, `appVersion`, `productCode`, `catalogMatch`, `installBehavior`, `installArgs`, `installCommand`, `uninstallCommand`, `uninstallPattern`, `uninstallExeArgs`, `processesToClose`, `detectionMethod`, `detectionFilePath`, `packageMark`, `notes`, `warnings`, and `errors`. Exit code: `0` when valid, `1` if validation errors exist, `2` on invalid path.
+Returns JSON containing `sha256`, `type`, `technology`, `architecture`, `signedBy`, `appName`, `appVersion`, `productCode`, `catalogMatch`, `installBehavior`, `installArgs`, `installCommand`, `uninstallCommand`, `uninstallPattern`, `uninstallExeArgs`, `processesToClose`, `detectionMethod`, `detectionFilePath`, `packageMark`, `notes`, `warnings`, and `errors`. Since **3.1.0** it also returns `technologyConfidence`, `technologyEvidence`, `engineVersion`, `msiMajorUpgrade`, `companionFiles`, `launchConditions`, `perUserCopies`, `removesUpgradeFamily`, `detectsUpgradeFamily` and `setupLog` (whether the installation asks the setup for a log of its own). Exit code: `0` when valid, `1` if validation errors exist, `2` on invalid path.
 
 ### 2. Build a Single Package (`--build`)
 Builds a `project.json` or raw `.msi`/`.exe` installer without opening the GUI:
@@ -39,6 +39,7 @@ Flags:
 - `--mode Silent|Notify`
 - `--company "<Name>"`
 - `--existing RemoveAll|KeepNewer|InstallOver`
+- `--peruser Ignore|ActiveUser|AllUsers` (*3.1.0*: what a `SYSTEM` package does with copies installed for one user; default `ActiveUser`. Also accepted by `--batch` and as `"PerUserCopies"` in a `.j365batch.json` kit)
 - `--reinstall` (stamps a new `ReinstallRound`)
 - `--out "<Folder>"`
 - `--native` (uses the built-in `.intunewin` packager without `IntuneWinAppUtil.exe`)

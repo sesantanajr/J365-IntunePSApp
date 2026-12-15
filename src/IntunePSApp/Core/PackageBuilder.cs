@@ -147,6 +147,10 @@ namespace J365.IntunePSApp.Core
             s.Actions ??= new List<PackageAction>();
             s.ExtraFiles ??= new List<string>();
             s.ProcessesToClose ??= new List<string>();
+            s.InstallerCompanions ??= new List<string>();
+            s.InstallerTechnology ??= "";
+            s.MsiUpgradeCode ??= "";
+            s.PerUserCopies = PerUserCopies.Normalize(s.PerUserCopies) ?? PerUserCopies.ActiveUser;
             foreach (var a in s.Actions) ActionCatalog.Normalize(a);
             if (string.IsNullOrEmpty(s.MinimumOs)) s.MinimumOs = MinimumOsOptions[0];
             if (string.IsNullOrEmpty(s.InstallerType) && !string.IsNullOrEmpty(s.InstallerPath))
@@ -154,6 +158,9 @@ namespace J365.IntunePSApp.Core
             // 3.0: two modes. Auto, WhenNeeded and Interactive of earlier versions showed the windows of the package: "Notify".
             // What 3.0 no longer has (deferrals, the choice of Intune toasts, keeping the same version) is simply not read.
             s.DeployMode = DeployModes.Normalize(s.DeployMode);
+            // 3.1: the script uses what the installer file says (technology, upgrade code, external cabinets). A project
+            // saved before does not have it: it is read from the file, when the file is still there.
+            if (s.SchemaVersion < 4) InstallerAnalyzer.FillInstallerFacts(s);
             s.SchemaVersion = PackageSettings.CurrentSchema;
         }
 
@@ -272,10 +279,26 @@ namespace J365.IntunePSApp.Core
             else if (s.RemovePreviousVersions && !s.DetectionRequireMark) v.Warnings.Add(T("Val_Warn_NoPackageMark"));
             // A newer version usually has another product code: the package keeps it, but the detection by the code of
             // this version does not find it, so Intune reports a failure at every check on that device.
-            if (s.KeepNewerVersion && s.DetectionMethod == "ProductCode") v.Warnings.Add(T("Val_Warn_KeepNewerProductCode"));
+            // With the upgrade code of the product the detection finds the newer version too (same family): nothing to warn.
+            if (s.KeepNewerVersion && s.DetectionMethod == "ProductCode" && !ScriptGenerator.DetectsFamily(s)) v.Warnings.Add(T("Val_Warn_KeepNewerProductCode"));
+            ValidateCompanions(s, v, hasInstaller);
             // The reinstall lives in the mark: without it, the option would change nothing.
             if (s.ForceReinstall && !s.DetectionRequireMark) v.Warnings.Add(T("Val_Warn_ReinstallNeedsMark"));
             return v;
+        }
+
+        /// <summary>
+        /// Files the installer needs next to it (the external cabinets of an MSI): without them in the package the
+        /// installation fails on the device with error 1311 or 2356, after everything looked right here.
+        /// </summary>
+        private static void ValidateCompanions(PackageSettings s, ValidationResult v, bool hasInstaller)
+        {
+            if (!hasInstaller || s.InstallerCompanions == null || s.InstallerCompanions.Count == 0) return;
+            string folder = Path.GetDirectoryName(Path.GetFullPath(s.InstallerPath));
+            var present = s.InstallerCompanions.Where(c => !string.IsNullOrWhiteSpace(c) && File.Exists(Path.Combine(folder, c))).ToList();
+            var missing = s.InstallerCompanions.Where(c => !string.IsNullOrWhiteSpace(c) && !present.Contains(c)).ToList();
+            if (missing.Count > 0) v.Warnings.Add(T("Val_Warn_CompanionMissing", string.Join(", ", missing)));
+            if (present.Count > 0 && !s.IncludeInstallerFolder) v.Errors.Add(T("Val_CompanionNeedsFolder", string.Join(", ", present)));
         }
 
         private static void ValidateDetectionFileWarnings(PackageSettings s, ValidationResult v)
@@ -457,6 +480,17 @@ namespace J365.IntunePSApp.Core
                 if (errors.Length > 0) throw new InvalidDataException(T("Err_ScriptSyntax") + "\n" + string.Join("\n", errors.Take(5)));
                 Log.Ok(T("Log_ScriptOk", s.Actions.Count));
 
+                // The script that removes the copies installed for one user: the package starts it as the user.
+                string userCleanupPath = null;
+                if (ScriptGenerator.RemovesUserCopies(s))
+                {
+                    userCleanupPath = Path.Combine(supportDir, ScriptGenerator.UserCleanupFile);
+                    File.WriteAllText(userCleanupPath, ScriptGenerator.UserCleanupScript(s), Encoding.ASCII);
+                    var cleanupErrors = await Task.Run(() => PowerShellValidator.Validate(userCleanupPath), ct);
+                    if (cleanupErrors.Length > 0) throw new InvalidDataException(T("Err_ScriptSyntax") + "\n" + string.Join("\n", cleanupErrors.Take(5)));
+                    Log.Info(T("Log_UserCleanupScript", ScriptGenerator.UserCleanupFile));
+                }
+
                 Log.Step(T("Log_ApplyingBranding"));
                 bp.Begin("branding", T("Log_ApplyingBranding"));
                 ScriptGenerator.UpdateConfig(Path.Combine(srcDir, "Config", "config.psd1"), s);
@@ -500,7 +534,7 @@ namespace J365.IntunePSApp.Core
                 Log.Ok(T("Log_DetectionOk", Path.GetFileName(detPath)));
 
                 // The scripts that run on the devices are signed before they are sealed in the .intunewin.
-                if (s.SignScripts) await SignDeviceScriptsAsync(new[] { scriptPath, detPath }, check.Warnings, ct);
+                if (s.SignScripts) await SignDeviceScriptsAsync(new[] { scriptPath, detPath, userCleanupPath }.Where(f => f != null), check.Warnings, ct);
 
                 Log.Step(T("Log_CreatingIntuneWin"));
                 bp.Begin("intunewin", T("Log_CreatingIntuneWin"));

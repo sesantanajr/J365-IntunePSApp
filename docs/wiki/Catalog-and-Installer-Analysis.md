@@ -58,7 +58,30 @@ Unlike basic wrappers that only read `ProductCode` and `ProductVersion`, version
 
 ---
 
-## 3. Daily Catalog, Link Checker & 338 Curated Apps
+## 3. Structure First, Text Second (New in 3.1.0)
+
+Text markers alone can lie: a setup that carries another setup in its payload contains the names of both. Since 3.1.0 `PeInspector` reads the **PE section table** and finds where the **overlay** (the payload after the last section) starts, and `InstallerAnalyzer.InspectExeStub` decides in this order:
+
+| Evidence | Technology | Confidence |
+| --- | --- | --- |
+| PE section `.wixburn` | WiX Burn | High |
+| NSIS first header (`0xDEADBEEF` + `NullsoftInst`) where the overlay starts, or the `Nullsoft.NSIS.exehead` manifest in the image | NSIS | High |
+| `JR.Inno.Setup` manifest in the image; the `Inno Setup Setup Data (x.y.z)` header then gives the **engine version** (alone, inside a payload, it decides nothing) | Inno Setup | High |
+| `7-Zip.7-Zip.7zipInstall` manifest in the image (the installer of 7-Zip itself, silent with `/S`) | 7-Zip Installer | High |
+| 7-Zip signature or `;!@Install@!UTF-8!` block where the overlay starts | 7-Zip SFX | High |
+| `Rar!` signature where the overlay starts | WinRAR SFX | High |
+| Text markers in the program itself (its version resource and its image), then anywhere in the stub (the method of 3.0.10) | any | Medium |
+
+The analysis notes and `--analyze` show the confidence and the evidence (`technologyConfidence`, `technologyEvidence`, `engineVersion`). New technologies: **IExpress** (`/Q:A /R:N`), **WinRAR SFX** (no universal silent switch: the note says what to check), **InstallAnywhere** (`-i silent`) and **7-Zip Installer** (`/S` to install and to uninstall). The technology is stored in the project (`InstallerTechnology`) and drives the installation command (see [chapter 4](Install-and-Uninstall-Engine.md)).
+
+For an MSI, three more tables are read:
+- **`Upgrade`:** a row that removes the package's own `UpgradeCode` is a **major upgrade** (`msiMajorUpgrade`): the package removes and detects by upgrade family.
+- **`Media`:** cabinets whose name does not start with `#` live **outside the `.msi`** (`companionFiles`). Validation refuses to build without *Include every file of the installer folder* when they are next to the installer, and warns with the names when they are missing (errors `1311`/`2356` on the devices).
+- **`LaunchCondition`:** shown in the analysis; an InstallShield MSI that requires `ISSETUPDRIVEN` gets `ISSETUPDRIVEN=1` so it installs without its `setup.exe`.
+
+---
+
+## 4. Daily Catalog, Link Checker & 338 Curated Apps
 
 - **Daily Link Health:** every day, `CatalogBuilder` checks all ~16,700 installer URLs (`HEAD` + 1-byte `Range` fallback). If the latest manifest version returns `404`/`410`, it automatically falls back to the newest working earlier version; if all versions are offline, the installer is marked *Link unavailable* so batch runs never fail mid-flight.
 - **Catalog Switch Synthesis (`CatalogService`):** resolves `NestedInstallerType` (`nt`) when `Type == "exe"`, falls back to `SilentWithProgress` (`swp`) when `Silent` (`sw`) is empty, and strips accidentally pasted `msiexec /i` prefixes from community manifests.

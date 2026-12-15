@@ -67,6 +67,12 @@ namespace J365.IntunePSApp.Core
         public string Template { get; init; } = "";
         public List<string> SuggestedProcesses { get; init; } = new List<string>();
         public string SuggestedDetectionFile { get; init; } = "";
+        /// <summary>The package removes the earlier versions of its own product (its Upgrade table names its own upgrade code for removal).</summary>
+        public bool MajorUpgrade { get; init; }
+        /// <summary>Cabinets the package expects next to the .msi file (table Media, names that are not embedded streams).</summary>
+        public List<string> ExternalCabinets { get; init; } = new List<string>();
+        /// <summary>Conditions checked before the installation starts (table LaunchCondition).</summary>
+        public List<string> LaunchConditions { get; init; } = new List<string>();
     }
 
     public static class MsiReader
@@ -102,6 +108,9 @@ namespace J365.IntunePSApp.Core
             string template = "";
             var processes = new List<string>();
             string detectionFile = "";
+            bool majorUpgrade = false;
+            var cabinets = new List<string>();
+            var conditions = new List<string>();
             IntPtr db = IntPtr.Zero, view = IntPtr.Zero, sum = IntPtr.Zero;
             try
             {
@@ -183,6 +192,16 @@ namespace J365.IntunePSApp.Core
                         }
                     }
                     catch { }
+
+                    // How the package installs: best effort, a table that is missing or unreadable changes nothing above.
+                    try
+                    {
+                        props.TryGetValue("UpgradeCode", out var ownUpgrade);
+                        majorUpgrade = IsMajorUpgrade(ownUpgrade, Rows(db, "SELECT `UpgradeCode`, `Attributes` FROM `Upgrade`", 2).Select(r => (r[0] ?? "", (int)Number(r[1]))));
+                        cabinets = ExternalCabinetNames(Rows(db, "SELECT `Cabinet` FROM `Media`", 1).Select(r => r[0]));
+                        conditions = Rows(db, "SELECT `Condition` FROM `LaunchCondition`", 1).Select(r => (r[0] ?? "").Trim()).Where(c => c.Length > 0).Take(8).ToList();
+                    }
+                    catch { }
                 }
             }
             finally
@@ -191,7 +210,56 @@ namespace J365.IntunePSApp.Core
                 if (view != IntPtr.Zero) NativeMethods.MsiCloseHandle(view);
                 if (db != IntPtr.Zero) NativeMethods.MsiCloseHandle(db);
             }
-            return new MsiInspection { Properties = props, Template = template, SuggestedProcesses = processes, SuggestedDetectionFile = detectionFile };
+            return new MsiInspection
+            {
+                Properties = props, Template = template, SuggestedProcesses = processes, SuggestedDetectionFile = detectionFile,
+                MajorUpgrade = majorUpgrade, ExternalCabinets = cabinets, LaunchConditions = conditions
+            };
+        }
+
+        /// <summary>msidbUpgradeAttributesOnlyDetect: the row only detects the related product, it does not remove it.</summary>
+        private const int UpgradeOnlyDetect = 0x002;
+
+        /// <summary>
+        /// True when the Upgrade table removes the earlier versions of the product itself: a row with the upgrade code of
+        /// the package that is not "detect only". Such an MSI upgrades what is installed without any help.
+        /// </summary>
+        internal static bool IsMajorUpgrade(string ownUpgradeCode, IEnumerable<(string UpgradeCode, int Attributes)> upgradeRows)
+        {
+            string own = NormalizeGuid(ownUpgradeCode);
+            if (own.Length == 0 || upgradeRows == null) return false;
+            return upgradeRows.Any(r => NormalizeGuid(r.UpgradeCode) == own && (r.Attributes & UpgradeOnlyDetect) == 0);
+        }
+
+        /// <summary>
+        /// The cabinets of the Media table that are files next to the .msi: a name that starts with "#" is a stream inside
+        /// the package, and an empty name means the files are not compressed.
+        /// </summary>
+        internal static List<string> ExternalCabinetNames(IEnumerable<string> mediaCabinets)
+            => (mediaCabinets ?? Enumerable.Empty<string>()).Select(c => (c ?? "").Trim()).Where(c => c.Length > 0 && !c.StartsWith('#'))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        /// <summary>True when a launch condition asks for ISSETUPDRIVEN: an InstallShield MSI that wants to be started by its setup.exe.</summary>
+        internal static bool NeedsSetupDriven(IEnumerable<string> launchConditions)
+            => (launchConditions ?? Enumerable.Empty<string>()).Any(c => (c ?? "").IndexOf("ISSETUPDRIVEN", StringComparison.OrdinalIgnoreCase) >= 0);
+
+        /// <summary>"{GUID}" in upper case, or "" when the text is not a GUID.</summary>
+        internal static string NormalizeGuid(string value)
+            => Guid.TryParse((value ?? "").Trim(), out var g) && g != Guid.Empty ? g.ToString("B").ToUpperInvariant() : "";
+
+        /// <summary>
+        /// The form Windows Installer writes a GUID in under its registry keys (UpgradeCodes, Products): the first three
+        /// groups reversed, and the characters of every remaining byte swapped. "" when the text is not a GUID.
+        /// </summary>
+        public static string PackedGuid(string value)
+        {
+            string g = NormalizeGuid(value).Replace("{", "").Replace("}", "").Replace("-", "");
+            if (g.Length != 32) return "";
+            var sb = new StringBuilder(32);
+            foreach (var (start, count) in new[] { (0, 8), (8, 4), (12, 4) })
+                for (int i = start + count - 1; i >= start; i--) sb.Append(g[i]);
+            for (int i = 16; i < 32; i += 2) sb.Append(g[i + 1]).Append(g[i]);
+            return sb.ToString();
         }
 
         /// <summary>
