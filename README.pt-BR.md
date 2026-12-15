@@ -28,7 +28,7 @@
   <img alt="PSAppDeployToolkit 4" src="https://img.shields.io/badge/PSADT-v4-D99B26?style=flat-square">
 </p>
 
-<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.1.0: 16.700+ Apps, 338 Apps Curados, 23 Ações, 633 Testes, ~70 MB Portátil" width="100%"></p>
+<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.1.0: 16.700+ Apps, 338 Apps Curados, 23 Ações, 639 Testes, ~70 MB Portátil" width="100%"></p>
 
 ---
 
@@ -294,7 +294,7 @@ A 3.0.10 aprofunda a precisão dos motores de **instalação, desinstalação e 
 
 ## Evolução com qualidade
 
-Cada release passa por **633 testes automatizados** no Windows (scripts gerados validados pelo Windows PowerShell 5.1, empacotamento, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, comparação de versões SemVer/Win32/pré-lançamento, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas, a assinatura e a verificação de scripts, a extração segura de `.zip`/`.7z`, a publicação de ponta a ponta contra um Microsoft Graph simulado, o status de instalação e a exportação CSV, a leitura da Microsoft Store, o planejamento do lote e os kits `.j365batch.json`, as 338 entradas curadas e os idiomas), além da análise **CodeQL** e da renderização das telas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
+Cada release passa por **639 testes automatizados** no Windows (scripts gerados validados pelo Windows PowerShell 5.1, empacotamento, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, comparação de versões SemVer/Win32/pré-lançamento, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas, a assinatura e a verificação de scripts, a extração segura de `.zip`/`.7z`, a publicação de ponta a ponta contra um Microsoft Graph simulado, o status de instalação e a exportação CSV, a leitura da Microsoft Store, o planejamento do lote e os kits `.j365batch.json`, as 338 entradas curadas e os idiomas), além da análise **CodeQL** e da renderização das telas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
 
 Projetos antigos continuam legíveis. Atualizar o editor não altera automaticamente aplicativos já publicados no tenant. **Compatibilidade:** editor WPF/.NET 10 para Windows x64. Parâmetros silenciosos, detecção e reinício dependem do instalador — valide sempre com um grupo piloto antes da distribuição ampla.
 

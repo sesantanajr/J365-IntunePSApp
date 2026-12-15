@@ -66,6 +66,7 @@ function Get-ADTApplication
 {
     param($Name, $NameMatch, $ProductCode, $ApplicationType)
     if ($ProductCode) { @($script:installed | Where-Object { $_.ProductCode -and ([System.Guid]$_.ProductCode -eq [System.Guid]$ProductCode) }) }
+    elseif ($null -eq $Name) { @($script:installed) }
     else { @($script:installed | Where-Object { $_.DisplayName -like $Name }) }
 }
 function Uninstall-ADTApplication
@@ -187,6 +188,18 @@ $adtSession | Add-Member -MemberType ScriptMethod -Name SetExitCode -Value { par
         Assert.Equal("6.2.2", inno.EngineVersion);
         Assert.Contains("manifest JR.Inno.Setup", inno.Evidence);
 
+        // Another setup that carries an Inno Setup package: the header of that data is in the payload and decides nothing,
+        // and the text of the program itself is heard before the text of what it carries.
+        var wrapper = Inspect(Pe(new[] { ".text", ".rsrc" }, "InstallShield", Bytes(new byte[16], "Inno Setup Setup Data (6.2.2) (u)", new byte[32])));
+        Assert.Equal("InstallShield", wrapper.Technology);
+        Assert.Equal(InstallerAnalyzer.ConfidenceMedium, wrapper.Confidence);
+        Assert.Equal("", wrapper.EngineVersion);
+        // Without a manifest the text still names Inno Setup, with less certainty, and its data gives the version.
+        var oldInno = Inspect(Pe(new[] { ".text", ".rsrc" }, "", Bytes(new byte[16], "Inno Setup Setup Data (5.1.14)", new byte[32])));
+        Assert.Equal("Inno Setup", oldInno.Technology);
+        Assert.Equal(InstallerAnalyzer.ConfidenceMedium, oldInno.Confidence);
+        Assert.Equal("5.1.14", oldInno.EngineVersion);
+
         // An Inno Setup that carries an NSIS setup inside: the manifest of the payload is not the manifest of the program.
         var carrier = Inspect(Pe(new[] { ".text", ".rsrc" }, "<assemblyIdentity name=\"JR.Inno.Setup\"/>", Bytes(new byte[16], "<assemblyIdentity name=\"Nullsoft.NSIS.exehead\"/>")));
         Assert.Equal("Inno Setup", carrier.Technology);
@@ -195,6 +208,11 @@ $adtSession | Add-Member -MemberType ScriptMethod -Name SetExitCode -Value { par
         var sevenZip = Inspect(Pe(new[] { ".text", ".rsrc" }, overlay: Bytes(SevenZip, new byte[64])));
         Assert.Equal("7-Zip SFX", sevenZip.Technology);
         Assert.Equal(InstallerAnalyzer.ConfidenceHigh, sevenZip.Confidence);
+        // The installer of 7-Zip itself is a 7-Zip archive behind a setup program of its own, silent with /S.
+        var sevenZipSetup = Inspect(Pe(new[] { ".text", ".rsrc" }, "<assemblyIdentity name=\"7-Zip.7-Zip.7zipInstall\" type=\"win32\"/>", Bytes(SevenZip, new byte[64])));
+        Assert.Equal("7-Zip Installer", sevenZipSetup.Technology);
+        Assert.Equal("/S", InstallerAnalyzer.DefaultInstallSwitches("7-Zip Installer"));
+        Assert.Equal("/S", InstallerAnalyzer.DefaultUninstallSwitches("7-Zip Installer"));
         var rar = Inspect(Pe(new[] { ".text", ".rsrc" }, overlay: Bytes(Rar, new byte[64])));
         Assert.Equal("WinRAR SFX", rar.Technology);
         Assert.Contains("RAR archive in the overlay", rar.Evidence);
@@ -251,7 +269,7 @@ $adtSession | Add-Member -MemberType ScriptMethod -Name SetExitCode -Value { par
         foreach (var code in new[] { Loc.EnglishCode, Loc.PortugueseCode })
             Lang.With(code, () =>
             {
-                foreach (var key in new[] { "Tech_Note_IExpress", "Tech_Note_WinRarSfx", "Tech_Note_InstallAnywhere", "Analysis_MsiMajorUpgrade", "Analysis_MsiExternalCab",
+                foreach (var key in new[] { "Tech_Note_IExpress", "Tech_Note_WinRarSfx", "Tech_Note_InstallAnywhere", "Tech_Note_7zInstaller", "Analysis_MsiMajorUpgrade", "Analysis_MsiExternalCab",
                              "Analysis_MsiLaunchConditions", "Analysis_MsiSetupDriven", "Analysis_TechEvidence", "Conf_High", "Conf_Medium", "Val_Warn_CompanionMissing",
                              "Val_CompanionNeedsFolder", "Log_UserCleanupScript", "Ed_PerUserLabel", "Opt_PerUserActive", "Opt_PerUserAll", "Opt_PerUserIgnore",
                              "Ed_PerUserHintActive", "Ed_PerUserHintAll", "Ed_PerUserHintIgnore", "Ed_PerUserHintUserPackage" })
@@ -348,11 +366,57 @@ $hidden = [pscustomobject]@{ DisplayName = 'Hidden MSI'; DisplayVersion = '1.0';
 $quiet = [pscustomobject]@{ DisplayName = 'Quiet MSI'; DisplayVersion = '1.0'; WindowsInstaller = $true; ProductCode = $null; UninstallString = ''; QuietUninstallString = '"C:\Windows\System32\msiexec.exe" /x {aaaaaaaa-2222-3333-4444-555555555555} /qn'; PSChildName = 'Other'; UninstallStringFilePath = '' }
 $real = [pscustomobject]@{ DisplayName = 'Real MSI'; DisplayVersion = '2.0'; WindowsInstaller = $true; ProductCode = [System.Guid]'{22222222-2222-3333-4444-555555555555}'; UninstallString = 'MsiExec.exe /X{22222222-2222-3333-4444-555555555555}'; QuietUninstallString = ''; PSChildName = '{22222222-2222-3333-4444-555555555555}'; UninstallStringFilePath = '' }
 $noCode = [pscustomobject]@{ DisplayName = 'Odd MSI'; DisplayVersion = '3.0'; WindowsInstaller = $true; ProductCode = $null; UninstallString = 'MsiExec.exe /X'; QuietUninstallString = ''; PSChildName = 'Odd'; UninstallStringFilePath = '' }
-foreach ($app in @($hidden, $quiet, $real, $noCode)) { Remove-J365InstalledCopy -Application $app }
-$script:calls -join ';'
+# Two commands with two codes: the product is the one msiexec is asked to remove, not the last code in the text.
+$two = [pscustomobject]@{ DisplayName = 'Two codes'; DisplayVersion = '1.0'; WindowsInstaller = $true; ProductCode = $null; UninstallString = 'MsiExec.exe /X{33333333-2222-3333-4444-555555555555}'; QuietUninstallString = '"C:\ProgramData\Package Cache\{99999999-2222-3333-4444-555555555555}\setup.exe" /uninstall /quiet'; PSChildName = 'Two'; UninstallStringFilePath = '' }
+foreach ($app in @($hidden, $quiet, $two, $real, $noCode)) { Remove-J365InstalledCopy -Application $app }
+($script:calls -join ';') + ' ## ' + @($script:j365NotStarted).Count + ' ## ' + $script:exitCode
 """;
-        Assert.Equal("MSIEXEC|/x {11111111-2222-3333-4444-555555555555} /qn REBOOT=ReallySuppress;MSIEXEC|/x {AAAAAAAA-2222-3333-4444-555555555555} /qn REBOOT=ReallySuppress;UNINSTALL|Real MSI|;UNINSTALL|Odd MSI|",
+        // The entry without a code is left to the toolkit and remembered as not started (it gets no second removal).
+        Assert.Equal("MSIEXEC|/x {11111111-2222-3333-4444-555555555555} /qn REBOOT=ReallySuppress;MSIEXEC|/x {AAAAAAAA-2222-3333-4444-555555555555} /qn REBOOT=ReallySuppress;"
+            + "MSIEXEC|/x {33333333-2222-3333-4444-555555555555} /qn REBOOT=ReallySuppress;UNINSTALL|Real MSI|;UNINSTALL|Odd MSI| ## 1 ## 0",
             RunPowerShell(run));
+
+        // A restart Windows Installer asks for is not lost: the package ends with 3010, as it does for the removals of the toolkit.
+        string restart = FakeToolkit + """
+function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow) [pscustomobject]@{ ExitCode = 3010 } }
+
+""" + Helpers(script) + """
+
+$hidden = [pscustomobject]@{ DisplayName = 'Hidden MSI'; DisplayVersion = '1.0'; WindowsInstaller = $true; ProductCode = $null; UninstallString = 'MsiExec.exe /X{11111111-2222-3333-4444-555555555555}'; QuietUninstallString = ''; PSChildName = 'CustomKey'; UninstallStringFilePath = '' }
+Remove-J365InstalledCopy -Application $hidden
+$script:exitCode
+""";
+        Assert.Equal("3010", RunPowerShell(restart));
+    }
+
+    [Fact]
+    public void A_command_that_runs_msiexec_for_another_product_is_never_started()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string suite = Guid.NewGuid().ToString("B").ToUpperInvariant();
+        string key = @"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\" + suite;
+        string script = ScriptGenerator.DeployScript(Fakes.Template, Fakes.Settings(), "setup.exe");
+        string run = FakeToolkit + """
+function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow) $null = $script:calls.Add("MSIEXEC|$ArgumentList"); [pscustomobject]@{ ExitCode = 0 } }
+
+""" + Helpers(script) + $@"
+$null = New-Item -Path {Q(key)} -Force
+try
+{{
+    $null = New-ItemProperty -Path {Q(key)} -Name DisplayName -Value 'Fabrikam Suite' -PropertyType String
+    # An add-in of a suite: an entry of its own, whose command changes the suite it belongs to.
+    $addin = [pscustomobject]@{{ DisplayName = 'Contoso App Add-in'; DisplayVersion = '1.0'; WindowsInstaller = $true; ProductCode = $null; UninstallString = 'MsiExec.exe /I{suite}'; QuietUninstallString = ''; PSChildName = 'ContosoAddin'; UninstallStringFilePath = ''; InstallLocation = '' }}
+    Remove-J365InstalledCopy -Application $addin
+    $second = Invoke-J365SecondRemoval -Application $addin
+    $started = $script:calls.Count
+    # The same command when that product is this application, registered under one more key: removed by its code.
+    Set-ItemProperty -Path {Q(key)} -Name DisplayName -Value 'Contoso App Core'
+    $script:j365NotStarted = @()
+    Remove-J365InstalledCopy -Application $addin
+    ""$second|$started|$($script:calls -join ';')|$(@($script:log | Where-Object {{ $_ -like '*another product*' }}).Count)""
+}}
+finally {{ Remove-Item -Path {Q(key)} -Recurse -Force -ErrorAction SilentlyContinue }}";
+        Assert.Equal($"False|0|MSIEXEC|/x {suite} /qn REBOOT=ReallySuppress|1", RunPowerShell(run));
     }
 
     [Fact]
@@ -463,6 +527,88 @@ $left = @(Wait-J365CopiesRemoved)
     }
 
     [Fact]
+    public void Nothing_is_closed_for_a_copy_whose_uninstaller_was_never_started()
+    {
+        var s = Fakes.Settings();
+        s.UninstallExeArgs = "";
+        string script = ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe");
+        Ps.AssertParses(script);
+        // Closing its programs would help nobody: the second removal would not start its uninstaller either.
+        string run = FakeToolkit + Helpers(script) + """
+
+function Stop-J365CopyProcesses { param($Application) $null = $script:calls.Add("CLOSE|$($Application.DisplayName)"); 1 }
+$unknown = [pscustomobject]@{ DisplayName = 'Contoso App (no silent command)'; DisplayVersion = '1.0'; WindowsInstaller = $false; UninstallString = 'C:\Contoso\remove.exe'; QuietUninstallString = ''; PSChildName = 'ContosoA'; UninstallStringFilePath = 'C:\Contoso\remove.exe'; InstallLocation = 'C:\Contoso'; Stays = $true }
+$noCode = [pscustomobject]@{ DisplayName = 'Contoso App (odd MSI)'; DisplayVersion = '2.0'; WindowsInstaller = $true; ProductCode = $null; UninstallString = 'MsiExec.exe /X'; QuietUninstallString = ''; PSChildName = 'ContosoB'; UninstallStringFilePath = ''; InstallLocation = 'C:\Contoso'; Stays = $true }
+$quiet = [pscustomobject]@{ DisplayName = 'Contoso App (quiet)'; DisplayVersion = '3.0'; WindowsInstaller = $false; UninstallString = 'C:\Contoso\unins.exe'; QuietUninstallString = 'C:\Contoso\unins.exe /quiet'; PSChildName = 'ContosoC'; UninstallStringFilePath = 'C:\Contoso\unins.exe'; InstallLocation = 'C:\Contoso'; Stays = $true }
+$script:installed = @($unknown, $noCode, $quiet)
+foreach ($app in $script:installed) { Remove-J365InstalledCopy -Application $app }
+$second = ($script:installed | ForEach-Object { [System.String](Invoke-J365SecondRemoval -Application $_) }) -join ','
+"$second ## $($script:calls -join ';')"
+""";
+        Assert.Equal("False,False,True ## UNINSTALL|Contoso App (odd MSI)|;UNINSTALL|Contoso App (quiet)|;CLOSE|Contoso App (quiet);UNINSTALL|Contoso App (quiet)|", RunPowerShell(run));
+    }
+
+    [Fact]
+    public void The_programs_of_a_folder_other_applications_are_installed_in_are_not_closed()
+    {
+        string script = ScriptGenerator.DeployScript(Fakes.Template, Fakes.Settings(), "setup.exe");
+        // The check of the folder itself needs a Windows folder (it has a test of its own): here only "who else is installed there".
+        string run = FakeToolkit + Helpers(script) + """
+
+function Test-J365AppFolder { param($Path) $true }
+$visio = [pscustomobject]@{ DisplayName = 'Contoso App Visio'; DisplayVersion = '16.0'; PSChildName = 'Visio'; InstallLocation = 'C:\Program Files\Contoso Office'; UninstallStringFilePath = '' }
+$word = [pscustomobject]@{ DisplayName = 'Fabrikam Word'; DisplayVersion = '16.0'; PSChildName = 'Word'; InstallLocation = '"C:\Program Files\Contoso Office\root\"' }
+$else = [pscustomobject]@{ DisplayName = 'Something else'; DisplayVersion = '1.0'; PSChildName = 'Else'; InstallLocation = 'C:\Program Files\Contoso Office 2' }
+$script:installed = @($visio, $word, $else)
+$shared = Stop-J365CopyProcesses -Application $visio
+$said = @($script:log | Where-Object { $_.Contains('is also the folder of [Fabrikam Word]') }).Count
+$script:log.Clear()
+# Alone in its folder (the neighbour only has a name that starts alike): its programs may be closed.
+$script:installed = @($visio, $else)
+$own = Stop-J365CopyProcesses -Application $visio
+"$shared|$said|$own|$(@($script:log | Where-Object { $_.Contains('is also the folder of') }).Count)"
+""";
+        Assert.Equal("0|1|0|0", RunPowerShell(run));
+    }
+
+    [Fact]
+    public void A_component_of_a_suite_does_not_close_the_programs_of_the_suite()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        string suite = Directory.CreateDirectory(Path.Combine(tmp.Path, "Contoso", "Office")).FullName;
+        string word = Path.Combine(suite, "contoso-word.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), word);
+        string script = ScriptGenerator.DeployScript(Fakes.Template, Fakes.Settings(), "setup.exe");
+        string run = FakeToolkit + Helpers(script) + $@"
+$word = Start-Process -FilePath {Q(word)} -ArgumentList '/c ping -n 60 127.0.0.1 > nul' -WindowStyle Hidden -PassThru
+Start-Sleep -Seconds 2
+try
+{{
+    # A component and the suite it belongs to register the same folder; the uninstaller of the component leaves it installed.
+    $visio = [pscustomobject]@{{ DisplayName = 'Contoso App Visio'; DisplayVersion = '16.0'; WindowsInstaller = $false; QuietUninstallString = 'x'; PSChildName = 'Visio'; UninstallStringFilePath = ''; InstallLocation = {Q(suite)}; Stays = $true }}
+    $office = [pscustomobject]@{{ DisplayName = 'Fabrikam Office'; DisplayVersion = '16.0'; WindowsInstaller = $false; PSChildName = 'Office'; InstallLocation = {Q(suite)} }}
+    $script:installed = @($visio, $office)
+    Remove-J365InstalledCopy -Application $visio
+    $left = @(Wait-J365CopiesRemoved)
+    $word.Refresh()
+    $running = -not $word.HasExited
+    $uninstallers = $script:calls.Count
+    # Alone in the folder, the same copy has its programs closed.
+    $script:installed = @($visio)
+    $closed = Stop-J365CopyProcesses -Application $visio
+    $word.Refresh()
+    ""$($left.Count)|$running|$uninstallers|$closed|$($word.HasExited)""
+}}
+finally
+{{
+    if (-not $word.HasExited) {{ Stop-Process -Id $word.Id -Force -ErrorAction SilentlyContinue }}
+}}";
+        // Still installed; the program of the suite kept running; the uninstaller ran once; alone: one program closed.
+        Assert.Equal("1|True|1|1|True", RunPowerShell(run));
+    }
+
+    [Fact]
     public void The_second_chance_closes_what_runs_from_the_folder_of_the_copy_and_removes_an_orphan_entry()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -508,15 +654,17 @@ finally
         if (!OperatingSystem.IsWindows()) return;
         using var tmp = new TempFolder();
         string app = Directory.CreateDirectory(Path.Combine(tmp.Path, "Contoso", "App")).FullName;
+        string packaged = Directory.CreateDirectory(Path.Combine(tmp.Path, "WindowsApps", "Contoso.App_1.0")).FullName;
         string script = ScriptGenerator.DeployScript(Fakes.Template, Fakes.Settings(), "setup.exe");
         string run = FakeToolkit + Helpers(script) + $@"
-$results = foreach ($path in @({Q(app)}, $env:SystemRoot, (Join-Path $env:SystemRoot 'System32'), $env:ProgramFiles, $env:ProgramData, $env:PUBLIC, (Join-Path $env:PUBLIC 'Documents'), ($env:SystemDrive + '\'), 'C:\Folder', '', 'relative\folder', '\\server\share\app'))
+$results = foreach ($path in @({Q(app)}, {Q(packaged)}, (Join-Path $env:CommonProgramFiles 'Microsoft Shared'), $env:SystemRoot, (Join-Path $env:SystemRoot 'System32'), $env:ProgramFiles, $env:ProgramData, $env:PUBLIC, (Join-Path $env:PUBLIC 'Documents'), ($env:SystemDrive + '\'), 'C:\Folder', '', 'relative\folder', '\\server\share\app'))
 {{
     [System.String](Test-J365AppFolder -Path $path)
 }}
 $results -join ','";
-        // The folder of the application; then Windows, shared roots, the root of a profile, a drive, and what is not a full local path.
-        Assert.Equal("True,False,False,False,False,False,False,False,False,False,False,False", RunPowerShell(run));
+        // The folder of the application; then packaged apps, Common Files, Windows, shared roots, the root of a profile, a drive,
+        // and what is not a full local path.
+        Assert.Equal("True,False,False,False,False,False,False,False,False,False,False,False,False,False", RunPowerShell(run));
     }
 
     // ------------------------------------------------------------------ 4. the copies installed for one user
@@ -542,8 +690,9 @@ $results -join ','";
         s.PerUserCopies = PerUserCopies.AllUsers;
         string all = ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe");
         Ps.AssertParses(all);
-        Assert.Contains("Set-ADTActiveSetup -StubExePath $target -Key 'J365.UserCleanup.Contoso App' -Description 'Contoso App (per-user copies)' -ExecutionPolicy Bypass -NoExecuteForCurrentUser", all);
-        Assert.Contains("Set-ADTActiveSetup -StubExePath $target -Arguments '-Uninstall' -Key 'J365.UserCleanup.Contoso App'", all);
+        Assert.Contains("Set-ADTActiveSetup -StubExePath $target -Arguments '-Detach' -Key 'J365.UserCleanup.Contoso App' -Description 'Contoso App (per-user copies)' -ExecutionPolicy Bypass -NoExecuteForCurrentUser", all);
+        Assert.Contains("Set-ADTActiveSetup -StubExePath $target -Arguments '-Detach -Uninstall' -Key 'J365.UserCleanup.Contoso App'", all);
+        Assert.Contains("$target = Join-Path -Path $folder -ChildPath 'J365.UserCleanup.Contoso App.ps1'", all);
         Assert.Empty(SecurityAuditor.AuditScriptText(all, "System").Findings);
 
         s.PerUserCopies = PerUserCopies.Ignore;
@@ -669,17 +818,18 @@ $kept = @(Get-ChildItem -LiteralPath {Q(programs)} -Recurse -File -ErrorAction S
         var run = UserCleanup(PerUserCopies.AllUsers, "Invoke-J365UserCleanup");
         string calls = run.Single(l => l.StartsWith("CALLS=", StringComparison.Ordinal));
         // Active Setup first (it serves the users who are not signed in), then the user who is signed in.
-        Assert.StartsWith("CALLS=ACTIVESETUP|J365.UserCleanup.Contoso App||Bypass|True|script there: True ## ASUSER|", calls);
-        Assert.Contains("Contoso App.ps1\"|script there: True", calls);
+        Assert.StartsWith("CALLS=ACTIVESETUP|J365.UserCleanup.Contoso App|-Detach|Bypass|True|script there: True ## ASUSER|", calls);
+        // Under a name no file of a package has: the toolkit copies a file of Files\ with the name of the stub over it.
+        Assert.Contains("J365.UserCleanup.Contoso App.ps1\"|script there: True", calls);
         // The script stays where Active Setup finds it.
         Assert.Equal("STATE=1|0", run.Single(l => l.StartsWith("STATE=", StringComparison.Ordinal)));
 
         var uninstall = UserCleanup(PerUserCopies.AllUsers, "Invoke-J365UserCleanup -Uninstall");
-        Assert.StartsWith("CALLS=ACTIVESETUP|J365.UserCleanup.Contoso App|-Uninstall|Bypass|True|script there: True ## ASUSER|", uninstall.Single(l => l.StartsWith("CALLS=", StringComparison.Ordinal)));
+        Assert.StartsWith("CALLS=ACTIVESETUP|J365.UserCleanup.Contoso App|-Detach -Uninstall|Bypass|True|script there: True ## ASUSER|", uninstall.Single(l => l.StartsWith("CALLS=", StringComparison.Ordinal)));
 
         // Nobody signed in: registered all the same, each user is served when they sign in.
         var nobody = UserCleanup(PerUserCopies.AllUsers, "Invoke-J365UserCleanup", "");
-        Assert.Equal("CALLS=ACTIVESETUP|J365.UserCleanup.Contoso App||Bypass|True|script there: True", nobody.Single(l => l.StartsWith("CALLS=", StringComparison.Ordinal)));
+        Assert.Equal("CALLS=ACTIVESETUP|J365.UserCleanup.Contoso App|-Detach|Bypass|True|script there: True", nobody.Single(l => l.StartsWith("CALLS=", StringComparison.Ordinal)));
         Assert.Contains("each one is removed when its user signs in", nobody.Single(l => l.StartsWith("LOG=", StringComparison.Ordinal)));
     }
 
@@ -697,7 +847,7 @@ $kept = @(Get-ChildItem -LiteralPath {Q(programs)} -Recurse -File -ErrorAction S
         Assert.Contains("$PackageVersion = '1.2.3'", script);
         Assert.Contains("$KeepNewer = $true", script);
         Assert.Contains("$PackageSwitches = '/S'", script);
-        Assert.Contains("param ([switch]$Uninstall)", script);
+        Assert.Contains("param ([switch]$Uninstall, [switch]$Detach)", script);
         Assert.EndsWith("exit 0\r\n", script);
         // No command of the toolkit, nothing that needs elevation, nothing a security product looks twice at.
         Assert.DoesNotContain("-ADT", script);
@@ -721,6 +871,23 @@ $kept = @(Get-ChildItem -LiteralPath {Q(programs)} -Recurse -File -ErrorAction S
         Assert.DoesNotContain("$Application", user);
         Assert.Equal(system.Split('\n').Length, user.Split('\n').Length);
         Assert.Contains("return '--mode unattended --unattendedmodeui none'", user);
+    }
+
+    [Fact]
+    public void Started_by_Active_Setup_the_script_of_the_user_goes_on_in_the_background()
+    {
+        // Windows runs Active Setup before the desktop appears: the script starts itself again, hidden, and ends at once.
+        string script = ScriptGenerator.UserCleanupScript(Fakes.Settings());
+        using var tmp = new TempFolder();
+        string file = tmp.File("cleanup.ps1", script);
+        string run = $@"if (-not $env:SystemRoot) {{ $env:SystemRoot = [System.IO.Path]::GetTempPath() }}
+function Start-Process {{ param($FilePath, $ArgumentList, $WindowStyle) $script:started = [System.IO.Path]::GetFileName(([System.String]$FilePath).Replace('\', '/')) + '|' + $ArgumentList + '|' + $WindowStyle }}
+. {Q(file)} -Detach -Uninstall
+""$($script:started) ## $LASTEXITCODE ## $([System.Boolean](Get-Command -Name Get-J365OwnCopies -ErrorAction Ignore))""";
+        string result = RunPowerShell(run);
+        Assert.StartsWith("powershell.exe|-ExecutionPolicy Bypass -NoProfile -NoLogo -NonInteractive -WindowStyle Hidden -File \"", result);
+        // The same script, the same mode; nothing of the removal ran in the process Active Setup waits for.
+        Assert.EndsWith("cleanup.ps1\" -Uninstall|Hidden ## 0 ## False", result);
     }
 
     [Fact]
@@ -893,7 +1060,7 @@ catch { 'FAILED: ' + $_.Exception.Message + ' ## ' + ($script:log -join ' ## ') 
         s.RemovePreviousVersions = false;
         string script = ScriptGenerator.DeployScript(Fakes.Template, s, "contoso.msi");
         Ps.AssertParses(script);
-        Assert.Equal(1, Regex.Matches(script, Regex.Escape("function Test-J365NewerVersion(")).Count);
+        Assert.Single(Regex.Matches(script, Regex.Escape("function Test-J365NewerVersion(")));
         string block = Block(script, "    ## MARK: Install\r\n", "    ## MARK: Post-Install");
         block = block.Substring(block.IndexOf("\r\n", block.IndexOf("$adtSession.InstallPhase", StringComparison.Ordinal), StringComparison.Ordinal));
         block = block.Substring(0, block.LastIndexOf("    ##====", StringComparison.Ordinal));
@@ -946,7 +1113,7 @@ $script:installed = {installed}
         // A repair is a repair.
         s.AppVersion = "1.2.3";
         string script = ScriptGenerator.DeployScript(Fakes.Template, s, "contoso.msi");
-        Assert.Equal(1, Regex.Matches(script, "REINSTALLMODE=vomus'").Count);
+        Assert.Single(Regex.Matches(script, "REINSTALLMODE=vomus'"));
     }
 
     // ------------------------------------------------------------------ 6. the detection
@@ -963,6 +1130,11 @@ $script:installed = {installed}
         Assert.Contains("$found = Find-Application\r\nif (-not $found) { exit 1 }", plain);   // the detection of 3.0, to the letter
 
         s.MsiUpgradeCode = "{AC76BA86-7AD7-1033-7B44-AC0F074E4100}";
+        // Products that share an upgrade code to be installed side by side are not versions of each other: a newer one
+        // next to it does not make the package "installed".
+        Assert.False(ScriptGenerator.DetectsFamily(s));
+        Assert.DoesNotContain("Find-FamilyApplication", ScriptGenerator.DetectionScript(s));
+        s.MsiMajorUpgrade = true;
         Assert.True(ScriptGenerator.DetectsFamily(s));
         string family = ScriptGenerator.DetectionScript(s);
         Ps.AssertParses(family);
@@ -993,6 +1165,7 @@ $script:installed = {installed}
         s.DetectionCheckVersion = false;          // the family asks for the version of the package all the same
         s.MsiProductCode = own;
         s.MsiUpgradeCode = upgrade;
+        s.MsiMajorUpgrade = true;
         s.AppVersion = "2.0.0";
         s.DetectionVersion = "2.0.0";
         using var tmp = new TempFolder();
@@ -1067,7 +1240,42 @@ finally
         string warning = Loc.T("Val_Warn_KeepNewerProductCode");
         Assert.Contains(warning, PackageBuilder.Validate(s).Warnings);
         s.MsiUpgradeCode = "{AC76BA86-7AD7-1033-7B44-AC0F074E4100}";
+        Assert.Contains(warning, PackageBuilder.Validate(s).Warnings);   // side by side: the detection knows no family
+        s.MsiMajorUpgrade = true;
         Assert.DoesNotContain(warning, PackageBuilder.Validate(s).Warnings);
+    }
+
+    [Fact]
+    public void A_newer_version_of_the_same_MSI_product_is_kept_whatever_name_it_registered()
+    {
+        var s = Fakes.Settings("MSI");
+        s.MsiProductCode = "{11111111-2222-3333-4444-555555555555}";
+        s.MsiUpgradeCode = "{AC76BA86-7AD7-1033-7B44-AC0F074E4100}";
+        s.MsiMajorUpgrade = true;
+        ExistingVersions.Set(s, ExistingVersions.KeepNewer);
+        string script = ScriptGenerator.DeployScript(Fakes.Template, s, "contoso.msi");
+        Ps.AssertParses(script);
+        int start = script.IndexOf("    function Test-J365NewerVersion", StringComparison.Ordinal);
+        int end = script.IndexOf("    if ($keptApps.Count -gt 0)", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "The kept block is generated.");
+        string kept = script.Substring(start, end - start);
+        Assert.Contains("foreach ($familyCode in @(Get-J365FamilyProductCodes))", kept);
+
+        // The removal that follows takes every product of the upgrade code: a newer one among them would be downgraded.
+        string Kept(string name, string version) => RunPowerShell(FakeToolkit + $@"
+function Get-J365FamilyProductCodes {{ @([System.Guid]'{{33333333-2222-3333-4444-555555555555}}') }}
+$script:installed = @([pscustomobject]@{{ DisplayName = {Q(name)}; DisplayVersion = {Q(version)}; WindowsInstaller = $true; ProductCode = [System.Guid]'{{33333333-2222-3333-4444-555555555555}}' }})
+" + kept + "\r\n($keptApps | ForEach-Object { $_.DisplayName + ' ' + $_.DisplayVersion }) -join ';'");
+        Assert.Equal("Fabrikam Tools 9.0.0", Kept("Fabrikam Tools", "9.0.0"));   // another name, a newer version: kept
+        Assert.Equal("", Kept("Fabrikam Tools", "1.0.0"));                       // an older one is removed by what follows
+        Assert.Equal("Contoso App 9.0.0", Kept("Contoso App", "9.0.0"));         // found by name and by family: kept once
+
+        // Side by side, or a package that removes every version: nothing of the family is asked here.
+        s.MsiMajorUpgrade = false;
+        Assert.DoesNotContain("Get-J365FamilyProductCodes", ScriptGenerator.DeployScript(Fakes.Template, s, "contoso.msi"));
+        s.MsiMajorUpgrade = true;
+        ExistingVersions.Set(s, ExistingVersions.RemoveAll);
+        Assert.DoesNotContain("$keptApps", ScriptGenerator.DeployScript(Fakes.Template, s, "contoso.msi"));
     }
 
     [Fact]

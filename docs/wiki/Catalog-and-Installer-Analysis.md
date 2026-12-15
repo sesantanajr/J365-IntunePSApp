@@ -66,12 +66,13 @@ Text markers alone can lie: a setup that carries another setup in its payload co
 | --- | --- | --- |
 | PE section `.wixburn` | WiX Burn | High |
 | NSIS first header (`0xDEADBEEF` + `NullsoftInst`) where the overlay starts, or the `Nullsoft.NSIS.exehead` manifest in the image | NSIS | High |
-| `JR.Inno.Setup` manifest in the image, `Inno Setup Setup Data (x.y.z)` header (gives the **engine version**) | Inno Setup | High |
+| `JR.Inno.Setup` manifest in the image; the `Inno Setup Setup Data (x.y.z)` header then gives the **engine version** (alone, inside a payload, it decides nothing) | Inno Setup | High |
+| `7-Zip.7-Zip.7zipInstall` manifest in the image (the installer of 7-Zip itself, silent with `/S`) | 7-Zip Installer | High |
 | 7-Zip signature or `;!@Install@!UTF-8!` block where the overlay starts | 7-Zip SFX | High |
 | `Rar!` signature where the overlay starts | WinRAR SFX | High |
-| Text markers anywhere in the stub (the method of 3.0.10) | any | Medium |
+| Text markers in the program itself (its version resource and its image), then anywhere in the stub (the method of 3.0.10) | any | Medium |
 
-The analysis notes and `--analyze` show the confidence and the evidence (`technologyConfidence`, `technologyEvidence`, `engineVersion`). New technologies: **IExpress** (`/Q:A /R:N`), **WinRAR SFX** (no universal silent switch: the note says what to check) and **InstallAnywhere** (`-i silent`). The technology is stored in the project (`InstallerTechnology`) and drives the installation command (see [chapter 4](Install-and-Uninstall-Engine.md)).
+The analysis notes and `--analyze` show the confidence and the evidence (`technologyConfidence`, `technologyEvidence`, `engineVersion`). New technologies: **IExpress** (`/Q:A /R:N`), **WinRAR SFX** (no universal silent switch: the note says what to check), **InstallAnywhere** (`-i silent`) and **7-Zip Installer** (`/S` to install and to uninstall). The technology is stored in the project (`InstallerTechnology`) and drives the installation command (see [chapter 4](Install-and-Uninstall-Engine.md)).
 
 For an MSI, three more tables are read:
 - **`Upgrade`:** a row that removes the package's own `UpgradeCode` is a **major upgrade** (`msiMajorUpgrade`): the package removes and detects by upgrade family.

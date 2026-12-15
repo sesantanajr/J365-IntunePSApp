@@ -1765,6 +1765,7 @@
   "Tech_Note_IExpress": "IExpress self-extractor detected (a Microsoft cabinet package): /Q:A runs it without windows and /R:N never restarts. The setup it runs inside may need switches of its own.",
   "Tech_Note_WinRarSfx": "WinRAR self-extractor detected: it has no standard silent switch (it runs whatever its author packed inside). Extract it and package the real installer, or use the switches the vendor documents.",
   "Tech_Note_InstallAnywhere": "InstallAnywhere installer detected: silent switch -i silent (a response file can be given with -f <file>).",
+  "Tech_Note_7zInstaller": "The installer of 7-Zip itself detected: it installs silently with /S, and its uninstaller (Uninstall.exe) accepts /S too.",
   "Analysis_MsiMajorUpgrade": "This MSI removes the earlier versions of its own product when it installs (major upgrade): the package also removes every product of the same upgrade code, whatever name it registered.",
   "Analysis_MsiExternalCab": "This MSI keeps its files in cabinets outside the .msi ({0}): they must go into the package with it. Turn on \"Include every file of the installer folder\".",
   "Analysis_MsiLaunchConditions": "The MSI only installs where its conditions are met (a device that does not meet them ends with error 1603): {0}",

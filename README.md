@@ -28,7 +28,7 @@
   <img alt="PSAppDeployToolkit 4" src="https://img.shields.io/badge/PSADT-v4-D99B26?style=flat-square">
 </p>
 
-<p align="center"><img src="docs/assets/metrics-en.svg" alt="J365 IntunePSApp v3.1.0 Key Metrics: 16,700+ Apps, 338 Curated Apps, 23 Actions, 633 Tests, ~70 MB Portable" width="100%"></p>
+<p align="center"><img src="docs/assets/metrics-en.svg" alt="J365 IntunePSApp v3.1.0 Key Metrics: 16,700+ Apps, 338 Curated Apps, 23 Actions, 639 Tests, ~70 MB Portable" width="100%"></p>
 
 ---
 
@@ -294,7 +294,7 @@ See the [changelog](CHANGELOG.md) and [chapter 4 of the Wiki](https://github.com
 
 ## Quality as the product evolves
 
-Every release passes **633 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile` and blank `DisplayVersion` rescue, SemVer/Win32/pre-release version comparison, custom return codes, `.mst` transforms, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, end-to-end publication against a local Microsoft Graph stand-in, install status and CSV export, Microsoft Store parsing, batch planning and `.j365batch.json` kits, 338 curated entries, localization) plus **CodeQL** analysis and UI checks across both languages and themes. See the [quality review](docs/QUALITY.md).
+Every release passes **639 automated tests** on Windows (generated scripts parsed by Windows PowerShell 5.1, packaging, detection including `RegistryAndFile` and blank `DisplayVersion` rescue, SemVer/Win32/pre-release version comparison, custom return codes, `.mst` transforms, the 23 ready-made actions, script signing and the script check, safe `.zip`/`.7z` extraction, end-to-end publication against a local Microsoft Graph stand-in, install status and CSV export, Microsoft Store parsing, batch planning and `.j365batch.json` kits, 338 curated entries, localization) plus **CodeQL** analysis and UI checks across both languages and themes. See the [quality review](docs/QUALITY.md).
 
 Existing projects remain readable. Updating the editor does not change existing tenant applications. **Compatibility:** WPF/.NET 10 editor for Windows x64. Silent switches, detection, and restart behavior depend on the installer — always validate with a pilot group before broad rollout.
 

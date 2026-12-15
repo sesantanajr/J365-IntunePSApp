@@ -34,6 +34,8 @@ namespace J365.IntunePSApp.Core
             ["Velopack"] = ("--silent", "--uninstall --silent"),
             // -y only answers the extraction; the program it then starts (setup.exe) may still wait for clicks.
             ["7-Zip SFX"] = ("", ""),
+            // The installer of 7-Zip itself (7zipInstall.exe in front of the archive): silent with /S, like its Uninstall.exe.
+            ["7-Zip Installer"] = ("/S", "/S"),
             ["Qt Installer"] = ("--accept-licenses --default-answer --confirm-command install", "--default-answer --confirm-command purge"),
             ["Setup Factory"] = ("/S", ""),
             ["InstallAware"] = ("/s", ""),
@@ -100,6 +102,7 @@ namespace J365.IntunePSApp.Core
             "Qt Installer" => T("Tech_Note_Qt"),
             "Setup Factory" or "InstallAware" or "Wise Installer" => T("Tech_Note_LegacySilent", TechDefaults.TryGetValue(tech, out var d) ? d.Install : "/S"),
             "7-Zip SFX" => T("Tech_Note_7zSfx"),
+            "7-Zip Installer" => T("Tech_Note_7zInstaller"),
             "IExpress" => T("Tech_Note_IExpress"),
             "WinRAR SFX" => T("Tech_Note_WinRarSfx"),
             "InstallAnywhere" => T("Tech_Note_InstallAnywhere"),
@@ -403,7 +406,11 @@ namespace J365.IntunePSApp.Core
             if (InImage("name=\"Nullsoft.NSIS.exehead\"")) Structural("NSIS", "manifest Nullsoft.NSIS.exehead");
             if (InImage("name=\"JR.Inno.Setup\"")) Structural("Inno Setup", "manifest JR.Inno.Setup");
             string innoData = InnoSetupDataVersion(head, headRead);
-            if (innoData.Length > 0) { Structural("Inno Setup", "Inno Setup data " + innoData); if (detected == "Inno Setup") engine = innoData; }
+            // The header of the data is in the overlay, where a setup of another technology may carry an Inno Setup package:
+            // it confirms the manifest of the program (and gives the version of the engine), it does not decide alone.
+            if (innoData.Length > 0 && detected == "Inno Setup") { evidence.Add("Inno Setup data " + innoData); engine = innoData; }
+            // The installer of 7-Zip is a 7-Zip archive too, behind a setup program of its own: named before the archive is.
+            if (InImage("name=\"7-Zip.7-Zip.7zipInstall\"")) Structural("7-Zip Installer", "manifest 7-Zip.7-Zip.7zipInstall");
             if (overlay.Length > 0 && PeInspector.Starts7Zip(overlay)) Structural("7-Zip SFX", "7-Zip archive in the overlay");
             if (overlay.Length > 0 && PeInspector.StartsRar(overlay)) Structural("WinRAR SFX", "RAR archive in the overlay");
 
@@ -412,6 +419,20 @@ namespace J365.IntunePSApp.Core
             {
                 string burn = new[] { ".wixburn", "WixBurnManifest", "WixBundleProviderKey" }.FirstOrDefault(HasMarker);
                 if (burn != null) { detected = "WiX Burn"; confidence = ConfidenceMedium; evidence.Add("text " + burn); }
+            }
+            // The program that runs is asked first (its version resource and its image): what a setup carries in its
+            // payload, another setup included, says which technology was packaged, not which one is packaging.
+            if (detected == TechUnknown && layout.OverlayOffset > 0 && imageLength < headRead)
+            {
+                bool InProgram(string marker) => meta.Contains(marker, StringComparison.OrdinalIgnoreCase)
+                    || ContainsBytes(head, imageLength, Encoding.ASCII.GetBytes(marker)) || ContainsBytes(head, imageLength, Encoding.Unicode.GetBytes(marker));
+                foreach (var (tech, markers) in TechSignatures)
+                {
+                    string hit = markers.FirstOrDefault(InProgram);
+                    if (hit == null) continue;
+                    detected = tech; confidence = ConfidenceMedium; evidence.Add("text " + hit);
+                    break;
+                }
             }
             if (detected == TechUnknown)
             {
@@ -423,6 +444,7 @@ namespace J365.IntunePSApp.Core
                     break;
                 }
             }
+            if (detected == "Inno Setup" && engine.Length == 0 && innoData.Length > 0) { evidence.Add("Inno Setup data " + innoData); engine = innoData; }
             ExeStubDetails Details(string tech, string electronScope = "", string sfxCommand = "", bool adobe = false)
                 => new ExeStubDetails { Technology = tech, ElectronScope = electronScope, SfxRunCommand = sfxCommand, IsAdobeReaderSfx = adobe, Confidence = confidence, Evidence = evidence, EngineVersion = engine };
 

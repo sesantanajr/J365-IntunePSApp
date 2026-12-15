@@ -409,6 +409,16 @@ namespace J365.IntunePSApp.Core
             L.Add("    ## package keeps: the same version and every older one are removed below, before the installation.");
             L.AddRange(NewerVersionFunction());
             L.Add($"    $keptApps = @(Get-ADTApplication -Name {pat} -NameMatch 'Wildcard' | Where-Object {{ Test-J365NewerVersion -Installed $_.DisplayVersion -Package {Lit(version)} }})");
+            if (RemovalFamily(s) != null)
+            {
+                // The removal below also takes the other versions of the product (same upgrade code): a newer one among
+                // them is kept like a newer copy found by name, or the package would downgrade it.
+                L.Add("    ## A newer version of the same MSI product (same upgrade code) is kept too, whatever name it registered.");
+                L.Add("    foreach ($familyCode in @(Get-J365FamilyProductCodes))");
+                L.Add("    {");
+                L.Add($"        $keptApps += @(Get-ADTApplication -ProductCode $familyCode -ApplicationType 'MSI' | Where-Object {{ ($keptApps.ProductCode -notcontains $_.ProductCode) -and (Test-J365NewerVersion -Installed $_.DisplayVersion -Package {Lit(version)}) }})");
+                L.Add("    }");
+            }
             L.Add("    if ($keptApps.Count -gt 0)");
             L.Add("    {");
             L.Add("        Write-ADTLogEntry -Message ('A newer version is already installed and is kept (this package would downgrade it): ' + (($keptApps | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; '))");
@@ -868,6 +878,11 @@ namespace J365.IntunePSApp.Core
                 "",
             });
             L.AddRange(SilentSwitchFunction(false));
+            L.AddRange(CommandProductCodeFunction(pat, "Write-ADTLogEntry -Severity 2 -Message"));
+            L.AddRange(CopyKeyFunction());
+            L.Add("");
+            L.Add("## The copies whose uninstaller was not started (no silent command, or a command that names another product).");
+            L.Add("$script:j365NotStarted = @()");
             L.AddRange(new[]
             {
                 "",
@@ -886,16 +901,25 @@ namespace J365.IntunePSApp.Core
                 "    ## Some installers create a custom Uninstall key while their UninstallString runs msiexec.exe. The toolkit marks",
                 "    ## such an entry as Windows Installer without a product code and skips it: the code is read from the command.",
                 "    $rawCmd = (@('UninstallString', 'QuietUninstallString') | ForEach-Object { if ($Application.PSObject.Properties[$_]) { [System.String]$Application.$_ } }) -join ' '",
-                "    if ($rawCmd -match '(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n]*(\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\})')",
+                "    $msiGuid = Get-J365CommandProductCode -Entry $Application",
+                "    if ($msiGuid -eq '!')",
                 "    {",
-                "        $msiGuid = $Matches[1].ToUpperInvariant()",
+                "        ## Its command would remove another product: nothing is started (and nothing is tried again for it).",
+                "        $script:j365NotStarted += (Get-J365CopyKey -Application $Application)",
+                "        return",
+                "    }",
+                "    if ($msiGuid)",
+                "    {",
                 "        $msiProc = Start-Process -FilePath (Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe') -ArgumentList ('/x ' + $msiGuid + ' /qn REBOOT=ReallySuppress') -Wait -PassThru -NoNewWindow",
                 "        if ($msiProc.ExitCode -notin @(0, 1605, 1641, 3010)) { $adtSession.SetExitCode($msiProc.ExitCode); throw \"msiexec /x $msiGuid exited with $($msiProc.ExitCode).\" }",
+                "        ## A restart Windows Installer asks for is reported like the toolkit reports it for its own removals.",
+                "        if ($msiProc.ExitCode -in @(1641, 3010)) { $adtSession.SetExitCode(3010) }",
                 "        return",
                 "    }",
                 "    if ($Application.WindowsInstaller)",
                 "    {",
                 "        ## A Windows Installer entry whose command names no product code: left to the toolkit, which logs why it skips it.",
+                "        $script:j365NotStarted += (Get-J365CopyKey -Application $Application)",
                 "        Uninstall-ADTApplication -InstalledApplication $Application",
                 "        return",
                 "    }",
@@ -934,6 +958,7 @@ namespace J365.IntunePSApp.Core
                     "        return",
                     "    }",
                     "    ## Not started: without silent switches its window would wait for an answer nobody can give.",
+                    "    $script:j365NotStarted += (Get-J365CopyKey -Application $Application)",
                     "    Write-ADTLogEntry -Message \"[$copy] registers no silent uninstall command and its setup technology was not recognised: it was not removed.\" -Severity 2"
                 });
             }
@@ -1044,6 +1069,69 @@ namespace J365.IntunePSApp.Core
         // ------------------------------------------------------------------ 3.1: MSI family, recovery, per-user copies
 
         /// <summary>
+        /// Get-J365CommandProductCode: the product code in the uninstall command of an entry that runs msiexec under a key
+        /// that is not the code. Nothing when the command does not run msiexec; "!" when it names a product that is not
+        /// this application (the entry of that product has another name: an add-in whose command changes the suite it
+        /// belongs to), because removing it would remove more than was asked. <paramref name="pattern"/> is the
+        /// PowerShell expression of the name of the application; <paramref name="log"/> the command that writes the log.
+        /// </summary>
+        internal static List<string> CommandProductCodeFunction(string pattern, string log) => new List<string>
+        {
+            "",
+            "function Get-J365CommandProductCode",
+            "{",
+            "    ## The product code in the uninstall command of an entry that runs msiexec (\"MsiExec.exe /X{GUID}\" under a key",
+            "    ## that is not the code): the first code after msiexec, never one further on in the text. '!' when that product",
+            "    ## is registered with another name: it is not this application (an add-in whose command changes its suite).",
+            "    param ($Entry)",
+            "    $guid = '\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\}'",
+            "    foreach ($property in @('UninstallString', 'QuietUninstallString'))",
+            "    {",
+            "        if (-not $Entry.PSObject.Properties[$property]) { continue }",
+            "        if ([System.String]$Entry.$property -notmatch \"(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n{]*($guid)\") { continue }",
+            "        $code = $Matches[1].ToUpperInvariant()",
+            "        foreach ($hive in @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryHive]::CurrentUser))",
+            "        {",
+            "            foreach ($view in @([Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32))",
+            "            {",
+            "                $name = ''",
+            "                try",
+            "                {",
+            "                    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)",
+            "                    try",
+            "                    {",
+            "                        $key = $base.OpenSubKey('SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + $code)",
+            "                        if ($key) { try { $name = [System.String]$key.GetValue('DisplayName') } finally { $key.Close() } }",
+            "                    }",
+            "                    finally { $base.Close() }",
+            "                }",
+            "                catch { }",
+            $"                if ($name -and ($name -notlike {pattern}))",
+            "                {",
+            $"                    {log} \"The uninstall command of [$($Entry.DisplayName)] runs msiexec for $code, which is [$name]: another product, so it is not removed.\"",
+            "                    return '!'",
+            "                }",
+            "            }",
+            "        }",
+            "        return $code",
+            "    }",
+            "}"
+        };
+
+        /// <summary>Get-J365CopyKey: what tells one installed copy from another (the key of its entry, when the toolkit gives it).</summary>
+        private static List<string> CopyKeyFunction() => new List<string>
+        {
+            "",
+            "function Get-J365CopyKey",
+            "{",
+            "    param ($Application)",
+            "    if ($Application.PSObject.Properties['PSPath'] -and $Application.PSPath) { return [System.String]$Application.PSPath }",
+            "    $child = if ($Application.PSObject.Properties['PSChildName']) { [System.String]$Application.PSChildName } else { '' }",
+            "    return \"$($Application.DisplayName)|$($Application.DisplayVersion)|$child\"",
+            "}"
+        };
+
+        /// <summary>
         /// Get-J365SilentSwitches: the silent switches of an .exe uninstaller that registered none, from the technology of
         /// its file. <paramref name="standalone"/>: the form used by the script that runs as the user, which has no
         /// toolkit (it takes the key name, the command and the file instead of an application of the toolkit).
@@ -1152,8 +1240,8 @@ namespace J365.IntunePSApp.Core
 
         /// <summary>
         /// The upgrade code whose products the package removes with the copies it finds by name: only that of an MSI
-        /// that removes the earlier versions of its own product when it installs (a major upgrade), so the package never
-        /// removes more than Windows Installer itself would. Null otherwise.
+        /// that removes the earlier versions of its own product when it installs (a major upgrade): its versions replace
+        /// each other. Products that share an upgrade code to be installed side by side are left alone. Null otherwise.
         /// </summary>
         public static string RemovalFamily(PackageSettings s) => s != null && s.MsiMajorUpgrade ? UpgradeCode(s) : null;
 
@@ -1233,6 +1321,12 @@ namespace J365.IntunePSApp.Core
             "        if ($shared -and ($full -ieq ([System.String]$shared).TrimEnd('\\'))) { return $false }",
             "    }",
             "    if ($full -match '(?i)^[A-Za-z]:\\\\Users\\\\[^\\\\]+(\\\\(AppData(\\\\(Local(\\\\(Programs|Temp))?|LocalLow|Roaming))?|Desktop|Documents|Downloads))?$') { return $false }",
+            "    ## Common Files holds components several applications use, WindowsApps the packaged apps of every user.",
+            "    foreach ($common in @($env:CommonProgramFiles, ${env:CommonProgramFiles(x86)}, $env:CommonProgramW6432))",
+            "    {",
+            "        if ($common -and $full.StartsWith(([System.String]$common).TrimEnd('\\') + '\\', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }",
+            "    }",
+            "    if ($full -match '(?i)\\\\WindowsApps(\\\\|$)') { return $false }",
             "    return $true",
             "}",
             "",
@@ -1249,6 +1343,21 @@ namespace J365.IntunePSApp.Core
             "    }",
             "    if (-not (Test-J365AppFolder -Path $folder)) { return 0 }",
             "    $prefix = [System.IO.Path]::GetFullPath([System.Environment]::ExpandEnvironmentVariables($folder.Trim().Trim('\"'))).TrimEnd('\\') + '\\'",
+            "    ## A folder other applications are installed in too is the folder of a suite, not of this copy (Microsoft 365 Apps,",
+            "    ## Visio and Project share one): closing what runs from it would close programs nobody asked to remove.",
+            "    $mine = @(Get-J365InstalledCopies | ForEach-Object { Get-J365CopyKey -Application $_ }) + (Get-J365CopyKey -Application $Application)",
+            "    foreach ($other in @(Get-ADTApplication))",
+            "    {",
+            "        if (-not $other.PSObject.Properties['InstallLocation'] -or ($mine -contains (Get-J365CopyKey -Application $other))) { continue }",
+            "        $place = [System.String]$other.InstallLocation",
+            "        if ([System.String]::IsNullOrWhiteSpace($place)) { continue }",
+            "        try { $place = [System.IO.Path]::GetFullPath([System.Environment]::ExpandEnvironmentVariables($place.Trim().Trim('\"'))).TrimEnd('\\') + '\\' } catch { continue }",
+            "        if ($place.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase))",
+            "        {",
+            "            Write-ADTLogEntry -Message \"[$prefix] is also the folder of [$($other.DisplayName)]: the programs running from it are not closed.\"",
+            "            return 0",
+            "        }",
+            "    }",
             "    $closed = 0",
             "    foreach ($process in @(Get-Process -ErrorAction Ignore))",
             "    {",
@@ -1291,6 +1400,9 @@ namespace J365.IntunePSApp.Core
             "    ## Closes the programs still running from the folder of a copy and runs its uninstaller once more. True when that",
             "    ## second removal ended without an error. -KeepFailure: a second failure keeps its exit code (the caller reports it).",
             "    param ($Application, [switch]$KeepFailure)",
+            "    ## A copy whose uninstaller was never started (no silent command, or a command that names another product) would not",
+            "    ## be removed the second time either: nothing is closed for it.",
+            "    if ($script:j365NotStarted -contains (Get-J365CopyKey -Application $Application)) { return $false }",
             "    $before = $script:j365CodeBefore",
             "    $closed = Stop-J365CopyProcesses -Application $Application",
             "    if ($closed -le 0) { return $false }",
@@ -1422,7 +1534,8 @@ namespace J365.IntunePSApp.Core
             {
                 $"        $source = Join-Path -Path $adtSession.DirSupportFiles -ChildPath {Lit(UserCleanupFile)}",
                 "        $folder = Join-Path -Path ([System.Environment]::GetFolderPath('ProgramFiles')) -ChildPath 'J365\\IntunePSApp\\UserCleanup'",
-                $"        $target = Join-Path -Path $folder -ChildPath {Lit(MarkId(s) + ".ps1")}",
+                // Set-ADTActiveSetup copies a file of Files\ with the name of the stub over it: the name is one no file of a package has.
+                $"        $target = Join-Path -Path $folder -ChildPath {Lit(UserCleanupKey(s) + ".ps1")}",
                 "        $mode = if ($Uninstall) { ' -Uninstall' } else { '' }",
                 "        $present = Test-Path -LiteralPath $source -PathType Leaf"
             });
@@ -1433,11 +1546,12 @@ namespace J365.IntunePSApp.Core
                     "        if ($present)",
                     "        {",
                     "            ## Active Setup: Windows runs the script once for every user at their next sign-in, so the copies of the users",
-                    "            ## who are not signed in now are removed too. The user who is signed in is served right below.",
+                    "            ## who are not signed in now are removed too. The user who is signed in is served right below. -Detach: Windows",
+                    "            ## runs Active Setup before the desktop appears, so the script goes on in the background and the sign-in is not held.",
                     "            $null = New-Item -Path $folder -ItemType Directory -Force",
                     "            Copy-Item -LiteralPath $source -Destination $target -Force",
-                    $"            if ($Uninstall) {{ Set-ADTActiveSetup -StubExePath $target -Arguments '-Uninstall' -Key {key} -Description {description} -ExecutionPolicy Bypass -NoExecuteForCurrentUser }}",
-                    $"            else {{ Set-ADTActiveSetup -StubExePath $target -Key {key} -Description {description} -ExecutionPolicy Bypass -NoExecuteForCurrentUser }}",
+                    $"            if ($Uninstall) {{ Set-ADTActiveSetup -StubExePath $target -Arguments '-Detach -Uninstall' -Key {key} -Description {description} -ExecutionPolicy Bypass -NoExecuteForCurrentUser }}",
+                    $"            else {{ Set-ADTActiveSetup -StubExePath $target -Arguments '-Detach' -Key {key} -Description {description} -ExecutionPolicy Bypass -NoExecuteForCurrentUser }}",
                     "        }"
                 });
             }
@@ -1511,7 +1625,21 @@ namespace J365.IntunePSApp.Core
                 "                  %LOCALAPPDATA%\\J365\\IntunePSApp\\Logs",
                 "#>",
                 "[CmdletBinding()]",
-                "param ([switch]$Uninstall)",
+                "param ([switch]$Uninstall, [switch]$Detach)",
+                "",
+                "if ($Detach)",
+                "{",
+                "    ## Started by Active Setup, which Windows runs before the desktop appears: the removal goes on in the background,",
+                "    ## in a process of its own, so the sign-in of the user is not held by an uninstaller.",
+                "    try",
+                "    {",
+                "        $again = '-ExecutionPolicy Bypass -NoProfile -NoLogo -NonInteractive -WindowStyle Hidden -File \"' + $PSCommandPath + '\"'",
+                "        if ($Uninstall) { $again += ' -Uninstall' }",
+                "        $null = Start-Process -FilePath (Join-Path -Path $env:SystemRoot -ChildPath 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -ArgumentList $again -WindowStyle Hidden",
+                "    }",
+                "    catch { }",
+                "    exit 0",
+                "}",
                 "",
                 "$ErrorActionPreference = 'Stop'",
                 $"$NamePattern = {Lit(AsciiWildcard(pattern))}",
@@ -1538,6 +1666,7 @@ namespace J365.IntunePSApp.Core
             L.AddRange(NewerVersionFunction().Select(x => x.StartsWith("    ", StringComparison.Ordinal) ? x.Substring(4) : x));
             L.Add("");
             L.AddRange(SilentSwitchFunction(true));
+            L.AddRange(CommandProductCodeFunction("$NamePattern", "Write-J365Log"));
             L.AddRange(new[]
             {
                 "",
@@ -1591,20 +1720,23 @@ namespace J365.IntunePSApp.Core
                 "{",
                 "    ## Each copy is removed the way it can be removed without a window. One nobody knows how to silence is not started.",
                 "    $label = \"$($Copy.DisplayName) $($Copy.DisplayVersion)\".Trim()",
-                "    $raw = (\"$($Copy.UninstallString) $($Copy.QuietUninstallString)\").Trim()",
                 "    $guid = '\\{[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\\}'",
                 "    $file = $null; $arguments = ''",
-                "    if ($Copy.WindowsInstaller -and ($Copy.KeyName -match \"^$guid$\"))",
+                "    $ownCode = $Copy.WindowsInstaller -and ($Copy.KeyName -match \"^$guid$\")",
+                "    $commandCode = if ($ownCode) { $null } else { Get-J365CommandProductCode -Entry $Copy }",
+                "    ## Its command would remove another product: nothing is started.",
+                "    if ($commandCode -eq '!') { return }",
+                "    if ($ownCode)",
                 "    {",
                 "        ## Windows Installer: msiexec /x by the product code.",
                 "        $file = Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe'",
                 "        $arguments = '/x ' + $Copy.KeyName + ' /qn /norestart'",
                 "    }",
-                "    elseif ($raw -match \"(?i)\\bmsiexec(?:\\.exe)?\\b[^\\r\\n]*($guid)\")",
+                "    elseif ($commandCode)",
                 "    {",
                 "        ## A custom key whose command runs msiexec: the product code is read from the command.",
                 "        $file = Join-Path -Path $env:SystemRoot -ChildPath 'System32\\msiexec.exe'",
-                "        $arguments = '/x ' + $Matches[1] + ' /qn /norestart'",
+                "        $arguments = '/x ' + $commandCode + ' /qn /norestart'",
                 "    }",
                 "    elseif ($PackageSwitches)",
                 "    {",
@@ -1751,9 +1883,11 @@ namespace J365.IntunePSApp.Core
         /// <summary>
         /// True when the detection by product code also accepts another version of the same MSI product (same upgrade
         /// code) that is equal to or higher than the package: an application that updates itself changes its product code.
+        /// Only for an MSI that declares a major upgrade, whose versions replace each other: products that share an upgrade
+        /// code to be installed side by side are different applications to the detection.
         /// </summary>
         public static bool DetectsFamily(PackageSettings s)
-            => s != null && s.DetectionMethod == "ProductCode" && UpgradeCode(s) != null && MsiCode(s) != null && Regex.IsMatch(PackageVersion(s), @"\d");
+            => s != null && s.DetectionMethod == "ProductCode" && s.MsiMajorUpgrade && UpgradeCode(s) != null && MsiCode(s) != null && Regex.IsMatch(PackageVersion(s), @"\d");
 
         public static string DetectionScript(PackageSettings s)
         {

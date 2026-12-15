@@ -66,12 +66,13 @@ Marcadores de texto sozinhos podem enganar: um instalador que carrega outro inst
 | --- | --- | --- |
 | Seção `.wixburn` no PE | WiX Burn | Alta |
 | Primeiro cabeçalho do NSIS (`0xDEADBEEF` + `NullsoftInst`) no início do overlay, ou manifesto `Nullsoft.NSIS.exehead` na imagem | NSIS | Alta |
-| Manifesto `JR.Inno.Setup` na imagem, cabeçalho `Inno Setup Setup Data (x.y.z)` (dá a **versão do motor**) | Inno Setup | Alta |
+| Manifesto `JR.Inno.Setup` na imagem; o cabeçalho `Inno Setup Setup Data (x.y.z)` dá então a **versão do motor** (sozinho, dentro de um payload, não decide nada) | Inno Setup | Alta |
+| Manifesto `7-Zip.7-Zip.7zipInstall` na imagem (o instalador do próprio 7-Zip, silencioso com `/S`) | 7-Zip Installer | Alta |
 | Assinatura 7-Zip ou bloco `;!@Install@!UTF-8!` no início do overlay | 7-Zip SFX | Alta |
 | Assinatura `Rar!` no início do overlay | WinRAR SFX | Alta |
-| Marcadores de texto em qualquer ponto (o método da 3.0.10) | qualquer | Média |
+| Marcadores de texto no próprio programa (recurso de versão e imagem) e, depois, em qualquer ponto (o método da 3.0.10) | qualquer | Média |
 
-As notas da análise e o `--analyze` mostram a confiança e as evidências (`technologyConfidence`, `technologyEvidence`, `engineVersion`). Novas tecnologias: **IExpress** (`/Q:A /R:N`), **WinRAR SFX** (sem parâmetro silencioso universal: a nota diz o que conferir) e **InstallAnywhere** (`-i silent`). A tecnologia fica gravada no projeto (`InstallerTechnology`) e orienta o comando de instalação (veja o [capítulo 4](Motor-de-Instalacao-e-Desinstalacao.md)).
+As notas da análise e o `--analyze` mostram a confiança e as evidências (`technologyConfidence`, `technologyEvidence`, `engineVersion`). Novas tecnologias: **IExpress** (`/Q:A /R:N`), **WinRAR SFX** (sem parâmetro silencioso universal: a nota diz o que conferir), **InstallAnywhere** (`-i silent`) e **7-Zip Installer** (`/S` para instalar e para desinstalar). A tecnologia fica gravada no projeto (`InstallerTechnology`) e orienta o comando de instalação (veja o [capítulo 4](Motor-de-Instalacao-e-Desinstalacao.md)).
 
 Para um MSI, mais três tabelas são lidas:
 - **`Upgrade`:** uma linha que remove o próprio `UpgradeCode` do pacote é um **major upgrade** (`msiMajorUpgrade`): o pacote remove e detecta pela família de upgrade.

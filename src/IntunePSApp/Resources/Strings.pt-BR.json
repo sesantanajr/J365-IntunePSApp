@@ -1765,6 +1765,7 @@
   "Tech_Note_IExpress": "Autoextrator IExpress detectado (pacote de gabinete da Microsoft): /Q:A executa sem janelas e /R:N nunca reinicia. O instalador que ele executa por dentro pode precisar de parâmetros próprios.",
   "Tech_Note_WinRarSfx": "Autoextrator do WinRAR detectado: não tem parâmetro silencioso padrão (ele executa o que o autor colocou dentro). Extraia e empacote o instalador verdadeiro, ou use os parâmetros que o fabricante documenta.",
   "Tech_Note_InstallAnywhere": "Instalador InstallAnywhere detectado: parâmetro silencioso -i silent (um arquivo de respostas pode ser indicado com -f <arquivo>).",
+  "Tech_Note_7zInstaller": "Instalador próprio do 7-Zip detectado: instala em silêncio com /S, e o desinstalador dele (Uninstall.exe) também aceita /S.",
   "Analysis_MsiMajorUpgrade": "Este MSI remove as versões anteriores do próprio produto ao instalar (major upgrade): o pacote também remove todo produto com o mesmo código de atualização (UpgradeCode), seja qual for o nome registrado.",
   "Analysis_MsiExternalCab": "Este MSI guarda os arquivos em gabinetes fora do .msi ({0}): eles precisam ir no pacote junto com ele. Ative \"Incluir todos os arquivos da pasta do instalador\".",
   "Analysis_MsiLaunchConditions": "O MSI só instala onde as condições dele são atendidas (um dispositivo que não atende termina com erro 1603): {0}",
