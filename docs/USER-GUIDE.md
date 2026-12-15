@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — User manual
 
-From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.0.10** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI. See also the **[GitHub Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
+From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.1.0** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI. See also the **[GitHub Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
 
 | You want to… | Go to |
 | --- | --- |
@@ -107,6 +107,12 @@ Ready-made actions (23 since 3.0.8), each in its phase (*before/after install*, 
   - **Remove older versions and the same one; keep a newer version** (default): never downgrades an application that updated itself.
   - **Do not remove: install over what is there.**
 - **If the removal fails, install over the existing copy anyway** (off by default): off, if a copy is still installed the installation stops with an error, the log names the copy that stayed and Intune reports the failure, so the new version never ends up next to the old one. On, the new version is installed over it. Everything found is removed, the same version included: an MSI by its product code; an .exe by the switches typed here, by the silent command the program registered or, without one, by the switches of Inno Setup and NSIS, recognised on the device.
+- **Copies installed for one user only (per-user installs)** (3.1.0) — a package that runs as SYSTEM does not see what a user installed only for themselves (the "user" setups of Chrome, Zoom, Teams or VS Code), so the old copy would stay next to the new one:
+  - **Remove the copies of the user who is signed in** (default): the package finds those copies and removes them with a small script that runs as that user, silently; nothing is left behind on the device.
+  - **Remove the copies of every user (the others at their next sign-in)**: the same, and Windows runs the script once for each other user when they sign in (Active Setup). For shared computers.
+  - **Leave them installed.**
+  A copy of a user never fails the deployment: what could not be removed is written to `%LOCALAPPDATA%\J365\IntunePSApp\Logs`. Packages installed for the user already see the copies of their user, so the choice is disabled for them; a package that installs over what is there removes these copies only when it is uninstalled.
+- **A copy that stays after its uninstaller** (3.1.0) gets a second chance by itself: the package closes what still runs from the folder of that copy and runs the uninstaller once more; an entry whose uninstaller and folder no longer exist (an orphan entry) is taken out of the list of installed programs. An MSI that removes its earlier versions also removes every product of its upgrade code, whatever name it registered.
 - **Reinstall also where the app is already installed** (off by default): every package of an app writes the same mark, so where an earlier package already installed the app in the required version Intune considers it installed and never runs the new package — the choice above is not even applied. On, Intune runs the package once on every device of the assignment, which removes the installed versions as chosen above and installs again. The round starts when you turn the option on: generating the package again does not reinstall again; for a new round, turn it off and on. Needs the package mark (step 6).
 - **Program name in "Installed apps"** (wildcards allowed) is used to find, remove and detect the application; **Show matches on this PC** lists what it would match. MSI packages uninstall by product code; an `.exe` needs its silent uninstall switches.
 

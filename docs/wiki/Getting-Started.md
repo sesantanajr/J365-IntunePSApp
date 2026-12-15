@@ -26,7 +26,7 @@
 
 ## Portable Mode vs Per-User Installation
 
-1. Download `J365-IntunePSApp-3.0.10-win-x64.zip` from [Releases](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest) and verify its SHA-256 against `SHA256SUMS.txt`.
+1. Download `J365-IntunePSApp-3.1.0-win-x64.zip` from [Releases](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest) and verify its SHA-256 against `SHA256SUMS.txt`.
 2. Extract to a local writable folder (avoid OneDrive-synced folders for package output so cloud sync does not lock files during `.intunewin` creation).
 3. Run `J365.IntunePSApp.exe`:
    - **Portable mode (default):** stores configuration, logs, tools, and the catalog in `IntunePSApp-Data\` next to the executable (unless the folder is read-only, in which case `%LocalAppData%\J365\IntunePSApp` is used). Override at any time with `J365_INTUNEPSAPP_DATA`.

@@ -20,6 +20,8 @@
 | **Editor Logs** (`Settings › General › Logs` -> `...\logs\app-YYYYMMDD.log`) | Downloads, installer analyses, builds, Graph publishing, update checks (14-day retention). |
 | **Package Build Log** (`<PackageFolder>\build.log`) | Complete step-by-step log of generating that specific package. |
 | **Endpoint IME & PSADT Logs** (`C:\ProgramData\Microsoft\IntuneManagementExtension\Logs`) | `<App>_PSAppDeployToolkit_Install.log` (or `Uninstall.log`), MSI verbose logs, `AppWorkload.log`, and `IntuneManagementExtension.log`. (If IME log redirection is disabled in Settings: `C:\Windows\Logs\Software`.) |
+| **Setup's Own Log** (same folder, `<InstallName>_Setup.log`, *3.1.0*) | Written by Inno Setup, WiX Burn, Advanced Installer and BitRock when the package asks for it: the first place to look when the installer itself fails. |
+| **Per-User Cleanup Log** (`%LOCALAPPDATA%\J365\IntunePSApp\Logs\<Package>_UserCleanup.log`, *3.1.0*) | In the profile of each user: which per-user copies were found, removed, kept as newer or left installed. |
 
 ---
 

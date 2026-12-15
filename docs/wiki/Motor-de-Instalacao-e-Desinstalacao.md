@@ -43,6 +43,47 @@ flowchart TD
 
 ---
 
+## Novidades da Versão 3.1.0
+
+### 1. Cópias Instaladas só para um Usuário (`PerUserCopies`)
+Um pacote que roda como `NT AUTHORITY\SYSTEM` só enxerga o `HKLM` e o próprio `HKCU`: os instaladores "de usuário" do Chrome, Zoom, Teams ou VS Code, instalados por alguém sem direitos de administrador, são invisíveis para ele, e a cópia antiga ficaria ao lado da nova. A etapa 5 ganhou **Cópias instaladas só para um usuário**:
+
+| Opção | O que o pacote faz |
+| --- | --- |
+| **Remover as cópias do usuário conectado** (`ActiveUser`, padrão) | `Get-J365UserCopies` procura o aplicativo em cada hive de usuário carregado; `Invoke-J365UserCleanup` copia `SupportFiles\J365-UserCleanup.ps1` para `%ProgramFiles%\J365\IntunePSApp\UserCleanup` e o executa **como o usuário conectado** com `Start-ADTProcessAsUser` (oculto, limite de 30 minutos). A cópia do script é apagada em seguida. |
+| **Remover as cópias de todos os usuários** (`AllUsers`) | O mesmo e, além disso, `Set-ADTActiveSetup`: o Windows executa o script uma vez para cada outro usuário no próximo logon. O script permanece em `%ProgramFiles%`. Na desinstalação o Active Setup é registrado de novo com `-Uninstall`. |
+| **Deixar instaladas** (`Ignore`) | O comportamento da 3.0.10. |
+
+O `J365-UserCleanup.ps1` é ASCII puro, não precisa do toolkit nem de elevação, usa a mesma comparação de versões e os mesmos parâmetros silenciosos por tecnologia do pacote, mantém uma cópia mais nova quando *Manter versão mais nova* está ativo (a desinstalação remove também), grava `%LOCALAPPDATA%\J365\IntunePSApp\Logs\<Pacote>_UserCleanup.log` e **sempre termina com `0`**: a cópia de um usuário nunca derruba a implantação do computador. Pacotes com `InstallBehavior = User` já enxergam as cópias do próprio usuário e não são afetados. Com a assinatura de scripts ativa, o script de limpeza é assinado junto com os demais.
+
+### 2. Remoção pela Família de Upgrade do MSI
+Quando o MSI declara um **major upgrade** (linha da tabela `Upgrade` que remove o próprio `UpgradeCode`), `Get-J365FamilyProductCodes` lê os produtos que o Windows Installer registrou sob esse código (`HKLM\SOFTWARE\Classes\Installer\UpgradeCodes`, `HKLM\...\CurrentVersion\Installer\UpgradeCodes` e a raiz por usuário) e `Get-J365InstalledCopies` os soma às cópias encontradas pelo nome. Um produto que mudou de nome entre versões também é removido. MSIs que compartilham o código de upgrade para conviver lado a lado (sem major upgrade) nunca são removidos pela família.
+
+### 3. Segunda Chance e Entradas Órfãs (`SmartRemoval`)
+Quando um desinstalador termina e a cópia continua registrada depois da espera, `Invoke-J365RemovalRecovery` age uma vez por cópia:
+1. **Entrada órfã:** o desinstalador da entrada e a pasta de instalação já não existem → a entrada do registro é removida e registrada no log. Antes, uma entrada assim travava toda implantação com `69001`.
+2. **Segunda remoção:** os processos que ainda rodam **da pasta daquela cópia** são fechados e o desinstalador roda mais uma vez. A pasta precisa ser uma pasta real de aplicativo: Windows, o próprio `Program Files`, `ProgramData`, a raiz de um perfil, a raiz de um disco, caminhos relativos e de rede nunca valem (`Test-J365AppFolder`).
+
+Na desinstalação a mesma segunda remoção acontece quando o desinstalador falha. `"SmartRemoval": false` no projeto devolve o script da 3.0.10.
+
+### 4. Entradas MSI que o Toolkit Ignora
+O PSAppDeployToolkit informa uma chave `Uninstall` personalizada cujo comando chama o `msiexec` como entrada do Windows Installer **sem código de produto**, e o `Uninstall-ADTApplication` pula essas entradas. O `Remove-J365InstalledCopy` agora tira o `{GUID}` do `UninstallString`/`QuietUninstallString` e executa ele mesmo `msiexec.exe /x {GUID} /qn REBOOT=ReallySuppress`.
+
+### 5. Log do Próprio Instalador e Códigos de Saída (`NativeInstallerLog`)
+| Tecnologia | Acrescentado ao comando de instalação | Por quê |
+| --- | --- | --- |
+| **Inno Setup** | `/LOG="<LogPath>\<InstallName>_Setup.log"` e, com `/NORESTART`, `/RESTARTEXITCODE=3010` | O log do instalador fica ao lado do log do toolkit (coletado pelo diagnóstico do Intune); um reinício que o instalador precisa é informado como **soft reboot**, e não como sucesso. |
+| **WiX Burn** | `/log "<...>_Setup.log"` | Log do bundle com cada pacote encadeado. |
+| **Advanced Installer** | `/L*V "<...>_Setup.log"` | Log detalhado do Windows Installer do MSI embutido. |
+| **BitRock InstallBuilder** | `--debugtrace "<...>_Setup.log"` | Rastro da instalação desassistida. |
+
+Argumentos que já indicam um log ou um código de reinício não são alterados, e nada é acrescentado a uma lista de argumentos vazia. Quando o Inno Setup (`1`–`8`) ou o NSIS (`1`, `2`) falha, o significado do código de saída vai para o log.
+
+### 6. Atualização Menor de MSI
+Quando o pacote instala por cima do que existe (ou segue depois de uma remoção que falhou) e **o mesmo código de produto está instalado com versão mais antiga**, a instalação executa `Start-ADTMsiProcess ... -AdditionalArgumentList 'REINSTALL=ALL REINSTALLMODE=vomus ...' -SkipMSIAlreadyInstalledCheck`. Sem isso o toolkit registra *"The MSI is already installed on this system. Skipping action"* e a versão antiga fica, enquanto o Intune mostra sucesso.
+
+---
+
 ## Diferenciais do Motor na Versão 3.0.10
 
 ### 1. Resolução Automática de Transformações `.mst`

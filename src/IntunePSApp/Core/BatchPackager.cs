@@ -52,6 +52,8 @@ namespace J365.IntunePSApp.Core
         /// any version, the same and newer ones included, and installs again; null keeps the company default.
         /// </summary>
         public string ExistingVersions { get; set; }
+        /// <summary>What every package does with the copies installed for one user (<see cref="Core.PerUserCopies"/>); null keeps the default.</summary>
+        public string PerUserCopies { get; set; }
         /// <summary>Every package reinstalls also where its application is already installed, by an earlier package too.</summary>
         public bool ForceReinstall { get; set; }
         /// <summary>The round of that reinstall, one for the whole batch (set when it starts).</summary>
@@ -227,6 +229,7 @@ namespace J365.IntunePSApp.Core
             // The choice of the batch stands where the company default would: the database speaks after it (shared
             // components are never removed), exactly as for a package made in the editor.
             if (o?.ExistingVersions is string choice) Core.ExistingVersions.Set(s, choice);
+            if (Core.PerUserCopies.Normalize(o?.PerUserCopies) is string perUser) s.PerUserCopies = perUser;
             InstallerAnalyzer.ApplyTo(s, info);
             ApplyOptions(s, o);
             return s;
@@ -536,6 +539,7 @@ namespace J365.IntunePSApp.Core
                 Owner = o?.Owner ?? "",
                 DeployMode = DeployModes.Normalize(o?.DeployMode),
                 ExistingVersions = o?.ExistingVersions,
+                PerUserCopies = o?.PerUserCopies,
                 ForceReinstall = o?.ForceReinstall == true,
                 SignScripts = o?.SignScripts == true,
                 Publish = o?.Publish == true,

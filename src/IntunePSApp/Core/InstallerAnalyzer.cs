@@ -38,6 +38,12 @@ namespace J365.IntunePSApp.Core
             ["Setup Factory"] = ("/S", ""),
             ["InstallAware"] = ("/s", ""),
             ["Wise Installer"] = ("/s", ""),
+            // IExpress: /Q:A hides every dialog of the self-extractor and /R:N never restarts. What it then runs is the
+            // command its author packed, which is quiet in the packages Microsoft and most vendors publish.
+            ["IExpress"] = ("/Q:A /R:N", ""),
+            // /s only answers the extraction, like -y of 7-Zip SFX: the setup inside may still wait for clicks.
+            ["WinRAR SFX"] = ("", ""),
+            ["InstallAnywhere"] = ("-i silent", "-i silent"),
             [TechUnknown] = ("", ""),
         };
 
@@ -64,6 +70,9 @@ namespace J365.IntunePSApp.Core
             ("Setup Factory", new[] { "Setup Factory", "Indigo Rose" }),
             ("InstallAware", new[] { "InstallAware" }),
             ("Wise Installer", new[] { "WiseMain", "Wise Installation" }),
+            ("InstallAnywhere", new[] { "InstallAnywhere", "LaunchAnywhere" }),
+            ("IExpress", new[] { "Win32 Cabinet Self-Extractor", "WEXTRACT.EXE" }),
+            ("WinRAR SFX", new[] { "WinRAR SFX", "WINRAR.SFX" }),
             ("7-Zip SFX", new[] { ";!@Install@!UTF-8!", "7zS.sfx", "7zSD.sfx" }),
         };
 
@@ -91,6 +100,9 @@ namespace J365.IntunePSApp.Core
             "Qt Installer" => T("Tech_Note_Qt"),
             "Setup Factory" or "InstallAware" or "Wise Installer" => T("Tech_Note_LegacySilent", TechDefaults.TryGetValue(tech, out var d) ? d.Install : "/S"),
             "7-Zip SFX" => T("Tech_Note_7zSfx"),
+            "IExpress" => T("Tech_Note_IExpress"),
+            "WinRAR SFX" => T("Tech_Note_WinRarSfx"),
+            "InstallAnywhere" => T("Tech_Note_InstallAnywhere"),
             _ => T("Tech_Note_Unknown")
         };
 
@@ -151,6 +163,27 @@ namespace J365.IntunePSApp.Core
                             info.Notes.Add(T("Analysis_MsiPerUser"));
                         }
                         if (sysComp == "1") info.Notes.Add(T("Analysis_MsiSystemComponent"));
+                        info.TechnologyConfidence = ConfidenceHigh;
+                        // What the tables say about installing it: whether it upgrades its own earlier versions, the files
+                        // it needs next to it, and what it checks before it starts.
+                        info.MsiMajorUpgrade = msi.MajorUpgrade;
+                        if (msi.MajorUpgrade) info.Notes.Add(T("Analysis_MsiMajorUpgrade"));
+                        if (msi.ExternalCabinets.Count > 0)
+                        {
+                            info.Companions = new List<string>(msi.ExternalCabinets);
+                            info.Notes.Add(T("Analysis_MsiExternalCab", string.Join(", ", msi.ExternalCabinets)));
+                        }
+                        if (msi.LaunchConditions.Count > 0)
+                        {
+                            info.LaunchConditions = new List<string>(msi.LaunchConditions);
+                            info.Notes.Add(T("Analysis_MsiLaunchConditions", string.Join("  |  ", msi.LaunchConditions.Take(3))));
+                            // An InstallShield MSI that refuses to run without its setup.exe: the property the setup would pass.
+                            if (MsiReader.NeedsSetupDriven(msi.LaunchConditions) && !p.ContainsKey("ISSETUPDRIVEN"))
+                            {
+                                info.InstallArgs = (info.InstallArgs + " ISSETUPDRIVEN=1").Trim();
+                                info.Notes.Add(T("Analysis_MsiSetupDriven"));
+                            }
+                        }
                         var transforms = Directory.GetFiles(fi.DirectoryName, "*.mst").Select(Path.GetFileName).ToList();
                         if (transforms.Count > 0) info.Notes.Add(T("Analysis_MstFound", string.Join(", ", transforms), transforms[0]));
                         break;
@@ -161,6 +194,9 @@ namespace J365.IntunePSApp.Core
                         var vi = FileVersionInfo.GetVersionInfo(fi.FullName);
                         var stub = InspectExeStub(fi.FullName, vi);
                         info.Technology = stub.Technology;
+                        info.TechnologyConfidence = stub.Confidence;
+                        info.Evidence = new List<string>(stub.Evidence);
+                        info.EngineVersion = stub.EngineVersion;
                         string name = FirstNonEmpty(vi.ProductName, vi.FileDescription, Path.GetFileNameWithoutExtension(fi.Name));
                         info.AppName = Names.CleanAppName(name);
                         info.AppVendor = vi.CompanyName ?? "";
@@ -171,8 +207,11 @@ namespace J365.IntunePSApp.Core
                         info.InstallArgs = td.Install;
                         info.UninstallExeArgs = td.Uninstall;
                         string note = TechNote(info.Technology);
-                        if (info.Technology is TechUnknown or "InstallShield (InstallScript)" or "7-Zip SFX") unknownNote = note;
+                        if (info.Technology is TechUnknown or "InstallShield (InstallScript)" or "7-Zip SFX" or "WinRAR SFX") unknownNote = note;
                         info.Notes.Add(note);
+                        if (stub.Evidence.Count > 0)
+                            info.Notes.Add(T("Analysis_TechEvidence", TechnologyLabel(stub.Technology) + (stub.EngineVersion.Length > 0 ? " " + stub.EngineVersion : ""),
+                                T(stub.Confidence == ConfidenceHigh ? "Conf_High" : "Conf_Medium"), string.Join("; ", stub.Evidence)));
                         if (stub.ElectronScope == "machine")
                         {
                             // Electron Builder multi-user NSIS defaults to CURRENTUSER unless /allusers is passed: under SYSTEM
@@ -283,7 +322,16 @@ namespace J365.IntunePSApp.Core
             /// <summary>Command extracted from a 7-Zip SFX configuration header, if present.</summary>
             public string SfxRunCommand { get; init; } = "";
             public bool IsAdobeReaderSfx { get; init; }
+            /// <summary><see cref="ConfidenceHigh"/> (the structure of the file), <see cref="ConfidenceMedium"/> (a text of the setup) or "".</summary>
+            public string Confidence { get; init; } = "";
+            /// <summary>What the technology was recognised by.</summary>
+            public List<string> Evidence { get; init; } = new List<string>();
+            /// <summary>Version of the setup engine, when the file states it.</summary>
+            public string EngineVersion { get; init; } = "";
         }
+
+        public const string ConfidenceHigh = "High";
+        public const string ConfidenceMedium = "Medium";
 
         /// <summary>
         /// Identifies the installer framework by scanning the first 16 MB (and last 512 KB) of the file for known ASCII/UTF-16
@@ -297,12 +345,25 @@ namespace J365.IntunePSApp.Core
             int headRead = 0;
             byte[] tail = Array.Empty<byte>();
             int tailRead = 0;
+            byte[] overlay = Array.Empty<byte>();
+            PeLayout layout;
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
                 int len = (int)Math.Min(fs.Length, 16 * 1024 * 1024);
                 head = new byte[len];
                 int n;
                 while (headRead < len && (n = fs.Read(head, headRead, len - headRead)) > 0) headRead += n;
+                // The first bytes of the overlay (the data after the last section): where NSIS writes its header and
+                // self-extracting archives start their archive.
+                layout = PeInspector.Read(head, headRead, fs.Length);
+                if (layout.OverlayOffset >= 0)
+                {
+                    overlay = new byte[(int)Math.Min(fs.Length - layout.OverlayOffset, 4096)];
+                    fs.Seek(layout.OverlayOffset, SeekOrigin.Begin);
+                    int got = 0;
+                    while (got < overlay.Length && (n = fs.Read(overlay, got, overlay.Length - got)) > 0) got += n;
+                    if (got < overlay.Length) Array.Resize(ref overlay, got);
+                }
                 if (fs.Length > len)
                 {
                     int tLen = (int)Math.Min(fs.Length - len, 512 * 1024);
@@ -325,14 +386,47 @@ namespace J365.IntunePSApp.Core
 
             bool HasMarker(string marker) => meta.Contains(marker, StringComparison.OrdinalIgnoreCase) || HasBinaryMarker(marker);
 
-            if (HasMarker(".wixburn") || HasMarker("WixBurnManifest") || HasMarker("WixBundleProviderKey"))
-                return new ExeStubDetails { Technology = "WiX Burn" };
-
-            string detected = TechUnknown;
-            foreach (var (tech, markers) in TechSignatures)
+            // 1. The structure of the file, which a text inside the payload cannot imitate.
+            string detected = TechUnknown, confidence = "", engine = "";
+            var evidence = new List<string>();
+            void Structural(string tech, string proof)
             {
-                if (markers.Any(HasMarker)) { detected = tech; break; }
+                if (detected == TechUnknown) { detected = tech; confidence = ConfidenceHigh; }
+                if (detected == tech) evidence.Add(proof);
             }
+            if (layout.HasSection(".wixburn")) Structural("WiX Burn", "PE section .wixburn");
+            if (overlay.Length > 0 && PeInspector.HasNsisHeader(overlay)) Structural("NSIS", "NSIS header in the overlay");
+            // The manifest of the setup program itself is in its image, before the overlay: a manifest inside the payload
+            // (another setup the package carries) says nothing about the program that runs.
+            int imageLength = layout.OverlayOffset > 0 ? (int)Math.Min(layout.OverlayOffset, headRead) : headRead;
+            bool InImage(string marker) => ContainsBytes(head, imageLength, Encoding.ASCII.GetBytes(marker));
+            if (InImage("name=\"Nullsoft.NSIS.exehead\"")) Structural("NSIS", "manifest Nullsoft.NSIS.exehead");
+            if (InImage("name=\"JR.Inno.Setup\"")) Structural("Inno Setup", "manifest JR.Inno.Setup");
+            string innoData = InnoSetupDataVersion(head, headRead);
+            if (innoData.Length > 0) { Structural("Inno Setup", "Inno Setup data " + innoData); if (detected == "Inno Setup") engine = innoData; }
+            if (overlay.Length > 0 && PeInspector.Starts7Zip(overlay)) Structural("7-Zip SFX", "7-Zip archive in the overlay");
+            if (overlay.Length > 0 && PeInspector.StartsRar(overlay)) Structural("WinRAR SFX", "RAR archive in the overlay");
+
+            // 2. Texts of the setup, in its version resource or in its code (first match wins).
+            if (detected == TechUnknown)
+            {
+                string burn = new[] { ".wixburn", "WixBurnManifest", "WixBundleProviderKey" }.FirstOrDefault(HasMarker);
+                if (burn != null) { detected = "WiX Burn"; confidence = ConfidenceMedium; evidence.Add("text " + burn); }
+            }
+            if (detected == TechUnknown)
+            {
+                foreach (var (tech, markers) in TechSignatures)
+                {
+                    string hit = markers.FirstOrDefault(HasMarker);
+                    if (hit == null) continue;
+                    detected = tech; confidence = ConfidenceMedium; evidence.Add("text " + hit);
+                    break;
+                }
+            }
+            ExeStubDetails Details(string tech, string electronScope = "", string sfxCommand = "", bool adobe = false)
+                => new ExeStubDetails { Technology = tech, ElectronScope = electronScope, SfxRunCommand = sfxCommand, IsAdobeReaderSfx = adobe, Confidence = confidence, Evidence = evidence, EngineVersion = engine };
+
+            if (detected == "WiX Burn") return Details("WiX Burn");
 
             if (detected == "NSIS")
             {
@@ -342,10 +436,11 @@ namespace J365.IntunePSApp.Core
                 {
                     bool hasAllUsers = HasBinaryMarker("/allusers");
                     bool hasCurrentUser = HasBinaryMarker("/currentuser") || HasBinaryMarker("onlyCurrentUser");
-                    if (hasAllUsers) return new ExeStubDetails { Technology = "NSIS", ElectronScope = "machine" };
-                    if (hasCurrentUser) return new ExeStubDetails { Technology = "NSIS", ElectronScope = "user" };
+                    if (hasAllUsers || hasCurrentUser) evidence.Add("Electron Builder");
+                    if (hasAllUsers) return Details("NSIS", "machine");
+                    if (hasCurrentUser) return Details("NSIS", "user");
                 }
-                return new ExeStubDetails { Technology = "NSIS" };
+                return Details("NSIS");
             }
 
             if (detected == "InstallShield")
@@ -353,9 +448,8 @@ namespace J365.IntunePSApp.Core
                 // Pure InstallScript setups (setup.inx / ISSetupStream without MSI engine markers) reject /v"/qn" unless an .iss response file is used.
                 bool hasInstallScript = HasBinaryMarker("setup.inx") || HasBinaryMarker("ISSetupStream");
                 bool hasMsiWrapper = HasBinaryMarker("ISSetupPrerequisites") || HasBinaryMarker("msiexec") || HasBinaryMarker("REBOOT=ReallySuppress") || HasBinaryMarker(".msi");
-                if (hasInstallScript && !hasMsiWrapper)
-                    return new ExeStubDetails { Technology = "InstallShield (InstallScript)" };
-                return new ExeStubDetails { Technology = "InstallShield" };
+                if (hasInstallScript && !hasMsiWrapper) return Details("InstallShield (InstallScript)");
+                return Details("InstallShield");
             }
 
             if (detected == "7-Zip SFX")
@@ -363,10 +457,26 @@ namespace J365.IntunePSApp.Core
                 string sfxCmd = Read7ZipSfxRunCommand(head, headRead);
                 bool adobe = (meta.Contains("Adobe", StringComparison.OrdinalIgnoreCase) || HasBinaryMarker("Adobe Acrobat"))
                     && (HasBinaryMarker("AcroRead.msi") || HasBinaryMarker("-sfx_nu") || HasBinaryMarker("Adobe Acrobat"));
-                return new ExeStubDetails { Technology = "7-Zip SFX", SfxRunCommand = sfxCmd, IsAdobeReaderSfx = adobe };
+                return Details("7-Zip SFX", sfxCommand: sfxCmd, adobe: adobe);
             }
 
-            return new ExeStubDetails { Technology = detected };
+            return Details(detected);
+        }
+
+        /// <summary>
+        /// The version of Inno Setup that built the file, from the header of its data ("Inno Setup Setup Data (6.2.2) (u)").
+        /// Empty when the file carries no such header.
+        /// </summary>
+        internal static string InnoSetupDataVersion(byte[] data, int length)
+        {
+            var marker = Encoding.ASCII.GetBytes("Inno Setup Setup Data (");
+            int at = data.AsSpan(0, length).IndexOf(marker);
+            if (at < 0) return "";
+            int from = at + marker.Length, end = from;
+            while (end < length && end - from < 24 && data[end] != (byte)')') end++;
+            if (end >= length || data[end] != (byte)')') return "";   // a header cut by the end of what was read
+            string version = Encoding.ASCII.GetString(data, from, end - from).Trim();
+            return Regex.IsMatch(version, @"^\d+(\.\d+){1,3}[a-z]?$") ? version : "";
         }
 
         /// <summary>Extracts RunProgram or ExecuteFile from an embedded 7-Zip SFX UTF-8 configuration block.</summary>
@@ -564,6 +674,10 @@ namespace J365.IntunePSApp.Core
         {
             s.InstallerPath = info.Path;
             s.InstallerType = info.Type;
+            s.InstallerTechnology = KnownTechnology(info.Technology);
+            s.InstallerCompanions = new List<string>(info.Companions ?? new List<string>());
+            s.MsiUpgradeCode = info.UpgradeCode ?? "";
+            s.MsiMajorUpgrade = info.MsiMajorUpgrade;
             s.CatalogId = info.IsCatalogExact ? info.CatalogId ?? "" : "";
             s.CatalogVersion = info.IsCatalogExact ? info.CatalogVersion ?? "" : "";
             s.AppName = info.AppName ?? "";
@@ -591,6 +705,36 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>
+        /// What the script takes from the installer file itself (technology of an .exe; upgrade code, major upgrade and
+        /// external cabinets of an .msi), read for a project saved before 3.1, which does not have it. What the project
+        /// already says is kept. Never throws: a file that is missing or cannot be read changes nothing.
+        /// </summary>
+        public static void FillInstallerFacts(PackageSettings s)
+        {
+            try
+            {
+                if (s == null || string.IsNullOrWhiteSpace(s.InstallerPath) || !File.Exists(s.InstallerPath)) return;
+                if (string.Equals(s.InstallerType, "MSI", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!string.IsNullOrEmpty(s.MsiUpgradeCode) || !string.IsNullOrEmpty(s.InstallerTechnology)) return;
+                    var msi = MsiReader.Inspect(s.InstallerPath);
+                    s.InstallerTechnology = TechMsi;
+                    if (msi.Properties.TryGetValue("UpgradeCode", out var upgrade)) s.MsiUpgradeCode = MsiReader.NormalizeGuid(upgrade);
+                    s.MsiMajorUpgrade = msi.MajorUpgrade;
+                    if (s.InstallerCompanions.Count == 0) s.InstallerCompanions = new List<string>(msi.ExternalCabinets);
+                }
+                else if (string.Equals(s.InstallerType, "EXE", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(s.InstallerTechnology))
+                {
+                    s.InstallerTechnology = KnownTechnology(InspectExeStub(s.InstallerPath, FileVersionInfo.GetVersionInfo(s.InstallerPath)).Technology);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>The technology a package keeps: nothing for an installer nobody recognised.</summary>
+        internal static string KnownTechnology(string technology) => technology is null or TechUnknown or TechVendor ? "" : technology;
+
+        /// <summary>
         /// Replaces only the installer-specific fields of an existing project (new version of the same app),
         /// keeping every customisation: messages, actions, branding, processes and detection method.
         /// </summary>
@@ -607,6 +751,11 @@ namespace J365.IntunePSApp.Core
             }
             s.InstallerPath = info.Path;
             s.InstallerType = info.Type;
+            // What the script takes from the file itself always follows the new file.
+            s.InstallerTechnology = KnownTechnology(info.Technology);
+            s.InstallerCompanions = new List<string>(info.Companions ?? new List<string>());
+            if (!string.IsNullOrEmpty(info.UpgradeCode)) s.MsiUpgradeCode = info.UpgradeCode;
+            s.MsiMajorUpgrade = info.MsiMajorUpgrade;
             if (info.IsCatalogExact) { s.CatalogId = info.CatalogId ?? s.CatalogId; s.CatalogVersion = info.CatalogVersion ?? ""; }
             else s.CatalogVersion = "";
             s.AppVersion = info.AppVersion ?? s.AppVersion;

@@ -129,16 +129,54 @@ namespace J365.IntunePSApp.Core
         }
     }
 
+    /// <summary>
+    /// What a package does with the copies of the application installed for one user (their own "Installed apps" list, under
+    /// their profile): a package that runs as SYSTEM does not see them, so the new version would end up next to them.
+    /// </summary>
+    public static class PerUserCopies
+    {
+        /// <summary>Copies installed for a user are left alone.</summary>
+        public const string Ignore = "Ignore";
+        /// <summary>The copies of the user who is signed in are removed, in the context of that user (the default since 3.1).</summary>
+        public const string ActiveUser = "ActiveUser";
+        /// <summary>The same, and every other user gets them removed at the next sign-in (Active Setup).</summary>
+        public const string AllUsers = "AllUsers";
+        public static readonly string[] All = { ActiveUser, AllUsers, Ignore };
+
+        /// <summary>One of the three choices, typed in any case; null for anything else.</summary>
+        public static string Normalize(string value) => All.FirstOrDefault(v => string.Equals(v, (value ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>The choice a package works with: an empty or unknown value is the default.</summary>
+        public static string Of(PackageSettings s) => Normalize(s?.PerUserCopies) ?? ActiveUser;
+
+        /// <summary>
+        /// True when the package looks for per-user copies: it runs as SYSTEM (a package installed for the user already
+        /// sees the copies of that user) and removes what is installed.
+        /// </summary>
+        public static bool Applies(PackageSettings s) => s != null && s.InstallBehavior != "User" && Of(s) != Ignore;
+    }
+
     /// <summary>Every option of a package (persisted as project.json).</summary>
     public class PackageSettings
     {
-        public const int CurrentSchema = 3;
+        public const int CurrentSchema = 4;
         public int SchemaVersion { get; set; }
 
         // Installer
         public string InstallerPath { get; set; } = "";
         public bool IncludeInstallerFolder { get; set; }
         public string InstallerType { get; set; } = "";       // MSI | EXE
+        /// <summary>
+        /// Setup technology the analysis recognised ("Inno Setup", "NSIS", "WiX Burn"...; empty when unknown or for a
+        /// project made before 3.1). The script uses it for what depends on the technology: the log of the setup itself,
+        /// the exit code that asks for a restart, and what an exit code means.
+        /// </summary>
+        public string InstallerTechnology { get; set; } = "";
+        /// <summary>
+        /// Files the installer needs next to it (the external cabinets of an MSI). Without them the installation fails on
+        /// the device, so the package is not built unless the folder of the installer is included.
+        /// </summary>
+        public List<string> InstallerCompanions { get; set; } = new List<string>();
         public string CatalogId { get; set; } = "";
         public string CatalogVersion { get; set; } = "";     // winget version of the catalog entry the installer came from
         // Application
@@ -148,6 +186,18 @@ namespace J365.IntunePSApp.Core
         public string AppArch { get; set; } = "";             // "" | x64 | x86 | arm64
         public string InstallArgs { get; set; } = "";
         public string MsiProductCode { get; set; } = "";
+        /// <summary>
+        /// Upgrade code of the MSI (or of the MSI a setup program installs): the code every version of the product shares.
+        /// The removal finds the other versions by it even when their name changed, and the detection by product code
+        /// accepts a newer product of the same family.
+        /// </summary>
+        public string MsiUpgradeCode { get; set; } = "";
+        /// <summary>
+        /// The MSI removes the earlier versions of its own product when it installs (a major upgrade in its Upgrade
+        /// table). Only then does the package remove the products of the upgrade code too: a product whose versions are
+        /// meant to stay side by side shares the code without that row.
+        /// </summary>
+        public bool MsiMajorUpgrade { get; set; }
         public string InstallBehavior { get; set; } = "System"; // System | User
         public bool WaitForChildProcesses { get; set; }
         public string ExtraSuccessCodes { get; set; } = "";
@@ -181,6 +231,19 @@ namespace J365.IntunePSApp.Core
         public bool RemovePreviousVersions { get; set; } = true;
         public string UninstallPattern { get; set; } = "";
         public string UninstallExeArgs { get; set; } = "";
+        /// <summary>What happens to the copies installed for one user (<see cref="Core.PerUserCopies"/>).</summary>
+        public string PerUserCopies { get; set; } = Core.PerUserCopies.ActiveUser;
+        /// <summary>
+        /// A second chance for a copy that is still installed after its removal: the programs still running from its
+        /// folder are closed and the uninstaller runs once more, and an entry whose program is gone (no uninstaller, no
+        /// folder) is taken out of "Installed apps" instead of blocking every installation.
+        /// </summary>
+        public bool SmartRemoval { get; set; } = true;
+        /// <summary>
+        /// The setup writes its own log next to the log of the package (Inno Setup, WiX Burn, Advanced Installer, BitRock)
+        /// and tells Intune when it needs a restart (Inno Setup returns 3010).
+        /// </summary>
+        public bool NativeInstallerLog { get; set; } = true;
         // Actions and extra files
         public List<PackageAction> Actions { get; set; } = new List<PackageAction>();
         public List<string> ExtraFiles { get; set; } = new List<string>();
@@ -368,6 +431,18 @@ namespace J365.IntunePSApp.Core
         public double SizeMB { get; set; }
         public string Type { get; set; }          // MSI | EXE
         public string Technology { get; set; }
+        /// <summary>How sure the analysis is of the technology: "High" (the structure of the file says it), "Medium" (a text of the setup was found), "" (unknown).</summary>
+        public string TechnologyConfidence { get; set; } = "";
+        /// <summary>What the technology was recognised by ("PE section .wixburn", "NSIS header in the overlay"...).</summary>
+        public List<string> Evidence { get; set; } = new List<string>();
+        /// <summary>Version of the setup engine, when the file states it (Inno Setup "6.2.2").</summary>
+        public string EngineVersion { get; set; } = "";
+        /// <summary>Files the installer needs next to it (external cabinets of an MSI).</summary>
+        public List<string> Companions { get; set; } = new List<string>();
+        /// <summary>The MSI removes the earlier versions of its product by itself (a major upgrade is authored in its Upgrade table).</summary>
+        public bool MsiMajorUpgrade { get; set; }
+        /// <summary>Conditions the MSI checks before it installs (table LaunchCondition).</summary>
+        public List<string> LaunchConditions { get; set; } = new List<string>();
         public string AppName { get; set; }
         public string AppVendor { get; set; }
         public string AppVersion { get; set; }
@@ -688,6 +763,8 @@ namespace J365.IntunePSApp.Core
         public string Owner { get; set; } = "";
         public string DeployMode { get; set; } = DeployModes.Notify;
         public string ExistingVersions { get; set; }
+        /// <summary>The copies installed for one user (<see cref="Core.PerUserCopies"/>); absent in a kit saved before 3.1.</summary>
+        public string PerUserCopies { get; set; }
         public bool ForceReinstall { get; set; }
         public bool SignScripts { get; set; }
         public bool Publish { get; set; }

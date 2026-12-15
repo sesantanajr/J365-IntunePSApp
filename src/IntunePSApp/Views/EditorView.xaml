@@ -415,6 +415,14 @@
                 <TextBlock x:Name="ExistingHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                 <CheckBox x:Name="ChkInstallOver" Style="{StaticResource Switch}" Content="{l:T Ed_InstallOver}" Margin="0,14,0,0"/>
                 <TextBlock Text="{l:T Ed_InstallOverHint}" Style="{StaticResource Hint}" Margin="52,6,0,0"/>
+                <!-- A copy installed for one user is not seen by a package that runs as SYSTEM: it is removed as that user -->
+                <TextBlock Text="{l:T Ed_PerUserLabel}" Style="{StaticResource Label}" Margin="0,16,0,6"/>
+                <ComboBox x:Name="CmbPerUser" SelectionChanged="PerUser_Changed">
+                  <ComboBoxItem Tag="ActiveUser" Content="{l:T Opt_PerUserActive}"/>
+                  <ComboBoxItem Tag="AllUsers" Content="{l:T Opt_PerUserAll}"/>
+                  <ComboBoxItem Tag="Ignore" Content="{l:T Opt_PerUserIgnore}"/>
+                </ComboBox>
+                <TextBlock x:Name="PerUserHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                 <!-- Every package of an application writes the same mark: on, the detection asks for the mark of this round, so Intune
                      runs the package once also where the application is already installed (by an earlier package too) -->
                 <CheckBox x:Name="ChkReinstall" Style="{StaticResource Switch}" Content="{l:T Ed_Reinstall}" Margin="0,14,0,0" Click="Reinstall_Click"/>

@@ -26,7 +26,7 @@ Analisa um instalador `.msi` ou `.exe`, aplica as regras do catálogo/curadoria,
 J365.IntunePSApp.exe --analyze "C:\Instaladores\postgresql-17.2-windows-x64.exe" --out "C:\Temp\analise.json"
 ```
 
-Devolve em JSON: `sha256`, `type`, `technology`, `architecture`, `signedBy`, `appName`, `appVersion`, `productCode`, `catalogMatch`, `installBehavior`, `installArgs`, `installCommand`, `uninstallCommand`, `uninstallPattern`, `uninstallExeArgs`, `processesToClose`, `detectionMethod`, `detectionFilePath`, `packageMark`, `notes`, `warnings` e `errors`. Código de saída: `0` válido, `1` com erros de validação, `2` caminho inválido.
+Devolve em JSON: `sha256`, `type`, `technology`, `architecture`, `signedBy`, `appName`, `appVersion`, `productCode`, `catalogMatch`, `installBehavior`, `installArgs`, `installCommand`, `uninstallCommand`, `uninstallPattern`, `uninstallExeArgs`, `processesToClose`, `detectionMethod`, `detectionFilePath`, `packageMark`, `notes`, `warnings` e `errors`. Desde a **3.1.0** retorna também `technologyConfidence`, `technologyEvidence`, `engineVersion`, `msiMajorUpgrade`, `companionFiles`, `launchConditions`, `perUserCopies`, `removesUpgradeFamily`, `detectsUpgradeFamily` e `setupLog` (se a instalação pede ao instalador um log próprio). Código de saída: `0` válido, `1` com erros de validação, `2` caminho inválido.
 
 ### 2. Gerar um Pacote Único (`--build`)
 Gera um pacote a partir de um `project.json` ou diretamente de um `.msi`/`.exe`, sem abrir a interface gráfica:
@@ -39,6 +39,7 @@ Opções:
 - `--mode Silent|Notify`
 - `--company "<Nome>"`
 - `--existing RemoveAll|KeepNewer|InstallOver`
+- `--peruser Ignore|ActiveUser|AllUsers` (*3.1.0*: o que um pacote `SYSTEM` faz com as cópias instaladas só para um usuário; padrão `ActiveUser`. Também aceito no `--batch` e como `"PerUserCopies"` em um kit `.j365batch.json`)
 - `--reinstall` (inicia nova rodada `ReinstallRound`)
 - `--out "<Pasta>"`
 - `--native` (força o empacotador `.intunewin` interno)

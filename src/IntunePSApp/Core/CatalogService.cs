@@ -491,6 +491,9 @@ namespace J365.IntunePSApp.Core
                 // the file itself did not tell: one file is often listed for x64 and for ARM64.
                 if (!string.IsNullOrEmpty(inst.Arch) && inst.Arch != "neutral" && (match == "download" || string.IsNullOrEmpty(info.AppArch))) info.AppArch = inst.Arch;
                 arpName = inst.Arp?.FirstOrDefault(e => !string.IsNullOrEmpty(e.DisplayName))?.DisplayName;
+                // The upgrade code the manifest states: the family of the product, for a setup program that installs an MSI too.
+                if (string.IsNullOrEmpty(info.UpgradeCode) && TryNormalizeGuid(inst.Arp?.Select(e => e.UpgradeCode).FirstOrDefault(c => !string.IsNullOrWhiteSpace(c)), out string family))
+                    info.UpgradeCode = family;
                 arpVersion = sameVersion ? arpOfMatch : null;
                 // Exit codes the manifest declares as success (besides 0), normalized to signed 32-bit integers for PSADT [int32[]].
                 if (inst.SuccessCodes != null && inst.SuccessCodes.Count > 0)

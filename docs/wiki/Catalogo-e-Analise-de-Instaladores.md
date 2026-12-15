@@ -58,7 +58,29 @@ O `InstallerAnalyzer` inspeciona os primeiros **16 MB** e os últimos **512 KB**
 
 ---
 
-## 3. Catálogo Diário, Verificação de Links e 338 Apps Curados
+## 3. Primeiro a Estrutura, Depois o Texto (Novidade na 3.1.0)
+
+Marcadores de texto sozinhos podem enganar: um instalador que carrega outro instalador dentro contém o nome dos dois. Desde a 3.1.0 o `PeInspector` lê a **tabela de seções do PE** e descobre onde começa o **overlay** (o conteúdo depois da última seção), e o `InstallerAnalyzer.InspectExeStub` decide nesta ordem:
+
+| Evidência | Tecnologia | Confiança |
+| --- | --- | --- |
+| Seção `.wixburn` no PE | WiX Burn | Alta |
+| Primeiro cabeçalho do NSIS (`0xDEADBEEF` + `NullsoftInst`) no início do overlay, ou manifesto `Nullsoft.NSIS.exehead` na imagem | NSIS | Alta |
+| Manifesto `JR.Inno.Setup` na imagem, cabeçalho `Inno Setup Setup Data (x.y.z)` (dá a **versão do motor**) | Inno Setup | Alta |
+| Assinatura 7-Zip ou bloco `;!@Install@!UTF-8!` no início do overlay | 7-Zip SFX | Alta |
+| Assinatura `Rar!` no início do overlay | WinRAR SFX | Alta |
+| Marcadores de texto em qualquer ponto (o método da 3.0.10) | qualquer | Média |
+
+As notas da análise e o `--analyze` mostram a confiança e as evidências (`technologyConfidence`, `technologyEvidence`, `engineVersion`). Novas tecnologias: **IExpress** (`/Q:A /R:N`), **WinRAR SFX** (sem parâmetro silencioso universal: a nota diz o que conferir) e **InstallAnywhere** (`-i silent`). A tecnologia fica gravada no projeto (`InstallerTechnology`) e orienta o comando de instalação (veja o [capítulo 4](Motor-de-Instalacao-e-Desinstalacao.md)).
+
+Para um MSI, mais três tabelas são lidas:
+- **`Upgrade`:** uma linha que remove o próprio `UpgradeCode` do pacote é um **major upgrade** (`msiMajorUpgrade`): o pacote remove e detecta pela família de upgrade.
+- **`Media`:** gabinetes cujo nome não começa com `#` ficam **fora do `.msi`** (`companionFiles`). A validação não deixa gerar sem *Incluir todos os arquivos da pasta do instalador* quando eles estão ao lado do instalador, e avisa com os nomes quando faltam (erros `1311`/`2356` nos dispositivos).
+- **`LaunchCondition`:** mostradas na análise; um MSI do InstallShield que exige `ISSETUPDRIVEN` recebe `ISSETUPDRIVEN=1` para instalar sem o `setup.exe`.
+
+---
+
+## 4. Catálogo Diário, Verificação de Links e 338 Apps Curados
 
 - **Saúde diária dos links:** todos os dias o `CatalogBuilder` testa os ~16.700 links de instaladores. Se a versão mais recente responder `404`/`410`, ele recua automaticamente para a versão anterior funcional mais recente; se nenhuma funcionar, marca o item como *Link indisponível*.
 - **Síntese inteligente (`CatalogService`):** aproveita `NestedInstallerType` (`nt`) quando `Type == "exe"`, usa `SilentWithProgress` (`swp`) quando `Silent` (`sw`) está em branco e limpa comandos `msiexec /i` colados em manifestos.

@@ -26,7 +26,7 @@ O **J365 IntunePSApp** é um aplicativo autossuficiente para Windows x64 constru
 
 ## Modo Portátil vs Instalação por Usuário
 
-1. Baixe `J365-IntunePSApp-3.0.10-win-x64.zip` em [Releases](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest) e confira o hash SHA-256 com o `SHA256SUMS.txt`.
+1. Baixe `J365-IntunePSApp-3.1.0-win-x64.zip` em [Releases](https://github.com/sesantanajr/J365-IntunePSApp/releases/latest) e confira o hash SHA-256 com o `SHA256SUMS.txt`.
 2. Extraia em uma pasta local com permissão de escrita (evite pastas sincronizadas pelo OneDrive para a saída de pacotes, pois a sincronização pode prender arquivos durante a geração do `.intunewin`).
 3. Execute `J365.IntunePSApp.exe`:
    - **Modo portátil (padrão):** guarda configurações, logs, ferramentas e o banco de dados em `IntunePSApp-Data\` ao lado do executável (ou em `%LocalAppData%\J365\IntunePSApp` se a pasta for somente leitura). Pode ser personalizado via variável `J365_INTUNEPSAPP_DATA`.

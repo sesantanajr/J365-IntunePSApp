@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.0.10 — Windows x64" width="360"></a>
+  <a href="https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/assets/download-en.svg" alt="Download J365 IntunePSApp 3.1.0 — Windows x64" width="360"></a>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 > [!TIP]
-> **New to J365 IntunePSApp?** Start with **[Chapter 1 — Getting Started & First Run](Getting-Started.md)** to set up the portable ~70 MB workspace in under a minute, or jump straight to **[Chapter 4 — Install & Uninstall Engine](Install-and-Uninstall-Engine.md)** to see how `3.0.10` guarantees silent installations and clean upgrades under `NT AUTHORITY\SYSTEM`.
+> **New to J365 IntunePSApp?** Start with **[Chapter 1 — Getting Started & First Run](Getting-Started.md)** to set up the portable ~70 MB workspace in under a minute, or jump straight to **[Chapter 4 — Install & Uninstall Engine](Install-and-Uninstall-Engine.md)** to see how `3.1.0` guarantees silent installations and clean upgrades under `NT AUTHORITY\SYSTEM`.
 
 ---
 
@@ -112,5 +112,5 @@ Sandbox · Graph API · Status"]
 ## Quick Links &amp; Other Languages
 
 - **🇧🇷 Português (Brasil):** **[Início da Wiki em Português](Inicio-PT.md)** — manual técnico completo em 13 capítulos em português.
-- **Latest Release (`v3.0.10`):** [Download Portable ZIP (~70 MB)](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/J365-IntunePSApp-3.0.10-win-x64.zip) · [Release Notes](https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.0.10) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.0.10/SHA256SUMS.txt)
+- **Latest Release (`v3.1.0`):** [Download Portable ZIP (~70 MB)](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/J365-IntunePSApp-3.1.0-win-x64.zip) · [Release Notes](https://github.com/sesantanajr/J365-IntunePSApp/releases/tag/v3.1.0) · [SHA256SUMS.txt](https://github.com/sesantanajr/J365-IntunePSApp/releases/download/v3.1.0/SHA256SUMS.txt)
 - **Repository Docs:** [README (EN)](https://github.com/sesantanajr/J365-IntunePSApp) · [README (PT-BR)](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/README.pt-BR.md) · [Changelog](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/CHANGELOG.md) · [Report an Issue](https://github.com/sesantanajr/J365-IntunePSApp/issues)

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="114" viewBox="0 0 1080 114" role="img" aria-labelledby="t">
-  <title id="t">Principais Capacidades do J365 IntunePSApp v3.0.10</title>
+  <title id="t">Principais Capacidades do J365 IntunePSApp v3.1.0</title>
   <defs>
     <linearGradient id="stripBg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0d1c38"/>
@@ -31,7 +31,7 @@
   <text x="540" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">PSAppDeployToolkit 4</text>
   <text x="540" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">Registro • Firewall • Certs • Fontes</text>
 
-  <text x="756" y="48" text-anchor="middle" fill="#fbbf24" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">584 Testes</text>
+  <text x="756" y="48" text-anchor="middle" fill="#fbbf24" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="25" font-weight="800">633 Testes</text>
   <text x="756" y="72" text-anchor="middle" fill="#e6effd" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="12.5" font-weight="600">Windows CI e CodeQL</text>
   <text x="756" y="90" text-anchor="middle" fill="#8ea6cc" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="11">PS 5.1 AST • Graph Mock • UI</text>
 
