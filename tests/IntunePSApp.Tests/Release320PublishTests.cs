@@ -271,6 +271,29 @@ public class Release320PublishTests
         }
     }
 
+    [Fact]
+    public void An_app_that_nobody_gets_after_an_update_is_told()
+    {
+        using var tmp = new TempFolder();
+        string script = Release28Tests.Package(tmp);
+        const string assign = "-IfExists Update -AssignIntent required -GroupId 11111111-2222-3333-4444-555555555555";
+        using (var mock = Tenant((Old1, "1.0")))
+        {
+            var (exit, output, r) = Release28Tests.Publish(script, mock, assign);
+            Assert.True(exit == 0, output);
+            Assert.True(r.Unassigned);
+            Assert.Empty(mock.Requests("POST", "/assign"));
+        }
+        using (var mock = Tenant((Old1, "1.0")))
+        {
+            mock.Assignments = new JsonArray(new JsonObject { ["id"] = "a1", ["intent"] = "available" });
+            var (exit, output, r) = Release28Tests.Publish(script, mock, assign);
+            Assert.True(exit == 0, output);
+            Assert.False(r.IsPartial);
+            Assert.Contains("keeps its assignments", output);
+        }
+    }
+
     // ------------------------------------------------------------------ what the update leaves in the app
 
     [Fact]

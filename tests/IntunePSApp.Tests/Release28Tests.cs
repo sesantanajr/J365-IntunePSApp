@@ -44,6 +44,8 @@ internal sealed class IntuneGraphMock : IDisposable
     public const int DropAnswer = -2;
     /// <summary>The tenant does what was asked, and its answer arrives incomplete.</summary>
     public const int CutAnswer = -3;
+    /// <summary>What the tenant says of an app that was just created ("processing" until Intune has read it from the Store).</summary>
+    public string PublishingState { get; set; } = "published";
     /// <summary>How long each access token is said to last.</summary>
     public int TokenSeconds { get; set; } = 3600;
     /// <summary>How long the storage takes to accept a block, and the most blocks it received at the same time.</summary>
@@ -195,7 +197,7 @@ internal sealed class IntuneGraphMock : IDisposable
             string tail = rest.Substring(id.Length);
             if (tail.Length == 0 && method == "GET")
             {
-                if (query.Contains("$select=publishingState")) { Reply(ctx, 200, "{\"publishingState\":\"published\"}"); return; }
+                if (query.Contains("$select=publishingState")) { Reply(ctx, 200, "{\"publishingState\":\"" + PublishingState + "\"}"); return; }
                 var found = Existing.FirstOrDefault(a => (string)a["id"] == id) ?? (App != null && (string)App["id"] == id ? App : null);
                 if (found == null) Reply(ctx, 404, Error("ResourceNotFound", "The app was not found."));
                 else Reply(ctx, 200, found.ToJsonString());

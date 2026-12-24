@@ -1424,7 +1424,18 @@ try
     # ------------------------------------------------------------ assignment (new apps only)
     if ($AssignIntent -ne 'none')
     {
-        if ($script:Result.action -ne 'created') { Write-Note 'The existing app keeps its assignments: -AssignIntent only applies to a new app.' }
+        if ($script:Result.action -ne 'created')
+        {
+            # An update never assigns: the administrator may have removed the assignments on purpose. An app that nobody gets is told.
+            $assignedNow = $null
+            try { $assignedNow = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '/assignments') } catch { $assignedNow = $null }
+            if ($assignedNow -and $assignedNow.PSObject.Properties['value'] -and @($assignedNow.value).Count -eq 0)
+            {
+                Write-Note 'The existing app has no assignment, and an update does not add one (-AssignIntent only applies to a new app). Assign it in the Intune admin center.'
+                $script:Result.assignment = 'none'
+            }
+            else { Write-Note 'The existing app keeps its assignments: -AssignIntent only applies to a new app.' }
+        }
         else
         {
             Write-Step ('Assigning: ' + $assignmentLabel + '...')

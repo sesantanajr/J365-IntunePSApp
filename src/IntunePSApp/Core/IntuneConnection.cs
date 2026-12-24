@@ -1286,6 +1286,9 @@ namespace J365.IntunePSApp.Core
         private readonly string _token;
         public Graph(string accessToken) { _token = accessToken; }
 
+        /// <summary>What each new attempt waits more than the one before, when the service does not say how long.</summary>
+        internal static TimeSpan RetryStep = TimeSpan.FromSeconds(2);
+
         public Task<JsonNode> GetAsync(string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, null, ct);
 
         /// <summary>
@@ -1306,7 +1309,7 @@ namespace J365.IntunePSApp.Core
                 try { resp = await Http.Client.SendAsync(req, cts.Token); }
                 catch (Exception ex) when (repeatable && attempt < 4 && !ct.IsCancellationRequested && (ex is HttpRequestException || ex is OperationCanceledException))
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
+                    await Task.Delay(RetryStep * attempt, ct);
                     continue;
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)

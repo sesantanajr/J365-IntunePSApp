@@ -286,8 +286,10 @@ namespace J365.IntunePSApp.Core
         /// <summary>In the result of a publication that did not go through: the last one of this package that did.</summary>
         public PublishResult Published { get; set; }
         public bool AssignmentFailed => (Assignment ?? "").StartsWith("failed", StringComparison.OrdinalIgnoreCase);
+        /// <summary>The app was already in Intune, nobody gets it (it has no assignment), and an assignment was asked for: an update never adds one.</summary>
+        public bool Unassigned => Action == "updated" && string.Equals(Assignment, "none", StringComparison.OrdinalIgnoreCase);
         /// <summary>Published, but not everything that was asked for was done.</summary>
-        public bool IsPartial => IsPublished && (SupersedenceFailed || AssignmentFailed);
+        public bool IsPartial => IsPublished && (SupersedenceFailed || AssignmentFailed || Unassigned);
         /// <summary>The app this publication created is still in Intune without its content (its removal failed, or the process was ended).</summary>
         public bool LeftApp => !IsPublished && Action == "created" && !string.IsNullOrWhiteSpace(AppId);
     }
@@ -388,6 +390,7 @@ namespace J365.IntunePSApp.Core
                         : T("Ed_PublishSupersedesUpdate", earlier));
                 }
                 if (r.AssignmentFailed) text += " " + T("Ed_PublishAssignFailed", Reason(r.Assignment));
+                else if (r.Unassigned) text += " " + T("Ed_PublishUnassigned");
                 else if (!string.IsNullOrWhiteSpace(r.Assignment)) text += " " + T("Ed_PublishAssigned", r.Assignment);
                 return text;
             }
