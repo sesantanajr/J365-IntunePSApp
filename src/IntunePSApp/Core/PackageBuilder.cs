@@ -131,10 +131,14 @@ namespace J365.IntunePSApp.Core
 
         // ------------------------------------------------------------------ projects
 
+        /// <summary>The project as it was saved: nothing is migrated and the installer is not opened (see <see cref="LoadProject"/>).</summary>
+        public static PackageSettings ReadProject(string file)
+            => JsonSerializer.Deserialize<PackageSettings>(Json.ReadShared(file), Json.Options) ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+
+        /// <summary>The project ready to be edited or built, whatever version of the application saved it.</summary>
         public static PackageSettings LoadProject(string file)
         {
-            var s = JsonSerializer.Deserialize<PackageSettings>(File.ReadAllText(file, Encoding.UTF8), Json.Options)
-                    ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+            var s = ReadProject(file);
             Migrate(s);
             // A project from another computer (or an output folder that was moved) builds into the folder of Settings.
             if (!string.IsNullOrWhiteSpace(s.OutputRoot) && !Directory.Exists(s.OutputRoot)) s.OutputRoot = "";
@@ -754,45 +758,69 @@ namespace J365.IntunePSApp.Core
 
         // ------------------------------------------------------------------ history
 
+        /// <summary>
+        /// The packages of an output folder, the most recent first. A package whose project cannot be read is listed with the
+        /// reason instead of disappearing. Several are read at a time: on a share each one costs a few round trips.
+        /// </summary>
         public static List<PackageHistoryItem> History(string outputRoot, CancellationToken ct = default)
         {
-            var list = new List<PackageHistoryItem>();
-            if (string.IsNullOrWhiteSpace(outputRoot) || !Directory.Exists(outputRoot)) return list;
-            foreach (var dir in Directory.EnumerateDirectories(outputRoot))
+            if (string.IsNullOrWhiteSpace(outputRoot) || !Directory.Exists(outputRoot)) return new List<PackageHistoryItem>();
+            var items = Directory.EnumerateDirectories(outputRoot).AsParallel().WithCancellation(ct).WithDegreeOfParallelism(8)
+                .Select(HistoryItem).Where(i => i != null).ToList();
+            // The same application packaged again: only its newest package offers the update.
+            foreach (var same in items.Where(i => !string.IsNullOrEmpty(i.CatalogId))
+                .GroupBy(i => $"{i.CatalogId}|{i.AppName}|{i.Architecture}|{i.InstallBehavior}", StringComparer.OrdinalIgnoreCase))
             {
-                ct.ThrowIfCancellationRequested();
-                string proj = PackageLayout.FindProject(dir);
-                if (proj == null) continue;
-                try
-                {
-                    var s = LoadProject(proj);
-                    list.Add(new PackageHistoryItem
-                    {
-                        Folder = dir,
-                        ProjectFile = proj,
-                        AppName = s.AppName,
-                        AppVersion = s.AppVersion,
-                        Vendor = s.AppVendor,
-                        CatalogId = s.CatalogId,
-                        Date = File.GetLastWriteTime(proj),
-                        IntuneWin = PackageLayout.FindIntuneWin(dir),
-                        SummaryHtml = PackageLayout.FindInstructions(dir),
-                        Icon = PackageLayout.FindIcon(dir),
-                        LatestVersion = NewerCatalogVersion(s),
-                        Publication = IntunePublisher.ReadResult(Path.Combine(dir, PackageLayout.IntuneDir)) is { IsPublished: true } published ? published : null
-                    });
-                }
-                catch { }
+                var ordered = same.OrderByDescending(i => VersionUtil.Key(i.PackagedVersion), StringComparer.Ordinal).ThenByDescending(i => i.Date).ToList();
+                foreach (var older in ordered.Skip(1)) older.NewerPackage = ordered[0].AppVersion;
             }
-            return list.OrderByDescending(i => i.Date).ToList();
+            return items.OrderByDescending(i => i.Date).ToList();
         }
+
+        private static PackageHistoryItem HistoryItem(string dir)
+        {
+            string proj = null;
+            try
+            {
+                proj = PackageLayout.FindProject(dir);
+                if (proj == null) return null;
+                var s = ReadProject(proj);
+                return new PackageHistoryItem
+                {
+                    Folder = dir,
+                    ProjectFile = proj,
+                    AppName = s.AppName,
+                    AppVersion = s.AppVersion,
+                    PackagedVersion = PackagedVersion(s),
+                    Architecture = s.AppArch ?? "",
+                    InstallBehavior = s.InstallBehavior ?? "",
+                    Vendor = s.AppVendor,
+                    CatalogId = s.CatalogId,
+                    Date = File.GetLastWriteTime(proj),
+                    IntuneWin = PackageLayout.FindIntuneWin(dir),
+                    SummaryHtml = PackageLayout.FindInstructions(dir),
+                    Icon = PackageLayout.FindIcon(dir),
+                    LatestVersion = NewerCatalogVersion(s),
+                    Publication = IntunePublisher.ReadResult(Path.Combine(dir, PackageLayout.IntuneDir)) is { IsPublished: true } published ? published : null
+                };
+            }
+            catch (Exception ex)
+            {
+                DateTime date = DateTime.MinValue;
+                try { date = File.GetLastWriteTime(proj ?? dir); } catch { }
+                return new PackageHistoryItem { Folder = dir, ProjectFile = proj, AppName = Path.GetFileName(dir), AppVersion = "", Date = date, Problem = ex.Message };
+            }
+        }
+
+        /// <summary>The version of the application a project packages, as the database writes it when it came from there.</summary>
+        public static string PackagedVersion(PackageSettings s) => !string.IsNullOrEmpty(s.CatalogVersion) ? s.CatalogVersion : s.AppVersion ?? "";
 
         /// <summary>Version available in the application database when it is newer than the packaged one; otherwise null.</summary>
         public static string NewerCatalogVersion(PackageSettings s)
         {
             var app = CatalogService.Instance.ById(s.CatalogId);
             if (app == null || string.IsNullOrEmpty(app.Version)) return null;
-            string packaged = !string.IsNullOrEmpty(s.CatalogVersion) ? s.CatalogVersion : s.AppVersion;
+            string packaged = PackagedVersion(s);
             if (string.IsNullOrEmpty(packaged)) return null;
             return VersionUtil.Compare(app.Version, packaged) > 0 ? app.Version : null;
         }

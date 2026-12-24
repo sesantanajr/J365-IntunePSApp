@@ -33,6 +33,8 @@ namespace J365.IntunePSApp.Core
     public static class Json
     {
         private static readonly object SaveLock = new object();
+        /// <summary>Files that could not be read: their content is kept aside before the first save replaces them.</summary>
+        private static readonly HashSet<string> NotRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public static readonly JsonSerializerOptions Options = new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -54,22 +56,41 @@ namespace J365.IntunePSApp.Core
         {
             try
             {
-                if (File.Exists(path)) return JsonSerializer.Deserialize<TValue>(File.ReadAllText(path, Encoding.UTF8), Options) ?? new TValue();
+                if (File.Exists(path)) return JsonSerializer.Deserialize<TValue>(ReadShared(path), Options) ?? new TValue();
             }
             catch (Exception ex)
             {
                 // The defaults are used, and the next save replaces the file: the damaged one is kept aside first, so the
                 // settings it held (the Intune connection, branding...) can still be recovered by hand.
                 Log.Error(T("Log_FileReadFailed", Path.GetFileName(path), ex.Message));
-                try
-                {
-                    string aside = path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-                    File.Copy(path, aside, true);
-                    Log.Warn(T("Log_FileKeptAside", aside));
-                }
-                catch { }
+                if (!KeepAside(path)) lock (NotRead) NotRead.Add(Path.GetFullPath(path));
             }
             return new TValue();
+        }
+
+        /// <summary>The text of a file that another program may be writing or scanning at this moment.</summary>
+        internal static string ReadShared(string path)
+        {
+            string text = null;
+            FileSwap.Patiently(() =>
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(fs, Encoding.UTF8);
+                text = reader.ReadToEnd();
+            });
+            return text;
+        }
+
+        private static bool KeepAside(string path)
+        {
+            try
+            {
+                string aside = path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                File.Copy(path, aside, true);
+                Log.Warn(T("Log_FileKeptAside", aside));
+                return true;
+            }
+            catch { return false; }
         }
 
         /// <summary>
@@ -86,13 +107,15 @@ namespace J365.IntunePSApp.Core
                 // Serialized inside the lock: of two saves at the same time, the newer state is the one that stays.
                 lock (SaveLock)
                 {
+                    // What could not be read when the application started is not lost now.
+                    lock (NotRead) if (NotRead.Contains(path) && (!File.Exists(path) || KeepAside(path))) NotRead.Remove(path);
                     byte[] bytes = new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(value, Options));
                     using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
                         fs.Write(bytes, 0, bytes.Length);
                         fs.Flush(true);
                     }
-                    File.Move(tmp, path, true);
+                    FileSwap.Replace(tmp, path);
                 }
             }
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
@@ -282,15 +305,15 @@ namespace J365.IntunePSApp.Core
         }
     }
 
-    public static class Http
+    public static partial class Http
     {
-        public static readonly HttpClient Client = Create();
+        public static readonly HttpClient Client = Create(DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli);
 
-        private static HttpClient Create()
+        private static HttpClient Create(DecompressionMethods decompression)
         {
             var handler = new HttpClientHandler
             {
-                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+                AutomaticDecompression = decompression,
                 DefaultProxyCredentials = CredentialCache.DefaultCredentials,
                 AllowAutoRedirect = true,
                 MaxAutomaticRedirections = 15
@@ -382,83 +405,6 @@ namespace J365.IntunePSApp.Core
                 return await resp.Content.ReadAsStringAsync(cts.Token);
             }
             catch { return null; }
-        }
-
-        /// <summary>
-        /// Downloads a file with progress, retries transient failures and (optionally) verifies its SHA256.
-        /// The file only appears at <paramref name="destination"/> when complete and verified.
-        /// </summary>
-        public static async Task DownloadAsync(string url, string destination, IProgress<(long read, long? total)> progress, CancellationToken ct, string expectedSha256 = null)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            string tmp = destination + ".part";
-            const int attempts = 3;
-            for (int attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    await DownloadOnceAsync(url, tmp, progress, ct);
-                    break;
-                }
-                // A file the server says is gone (404, 410) is not asked again: only failures that may pass are retried.
-                catch (Exception ex) when (attempt < attempts && !ct.IsCancellationRequested && ex is not DownloadGoneException
-                    && (ex is HttpRequestException || ex is IOException || ex is TimeoutException || ex is OperationCanceledException))
-                {
-                    Log.Warn(T("Log_DownloadRetry", attempt, attempts - 1, ex.Message));
-                    await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
-                }
-                catch
-                {
-                    // Last attempt failed or the user cancelled: no half-downloaded file is left behind.
-                    try { File.Delete(tmp); } catch { }
-                    throw;
-                }
-            }
-            if (!string.IsNullOrWhiteSpace(expectedSha256))
-            {
-                string actual = await Task.Run(() => Hashing.Sha256File(tmp), ct);
-                if (!actual.Equals(expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(tmp); } catch { }
-                    throw new HashMismatchException(T("Err_HashMismatch", expectedSha256, actual));
-                }
-            }
-            File.Move(tmp, destination, true);
-        }
-
-        private static async Task DownloadOnceAsync(string url, string tmp, IProgress<(long read, long? total)> progress, CancellationToken ct)
-        {
-            // A server that never answers fails after 60 seconds instead of hanging (the body has its own stall limit below).
-            HttpResponseMessage resp;
-            using (var headers = CancellationTokenSource.CreateLinkedTokenSource(ct))
-            {
-                headers.CancelAfter(TimeSpan.FromSeconds(60));
-                try { resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, headers.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(T("Err_DownloadStalled")); }
-            }
-            using var response = resp;
-            if ((int)resp.StatusCode is 404 or 410) throw new DownloadGoneException(url, (int)resp.StatusCode);
-            resp.EnsureSuccessStatusCode();
-            long? total = resp.Content.Headers.ContentLength;
-            using var src = await resp.Content.ReadAsStreamAsync(ct);
-            using var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true);
-            var buf = new byte[1 << 16];
-            long read = 0;
-            var last = DateTime.MinValue;
-            while (true)
-            {
-                // A stalled connection fails after 60 s without data instead of hanging forever.
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                stall.CancelAfter(TimeSpan.FromSeconds(60));
-                int n;
-                try { n = await src.ReadAsync(buf.AsMemory(0, buf.Length), stall.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(T("Err_DownloadStalled")); }
-                if (n <= 0) break;
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                read += n;
-                if ((DateTime.Now - last).TotalMilliseconds > 120) { progress?.Report((read, total)); last = DateTime.Now; }
-            }
-            progress?.Report((read, total));
         }
     }
 

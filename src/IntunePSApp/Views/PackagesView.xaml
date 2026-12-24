@@ -90,6 +90,14 @@
                       <Run Text="{l:T Packages_NewVersion}"/><Run Text=" "/><Run Text="{Binding LatestVersion, Mode=OneWay}"/>
                     </TextBlock>
                   </Border>
+                  <Border Style="{StaticResource Chip}" Background="{DynamicResource Subtle}" Margin="0,0,8,2" VerticalAlignment="Center"
+                          Visibility="{Binding HasNewerPackage, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding NewerPackageLabel, Mode=OneWay}" Foreground="{DynamicResource Muted}" FontSize="11.5"/>
+                  </Border>
+                  <Border Style="{StaticResource Chip}" Background="{DynamicResource DangerSoft}" Margin="0,0,8,2" VerticalAlignment="Center"
+                          Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}" ToolTip="{Binding Problem}">
+                    <TextBlock Text="{l:T Packages_Damaged}" Foreground="{DynamicResource Danger}" FontSize="11.5" FontWeight="SemiBold"/>
+                  </Border>
                 </WrapPanel>
                 <TextBlock Style="{StaticResource MutedText}">
                   <Run Text="{Binding Vendor, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding DateLabel, Mode=OneWay}"/>
@@ -109,10 +117,10 @@
                         Visibility="{Binding IsPublished, Converter={StaticResource BoolToVis}}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Status}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Reopen_Click">
+                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Reopen_Click" Visibility="{Binding IsReadable, Converter={StaticResource BoolToVis}}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Reopen}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Instructions_Click" ToolTip="{l:T Packages_Instructions}">
+                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Instructions_Click" ToolTip="{l:T Packages_Instructions}" Visibility="{Binding IsReadable, Converter={StaticResource BoolToVis}}">
                   <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
                 <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Folder_Click" ToolTip="{l:T Packages_Folder}">

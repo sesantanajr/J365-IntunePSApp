@@ -96,6 +96,64 @@ namespace J365.IntunePSApp.Tests
             Assert.Equal(newVersion, s.AppVersion);
         }
 
+        private static void Project(TempFolder tmp, string folder, string id, string version, string arch = "x64", int schema = PackageSettings.CurrentSchema, string installer = "")
+        {
+            var s = new PackageSettings { AppName = "Contoso App", AppVersion = version, CatalogId = id, CatalogVersion = version, AppArch = arch, InstallerPath = installer, InstallerType = "EXE", SchemaVersion = schema };
+            tmp.File(Path.Combine(folder, "project.json"), System.Text.Json.JsonSerializer.Serialize(s, Json.Options));
+        }
+
+        // The list said "new version" for the package of 1.0 even with the package of 2.0 next to it.
+        [Fact]
+        public void Only_the_newest_package_of_an_application_offers_the_update()
+        {
+            using var tmp = new TempFolder();
+            using var catalog = TestCatalog.With(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "3.0" }, new CatalogApp { Id = "Contoso.Done", Name = "Done", Version = "2.0" });
+            Project(tmp, "App_1.0", "Contoso.App", "1.0");
+            Project(tmp, "App_2.0", "Contoso.App", "2.0");
+            Project(tmp, "App_1.5_arm64", "Contoso.App", "1.5", "arm64");
+            Project(tmp, "Done_1.0", "Contoso.Done", "1.0");
+            Project(tmp, "Done_2.0", "Contoso.Done", "2.0");
+            var items = PackageBuilder.History(tmp.Path).ToDictionary(i => Path.GetFileName(i.Folder));
+            Assert.Equal(new[] { "App_1.5_arm64", "App_2.0" }, items.Where(i => i.Value.HasUpdate).Select(i => i.Key).OrderBy(k => k, StringComparer.Ordinal));
+            Assert.Equal("3.0", items["App_2.0"].LatestVersion);
+            Assert.Equal("2.0", items["App_1.0"].NewerPackage);
+            Assert.Equal("2.0", items["Done_1.0"].NewerPackage);
+            Assert.Null(items["Done_2.0"].NewerPackage);
+        }
+
+        [Fact]
+        public void A_package_whose_project_cannot_be_read_is_listed_with_the_reason()
+        {
+            using var tmp = new TempFolder();
+            Project(tmp, "Good_1.0", "", "1.0");
+            tmp.File(Path.Combine("Broken_2.0", "project.json"), "{ \"AppName\": \"Bro");
+            tmp.File(Path.Combine("Not a package", "readme.txt"), "x");
+            var items = PackageBuilder.History(tmp.Path).ToDictionary(i => Path.GetFileName(i.Folder));
+            Assert.Equal(2, items.Count);
+            Assert.False(items["Good_1.0"].HasProblem);
+            var broken = items["Broken_2.0"];
+            Assert.True(broken.HasProblem);
+            Assert.Equal("Broken_2.0", broken.AppName);
+            Assert.NotEmpty(broken.Problem);
+            Assert.False(broken.CanPublish);
+            Assert.False(broken.HasUpdate);
+        }
+
+        // Every visit to the page opened the installer of each package made before 3.1 (seconds for a large one on a share).
+        [Fact]
+        public void Listing_the_packages_does_not_open_their_installers()
+        {
+            using var tmp = new TempFolder();
+            string installer = tmp.File("setup.exe", "MZ");
+            Project(tmp, "Old_1.0", "", "1.0", schema: 3, installer: installer);
+            string project = Path.Combine(tmp.Path, "Old_1.0", "project.json");
+
+            using (new FileStream(installer, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Assert.Equal("Contoso App", Assert.Single(PackageBuilder.History(tmp.Path)).AppName);
+            Assert.Equal(3, PackageBuilder.ReadProject(project).SchemaVersion);               // read as it is...
+            Assert.Equal(PackageSettings.CurrentSchema, PackageBuilder.LoadProject(project).SchemaVersion);   // ...and brought up to date only when opened
+        }
+
         [Fact]
         public void A_pattern_made_only_of_wildcards_and_sets_is_too_generic()
         {

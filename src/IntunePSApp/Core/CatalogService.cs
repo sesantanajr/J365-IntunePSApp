@@ -83,7 +83,7 @@ namespace J365.IntunePSApp.Core
             Log.Step(T("Log_CatalogDownloading"));
             await Http.DownloadAsync(url, tmp, progress, ct);
             await Task.Run(() => LoadFile(tmp), ct); // validates before replacing the local copy
-            File.Move(tmp, CachePath, true);
+            FileSwap.Replace(tmp, CachePath);        // another window may be reading it
             MarkChecked();
             Log.Ok(T("Log_CatalogUpdated", Apps.Count));
             Changed?.Invoke();

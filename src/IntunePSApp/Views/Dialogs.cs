@@ -42,6 +42,20 @@ namespace J365.IntunePSApp.Views
             return d.ShowDialog() == true;
         }
 
+        /// <summary>Runs something of the Windows shell on a thread of its own, of the kind the shell needs, without stopping the window.</summary>
+        public static Task OnShellThread(Action action)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try { action(); done.SetResult(); }
+                catch (Exception ex) { done.SetException(ex); }
+            }) { IsBackground = true };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            return done.Task;
+        }
+
         public static void SelectTag(ComboBox c, string tag)
         {
             if (c == null) return;

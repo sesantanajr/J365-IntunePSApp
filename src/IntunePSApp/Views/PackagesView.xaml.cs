@@ -207,19 +207,25 @@ namespace J365.IntunePSApp.Views
             else Ui.OpenPath(i.Folder);
         }
 
-        private void Delete_Click(object sender, RoutedEventArgs e)
+        private async void Delete_Click(object sender, RoutedEventArgs e)
         {
             var i = Item(sender);
             if (i == null || !Directory.Exists(i.Folder)) return;
             if (!Ui.Confirm(T("Packages_ConfirmDelete", i.Title, i.Folder), T("Packages_Delete"), T("Common_Cancel"), danger: true)) return;
+            var main = MainWindow.Current;
+            List.IsEnabled = false;
+            main.SetStatus(T("Packages_Deleting", i.Title), true);
             try
             {
-                // Recycle Bin, not a permanent delete: the package can be restored.
-                FileSystem.DeleteDirectory(i.Folder, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
-                MainWindow.Current.Toast(T("Packages_Deleted", i.Title), "ok");
+                // Recycle Bin, not a permanent delete: the package can be restored. The Windows shell does it (on a thread of
+                // the kind it needs), and takes a while with a package of several GB: the window goes on answering.
+                await Ui.OnShellThread(() => FileSystem.DeleteDirectory(i.Folder, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin));
+                main.Toast(T("Packages_Deleted", i.Title), "ok");
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex) { Ui.Error(ex.Message); }
-            Refresh();
+            finally { main.SetStatus(null); List.IsEnabled = true; }
+            await RefreshAsync();
         }
     }
 }

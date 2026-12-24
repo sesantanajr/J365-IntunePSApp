@@ -711,7 +711,20 @@ namespace J365.IntunePSApp.Core
         public DateTime Date { get; set; }
         public string IntuneWin { get; set; }
         public string SummaryHtml { get; set; }
+        /// <summary>Version in the application database when it is newer than the packaged one, or null.</summary>
         public string LatestVersion { get; set; }
+        /// <summary>Version of a newer package of the same application and architecture in the same folder, or null.</summary>
+        public string NewerPackage { get; set; }
+        public string NewerPackageLabel => string.IsNullOrEmpty(NewerPackage) ? "" : T("Packages_NewerPackage", NewerPackage);
+        public bool HasNewerPackage => !string.IsNullOrEmpty(NewerPackage);
+        /// <summary>The packaged version as the database writes it, when the application came from there.</summary>
+        public string PackagedVersion { get; set; } = "";
+        public string Architecture { get; set; } = "";
+        public string InstallBehavior { get; set; } = "";
+        /// <summary>Why the project of this folder could not be read, or null.</summary>
+        public string Problem { get; set; }
+        public bool HasProblem => !string.IsNullOrEmpty(Problem);
+        public bool IsReadable => !HasProblem;
         /// <summary>Intune\AppIcon.png of the package, when it has one.</summary>
         public string Icon { get; set; }
         public bool HasIcon => !string.IsNullOrEmpty(Icon);
@@ -725,7 +738,7 @@ namespace J365.IntunePSApp.Core
         public string Title => $"{AppName} {AppVersion}".Trim();
         public string DateLabel => Date.ToString("g", Loc.Instance.Culture);
         public string Initials => Names.Initials(AppName);
-        public bool HasUpdate => !string.IsNullOrEmpty(LatestVersion);
+        public bool HasUpdate => !string.IsNullOrEmpty(LatestVersion) && !HasNewerPackage;
         public string UpdateLabel => HasUpdate ? T("Packages_UpdateTo", LatestVersion) : "";
     }
 

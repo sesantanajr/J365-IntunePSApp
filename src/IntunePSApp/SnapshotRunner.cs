@@ -93,6 +93,7 @@ namespace J365.IntunePSApp
                 }
 
                 w.Navigate("home");
+                await w.Home.RefreshAsync();
                 await Shot("01-home");
 
                 w.Navigate("catalog");

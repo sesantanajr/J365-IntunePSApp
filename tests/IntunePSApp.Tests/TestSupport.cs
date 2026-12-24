@@ -67,6 +67,28 @@ namespace J365.IntunePSApp.Tests
         }
     }
 
+    internal static class TestCatalog
+    {
+        /// <summary>Puts a few applications in the application database while a test runs (the tests never load the real one).</summary>
+        public static IDisposable With(params CatalogApp[] apps)
+        {
+            var service = CatalogService.Instance;
+            var byId = typeof(CatalogService).GetField("_byId", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var list = typeof(CatalogService).GetProperty(nameof(CatalogService.Apps));
+            var before = (byId.GetValue(service), list.GetValue(service));
+            byId.SetValue(service, apps.ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase));
+            list.SetValue(service, apps.ToList());
+            return new Restore(() => { byId.SetValue(service, before.Item1); list.SetValue(service, before.Item2); });
+        }
+
+        private sealed class Restore : IDisposable
+        {
+            private readonly Action _action;
+            public Restore(Action action) => _action = action;
+            public void Dispose() => _action();
+        }
+    }
+
     internal static class Lang
     {
         /// <summary>Runs an action with a given interface language and restores the previous one.</summary>

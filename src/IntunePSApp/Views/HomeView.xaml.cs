@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using J365.IntunePSApp.Core;
@@ -77,13 +79,37 @@ namespace J365.IntunePSApp.Views
             Refresh();
         }
 
-        public void Refresh()
+        private CancellationTokenSource _refreshCts;
+        private List<PackageHistoryItem> _history = new List<PackageHistoryItem>();
+
+        public void Refresh() => _ = RefreshAsync();
+
+        /// <summary>
+        /// The page opens at once with what was known, and the packages are read aside: the output folder may be on a share
+        /// or hold hundreds of them, and the window did not answer until all were read.
+        /// </summary>
+        public async Task RefreshAsync()
+        {
+            _refreshCts?.Cancel();
+            var source = _refreshCts = new CancellationTokenSource();
+            Show(_history);
+            string root = ConfigStore.Current.OutputFolder;
+            try
+            {
+                var packages = await Task.Run(() => PackageBuilder.History(root, source.Token), source.Token);
+                if (_refreshCts == source) Show(_history = packages);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Warn(T("Packages_LoadFailed", ex.Message)); }      // My packages says it on the page
+            finally { if (_refreshCts == source) _refreshCts = null; source.Dispose(); }
+        }
+
+        private void Show(List<PackageHistoryItem> hist)
         {
             var culture = Loc.Instance.Culture;
             var c = CatalogService.Instance;
             StatApps.Text = c.IsLoaded ? c.Apps.Count.ToString("N0", culture) : "—";
             StatAppsSub.Text = c.IsLoaded && c.Generated.HasValue ? T("Home_StatAppsSub", c.Generated.Value.ToLocalTime().ToString("d", culture)) : T("Home_StatAppsMissing");
-            var hist = PackageBuilder.History(ConfigStore.Current.OutputFolder);
             StatPackages.Text = hist.Count.ToString("N0", culture);
             StatPackagesSub.Text = T("Home_StatPackagesSub");
             StatPsadt.Text = ToolsService.PsadtVersion ?? "—";
@@ -207,7 +233,7 @@ namespace J365.IntunePSApp.Views
                 for (var d = src; d != null && d != sender; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
                     if (d is System.Windows.Controls.Primitives.ButtonBase) return;
             }
-            if ((sender as FrameworkElement)?.DataContext is PackageHistoryItem item && !string.IsNullOrEmpty(item.ProjectFile))
+            if ((sender as FrameworkElement)?.DataContext is PackageHistoryItem item && item.IsReadable && !string.IsNullOrEmpty(item.ProjectFile))
                 MainWindow.Current.Editor.LoadProject(item.ProjectFile);
         }
     }
