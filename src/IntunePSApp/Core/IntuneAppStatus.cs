@@ -108,6 +108,53 @@ namespace J365.IntunePSApp.Core
             }
         }
 
+        /// <summary>
+        /// The id of the app in Intune for a package folder, its project.json, or the id itself; null when the package was
+        /// never published from here.
+        /// </summary>
+        public static string AppIdOf(string target)
+        {
+            target = (target ?? "").Trim();
+            if (Guid.TryParse(target, out var id)) return id.ToString();
+            string folder = File.Exists(target) ? Path.GetDirectoryName(Path.GetFullPath(target)) : target;
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+            string published = IntunePublisher.LastPublished(Path.Combine(folder, PackageLayout.IntuneDir))?.AppId;
+            return string.IsNullOrWhiteSpace(published) ? null : published;
+        }
+
+        /// <summary>The status as the JSON of --status: the counts, what supersedes what, and the devices where it failed with what the code means.</summary>
+        public static object Report(AppDeployment d)
+        {
+            object[] Relations(bool supersedes) => d.Relations.Where(r => r.Supersedes == supersedes).Select(r => (object)new { id = r.Id, name = r.Name, version = r.Version, type = r.Type }).ToArray();
+            return new
+            {
+                appId = d.AppId,
+                name = d.Name,
+                version = d.Version,
+                publishingState = d.PublishingState,
+                portal = d.PortalUrl,
+                assignments = d.AssignmentsRead ? d.Assignments : null,
+                supersedes = Relations(true),
+                supersededBy = Relations(false),
+                // What Intune did not give is null: zero devices would read as "nobody has it".
+                devices = !d.ReportRead ? null : new
+                {
+                    total = d.Total,
+                    read = d.Devices.Count,
+                    installed = d.Count(InstallOutcome.Installed),
+                    pending = d.Count(InstallOutcome.Pending),
+                    failed = d.Count(InstallOutcome.Failed),
+                    notInstalled = d.Count(InstallOutcome.NotInstalled),
+                    notApplicable = d.Count(InstallOutcome.NotApplicable),
+                    unknown = d.Count(InstallOutcome.Unknown)
+                },
+                failures = d.Devices.Where(x => x.Outcome == InstallOutcome.Failed)
+                    .Select(x => new { device = x.Device, user = x.User, errorCode = x.ErrorCode, hint = ErrorHint(x.ErrorCode), detail = x.Detail, appVersion = x.AppVersion, changed = x.Changed }).ToArray(),
+                reportProblem = d.ReportProblem,
+                readAt = d.Read
+            };
+        }
+
         internal static async Task<AppDeployment> ReadAsync(Graph g, string appId, CancellationToken ct)
         {
             if (!Guid.TryParse((appId ?? "").Trim(), out var guid)) throw new ArgumentException(T("AppStatus_AppGone"));
@@ -465,11 +512,7 @@ namespace J365.IntunePSApp.Core
         /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
         public static string FormatCsv(IEnumerable<DeviceInstallStatus> devices, Func<DeviceInstallStatus, string> outcomeLabel)
         {
-            static string Csv(string v)
-            {
-                string s = Regex.Replace(v ?? "", @"[\r\n]+", " ").Trim();
-                return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-            }
+            static string Csv(string v) => TextFiles.CsvField(v);
             var sb = new StringBuilder();
             var headers = new[] { T("AppStatus_ColDevice"), T("AppStatus_ColUser"), T("AppStatus_ColState"), T("Ed_Version"), T("AppStatus_ColError"), T("AppStatus_ColDetail"), T("AppStatus_ColChanged") };
             sb.Append(string.Join(",", headers.Select(Csv))).Append("\r\n");

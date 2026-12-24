@@ -243,6 +243,34 @@ public class Release320PublishTests
         Assert.False(new PublishResult { Status = "failed", Action = "updated", AppId = Old1 }.LeftApp);
     });
 
+    // ------------------------------------------------------------------ who gets the app
+
+    [Fact]
+    public void A_group_given_to_the_script_is_the_group_that_gets_the_app()
+    {
+        // Without -AssignTo the script assigned the app to all users, and the group was ignored without a word.
+        const string pilot = "11111111-2222-3333-4444-555555555555";
+        using var tmp = new TempFolder();
+        string script = Release28Tests.Package(tmp);
+        using (var mock = new IntuneGraphMock())
+        {
+            var (exit, output, r) = Release28Tests.Publish(script, mock, $"-IfExists Fail -AssignIntent required -GroupId {pilot}");
+            Assert.True(exit == 0, output);
+            string assigned = Assert.Single(mock.Requests("POST", "/assign")).Body;
+            Assert.Contains("groupAssignmentTarget", assigned);
+            Assert.Contains(pilot, assigned);
+            Assert.DoesNotContain("allLicensedUsersAssignmentTarget", assigned);
+            Assert.Contains(pilot, r.Assignment);
+        }
+        foreach (var wrong in new[] { $"-AssignIntent required -AssignTo AllUsers -GroupId {pilot}", $"-GroupId {pilot}", $"-ExcludeGroupId {pilot}", $"-AssignIntent required -GroupId {pilot} -ExcludeGroupId {pilot}" })
+        {
+            using var mock = new IntuneGraphMock();
+            var (exit, output, _) = Release28Tests.Publish(script, mock, "-IfExists Fail " + wrong);
+            Assert.True(exit == 1, wrong + "\n" + output);
+            Assert.Equal(0, Created(mock));
+        }
+    }
+
     // ------------------------------------------------------------------ what the update leaves in the app
 
     [Fact]

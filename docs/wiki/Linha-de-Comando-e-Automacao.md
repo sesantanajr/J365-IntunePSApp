@@ -67,6 +67,13 @@ J365.IntunePSApp.exe --audit "C:\Pacotes\Contoso_App_1.0" --out "C:\Temp\auditor
 ```
 Retorna código `1` se encontrar qualquer regra de severidade `Error`. Use `--user` para pacotes no contexto do usuário.
 
+Para usar como barreira de pull request no CI, termine a linha com `| Out-Host`: o PowerShell não espera um programa que tem janela e, sem o pipe, a etapa passaria antes de a auditoria terminar.
+
+```powershell
+J365.IntunePSApp.exe --audit "C:\Pacotes" --out "auditoria.json" | Out-Host
+exit $LASTEXITCODE
+```
+
 ### 5. Pesquisar no Catálogo (`--catalog-search`)
 ```powershell
 J365.IntunePSApp.exe --catalog-search "PostgreSQL" --out "C:\Temp\busca.json"

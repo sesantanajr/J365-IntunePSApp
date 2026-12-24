@@ -113,14 +113,18 @@ namespace J365.IntunePSApp.Views
             {
                 var manifest = BatchPackager.LoadManifest(kitPath);
                 var apps = new List<CatalogApp>();
-                foreach (var id in manifest.Apps)
+                var missing = new List<string>();
+                foreach (var id in manifest.Apps.Where(i => !string.IsNullOrWhiteSpace(i)))
                 {
                     var app = CatalogService.Instance.ById(id);
                     if (app == null && StoreCatalog.IsStoreId(id))
                         try { app = await StoreCatalog.FindAsync(id, ConfigStore.Current.PreferredLocale, CancellationToken.None); } catch { }
-                    if (app != null && !apps.Any(x => string.Equals(x.Id, app.Id, StringComparison.OrdinalIgnoreCase))) apps.Add(app);
+                    if (app == null) missing.Add(id);
+                    else if (!apps.Any(x => string.Equals(x.Id, app.Id, StringComparison.OrdinalIgnoreCase))) apps.Add(app);
                 }
                 if (apps.Count == 0) { MainWindow.Current?.Toast(T("Batch_KitEmpty"), "warn"); return; }
+                // An application that left the database is named: the batch would be shorter than the kit without a word.
+                if (missing.Count > 0) MainWindow.Current?.Toast(T("Batch_KitMissing", string.Join(", ", missing)), "warn");
                 foreach (var a in _queue.ToList()) a.IsQueued = false;
                 foreach (var a in apps) if (a.CanDeploy) a.IsQueued = true;
                 await OpenBatchAsync(apps, manifest);

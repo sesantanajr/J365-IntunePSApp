@@ -319,6 +319,35 @@ namespace J365.IntunePSApp.Core
             return version.Length == 0 || name.EndsWith(version, StringComparison.OrdinalIgnoreCase) ? name : $"{name} {version}";
         }
 
+        /// <summary>Who gets the app and who does not, in one sentence: what a confirmation shows, from the options themselves.</summary>
+        public static string AssignmentLabel(PublishOptions o)
+        {
+            string key = (o?.AssignIntent, o?.AssignTo) switch
+            {
+                ("available", "Group") => "Publish_AssignAvailableGroup",
+                ("available", _) => "Publish_AssignAvailableAll",
+                ("required", "Group") => "Publish_AssignRequiredGroup",
+                ("required", "AllDevices") => "Publish_AssignRequiredDevices",
+                ("required", _) => "Publish_AssignRequiredUsers",
+                ("uninstall", "Group") => "Publish_AssignUninstallGroup",
+                ("uninstall", "AllDevices") => "Publish_AssignUninstallDevices",
+                ("uninstall", _) => "Publish_AssignUninstallUsers",
+                _ => null
+            };
+            if (key == null) return T("Publish_AssignNone");
+            string text = T(key);
+            if (o.AssignTo == "Group") text += ": " + GroupLabel(o.GroupId);
+            return string.IsNullOrWhiteSpace(o.ExcludeGroupId) ? text : text + " · " + T("Publish_AssignExcept", GroupLabel(o.ExcludeGroupId));
+        }
+
+        /// <summary>A group by the name it was saved with, and its id.</summary>
+        private static string GroupLabel(string id)
+        {
+            id = (id ?? "").Trim();
+            string name = ConfigStore.Current.SavedGroups?.FirstOrDefault(g => string.Equals(g?.Id, id, StringComparison.OrdinalIgnoreCase))?.Name;
+            return string.IsNullOrWhiteSpace(name) ? id : $"{name} ({id})";
+        }
+
         /// <summary>Intune refused the publication (no subscription, no permission): the answer says how Intune treats the connection.</summary>
         public static bool IsRefused(PublishResult r)
             => r != null && !r.IsPublished && r.Status != "cancelled" && IntuneDiagnosis.IsRefusal(r.Error);
@@ -395,10 +424,14 @@ namespace J365.IntunePSApp.Core
             if (!IsGuid(o.ClientId)) return "Publish_InvalidClient";
             if (!string.IsNullOrWhiteSpace(o.CertificateThumbprint) && AppCertificate.Normalize(o.CertificateThumbprint).Length == 0) return "Publish_InvalidCertificate";
             if (o.IfExists == "Supersede" && o.SupersedenceType is not ("Update" or "Replace")) return "Publish_InvalidSupersedence";
+            // An unknown intent or target is refused: it is never taken for another one, least of all for everyone.
+            if (!Core.CommandLine.Intents.Contains(o.AssignIntent)) return "Publish_UnknownAssignment";
             if (o.AssignIntent != "none")
             {
+                if (!Core.CommandLine.Targets.Contains(o.AssignTo)) return "Publish_UnknownAssignment";
                 if (o.AssignTo == "Group" && !IsGuid(o.GroupId)) return "Publish_InvalidGroup";
                 if (!string.IsNullOrWhiteSpace(o.ExcludeGroupId) && !IsGuid(o.ExcludeGroupId)) return "Publish_InvalidGroup";
+                if (o.AssignTo == "Group" && IsGuid(o.ExcludeGroupId) && Guid.Parse(o.GroupId.Trim()) == Guid.Parse(o.ExcludeGroupId.Trim())) return "Publish_SameGroup";
                 // Intune has no "available" assignment for devices.
                 if (o.AssignIntent == "available" && o.AssignTo == "AllDevices") return "Publish_InvalidAssignment";
             }
@@ -416,7 +449,7 @@ namespace J365.IntunePSApp.Core
             if (o.IfExists == "Supersede" && o.SupersedenceType == "Replace") sb.Append(" -SupersedenceType Replace");
             if (o.AssignIntent is "available" or "required" or "uninstall")
             {
-                sb.Append(" -AssignIntent ").Append(o.AssignIntent).Append(" -AssignTo ").Append(o.AssignTo is "AllDevices" or "Group" ? o.AssignTo : "AllUsers");
+                sb.Append(" -AssignIntent ").Append(o.AssignIntent).Append(" -AssignTo ").Append(Core.CommandLine.Targets.Contains(o.AssignTo) ? o.AssignTo : throw new ArgumentException("Unknown assignment target: " + o.AssignTo));
                 if (o.AssignTo == "Group") sb.Append(" -GroupId ").Append(o.GroupId.Trim());
                 if (IsGuid(o.ExcludeGroupId)) sb.Append(" -ExcludeGroupId ").Append(Guid.Parse(o.ExcludeGroupId.Trim()).ToString());
                 if (string.Equals(o.DeliveryOptimizationPriority, "foreground", StringComparison.OrdinalIgnoreCase))

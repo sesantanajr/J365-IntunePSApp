@@ -224,10 +224,10 @@ J365.IntunePSApp.exe --analyze "C:\Installers\7z2409-x64.msi"
 J365.IntunePSApp.exe --catalog-search "Notepad++"
 
 # Headless build from an installer or existing .j365 project (with optional Intune publish)
-J365.IntunePSApp.exe --build "C:\Installers\app.exe" --output "C:\Out\App" --remove-previous any --reinstall-mark
+J365.IntunePSApp.exe --build "C:\Installers\app.exe" --out "C:\Out\App" --existing RemoveAll --reinstall
 
 # Build (and optionally publish) a multi-app batch kit
-J365.IntunePSApp.exe --batch "@C:\Kits\workstation-core.j365batch.json" --output "C:\Out"
+J365.IntunePSApp.exe --batch "@C:\Kits\workstation-core.j365batch.json" --out "C:\Out"
 
 # Run static Intune/SYSTEM safety checks on any PS1 script or package folder
 J365.IntunePSApp.exe --audit "C:\Out\App\Source"

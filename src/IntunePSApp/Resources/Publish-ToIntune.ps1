@@ -70,7 +70,7 @@
     AllUsers (default), AllDevices or Group. "available" cannot target AllDevices.
 
 .PARAMETER GroupId
-    Object ID of the Entra group, with -AssignTo Group.
+    Object ID of the Entra group that gets the app. With it, -AssignTo Group is not needed.
 
 .PARAMETER ExcludeGroupId
     Optional Object ID of an Entra group excluded from the assignment (exclusionGroupAssignmentTarget).
@@ -936,8 +936,14 @@ try
     $maximumMinutes = 60
     if ([int]$app.maximumInstallationTimeInMinutes -ge 1 -and [int]$app.maximumInstallationTimeInMinutes -le 1440) { $maximumMinutes = [int]$app.maximumInstallationTimeInMinutes }
 
+    # A group is what the assignment is for: without -AssignTo it is the target. An app meant for a group never goes to
+    # everyone, and a group with nothing to do is a mistake that is told before anything is sent.
+    if ($GroupId -and -not $PSBoundParameters.ContainsKey('AssignTo')) { $AssignTo = 'Group' }
+    if ($AssignIntent -eq 'none' -and ($GroupId -or $ExcludeGroupId)) { throw 'A group was given without an assignment. Add -AssignIntent available, required or uninstall.' }
+    if ($GroupId -and $AssignTo -ne 'Group') { throw ('-GroupId was given together with -AssignTo ' + $AssignTo + '. Use -AssignTo Group, or remove -GroupId.') }
     if ($AssignIntent -ne 'none')
     {
+        if ($GroupId -and $GroupId -eq $ExcludeGroupId) { throw 'The same group is in -GroupId and in -ExcludeGroupId: nobody would get the app.' }
         if ($AssignTo -eq 'Group' -and $GroupId -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { throw '-AssignTo Group needs -GroupId with the object ID (GUID) of the group.' }
         if ($ExcludeGroupId -and $ExcludeGroupId -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { throw '-ExcludeGroupId must be the object ID (GUID) of the group.' }
         if ($AssignIntent -eq 'available' -and $AssignTo -eq 'AllDevices') { throw 'Intune cannot make an app "available" to all devices. Use -AssignTo AllUsers or a group.' }

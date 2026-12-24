@@ -18,20 +18,13 @@ namespace J365.IntunePSApp
     {
         public static string[] Args { get; private set; } = Array.Empty<string>();
 
-        public static string Arg(string name)
-        {
-            int i = Array.FindIndex(Args, a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
-            return i >= 0 && i + 1 < Args.Length ? Args[i + 1] : null;
-        }
+        public static string Arg(string name) => CommandLine.Value(Args, name);
 
-        public static bool HasArg(string name) => Args.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
-
-        /// <summary>Command-line switches that run without opening the main window.</summary>
-        private static readonly string[] CliSwitches = { "--help", "-h", "/?", "--version", "--build", "--analyze", "--setup", "--update-catalog", "--sandbox", "--install", "--uninstall", "--update", "--batch", "--audit", "--catalog-search" };
+        public static bool HasArg(string name) => CommandLine.Has(Args, name);
 
         protected override void OnStartup(StartupEventArgs e)
         {
-            Args = e.Args ?? Array.Empty<string>();
+            Args = CommandLine.Normalize(e.Args);
             // First, so a failure while the settings, the language or the theme load is logged too (with its stack).
             DispatcherUnhandledException += OnUiException;
             AppDomain.CurrentDomain.UnhandledException += (s, ex) => Log.Error(T("Log_Unhandled", ex.ExceptionObject));
@@ -47,11 +40,12 @@ namespace J365.IntunePSApp
             _ = AppUpdater.CleanupAsync();
             InstallService.RefreshRegistration();
 
-            if (CliSwitches.Any(HasArg))
+            // A command runs without opening the main window.
+            if (CommandLine.Command(Args) is string command)
             {
                 // Keep the application alive while dialogs of --install/--uninstall are open.
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                int code = RunCli();
+                int code = RunCli(command.ToLowerInvariant());
                 Shutdown(code);
                 return;
             }
@@ -139,19 +133,23 @@ namespace J365.IntunePSApp
 
         // ------------------------------------------------------------------ command line
 
-        private int RunCli()
+        private int RunCli(string command)
         {
             NativeMethods.AttachConsole(-1);
             try
             {
-                if (HasArg("--help") || HasArg("-h") || HasArg("/?")) { Console.WriteLine(); Console.WriteLine(T("Cli_Help", AppInfo.Name, AppInfo.Version)); return 0; }
-                if (HasArg("--version")) { Console.WriteLine(AppInfo.Version); return 0; }
-                if (HasArg("--install")) return CliInstall();
-                if (HasArg("--uninstall")) return CliUninstall();
-                if (HasArg("--sandbox")) return CliSandbox();
-                if (HasArg("--audit")) return CliAudit();
-                // Network/build work runs off the UI thread: awaiting on the dispatcher while blocking it would deadlock.
-                return Task.Run(RunCliWork).GetAwaiter().GetResult();
+                if (CommandLine.Problem(Args) is string problem) { Console.WriteLine(problem); return 2; }
+                switch (command)
+                {
+                    case "--help": case "-h": case "/?": Console.WriteLine(); Console.WriteLine(T("Cli_Help", AppInfo.Name, AppInfo.Version)); return 0;
+                    case "--version": Console.WriteLine(AppInfo.Version); return 0;
+                    case "--install": return CliInstall();
+                    case "--uninstall": return CliUninstall();
+                    case "--sandbox": return CliSandbox();
+                    case "--audit": return CliAudit();
+                    // Network/build work runs off the UI thread: awaiting on the dispatcher while blocking it would deadlock.
+                    default: return Task.Run(() => RunCliWork(command)).GetAwaiter().GetResult();
+                }
             }
             catch (Exception ex)
             {
@@ -287,10 +285,10 @@ namespace J365.IntunePSApp
         }
 
         /// <summary>
-        /// --batch id1,id2,... [--mode Silent|Notify] [--company "Name"] [--out folder] [--native]: packages several
-        /// applications of the database with the same settings. The modes of versions before 3.0 (Auto, WhenNeeded,
-        /// Interactive) are accepted as Notify, so a script written for them keeps working.
-        /// Exit code 0 when every package was generated, 1 otherwise (each line says why).
+        /// --batch id1,id2,...|@kit.j365batch.json: packages several applications of the database with the same settings, and
+        /// publishes them with --publish (the certificate of this computer connects without anyone; a user connection needs a
+        /// session opened in the application before). The options are read by <see cref="CommandLine.Apply(BatchOptions, string[])"/>.
+        /// Exit code 0 when every package was generated, 1 otherwise (each line says why), 2 for a call that is not right.
         /// </summary>
         private static int CliBatch()
         {
@@ -307,7 +305,11 @@ namespace J365.IntunePSApp
             {
                 ids = rawArg.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             }
-            if (ids.Length == 0 || !CatalogService.Instance.IsLoaded) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
+            if (ids.Length == 0) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
+            var o = BatchOptions.FromConfig(ConfigStore.Current);
+            o.Apply(manifest);
+            if (CommandLine.Apply(o, Args) is string wrong) { Console.WriteLine(wrong); return 2; }
+            if (!CatalogService.Instance.IsLoaded) { Console.WriteLine(T("Cli_NoCatalog")); return 1; }
             var apps = new List<CatalogApp>();
             foreach (var id in ids)
             {
@@ -321,51 +323,6 @@ namespace J365.IntunePSApp
                 if (app == null) { Console.WriteLine(T("Cli_BatchUnknown", id)); return 2; }
                 apps.Add(app);
             }
-            var o = BatchOptions.FromConfig(ConfigStore.Current);
-            if (manifest != null)
-            {
-                if (!string.IsNullOrWhiteSpace(manifest.CompanyName)) o.CompanyName = manifest.CompanyName;
-                if (!string.IsNullOrWhiteSpace(manifest.Owner)) o.Owner = manifest.Owner;
-                if (DeployModes.IsKnown(manifest.DeployMode)) o.DeployMode = DeployModes.Normalize(manifest.DeployMode);
-                if (ExistingVersions.Normalize(manifest.ExistingVersions) is string mev) o.ExistingVersions = mev;
-                if (PerUserCopies.Normalize(manifest.PerUserCopies) is string mpu) o.PerUserCopies = mpu;
-                o.ForceReinstall = manifest.ForceReinstall;
-                o.SignScripts = manifest.SignScripts;
-                if (manifest.Publish) o.Publish = true;
-                if (!string.IsNullOrWhiteSpace(manifest.IfExists)) o.IfExists = manifest.IfExists;
-                if (!string.IsNullOrWhiteSpace(manifest.SupersedenceType)) o.SupersedenceType = manifest.SupersedenceType;
-                if (!string.IsNullOrWhiteSpace(manifest.AssignIntent)) o.AssignIntent = manifest.AssignIntent;
-                if (!string.IsNullOrWhiteSpace(manifest.AssignTo)) o.AssignTo = manifest.AssignTo;
-                if (!string.IsNullOrWhiteSpace(manifest.GroupId)) o.GroupId = manifest.GroupId;
-                if (!string.IsNullOrWhiteSpace(manifest.ExcludeGroupId)) o.ExcludeGroupId = manifest.ExcludeGroupId;
-            }
-            if (Arg("--company") is string company) o.CompanyName = company;
-            if (Arg("--mode") is string mode)
-            {
-                // An unknown mode is refused instead of becoming a package that shows windows nobody asked for.
-                if (!DeployModes.IsKnown(mode) && BatchOptions.Choice(mode, "Auto", "WhenNeeded", "Interactive") == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
-                o.DeployMode = DeployModes.Normalize(mode);
-            }
-            // The toasts of Intune follow the mode since 3.0: a script that still chooses them is told, not silently ignored.
-            if (HasArg("--notifications")) { Console.WriteLine(T("Cli_NotificationsRemoved")); return 2; }
-            // --existing RemoveAll: every package removes any version already installed (older, the same or newer) and installs again.
-            if (Arg("--existing") is string existing && (o.ExistingVersions = ExistingVersions.Normalize(existing)) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
-            // --reinstall: also where the application is already installed (by an earlier package too), once per device.
-            // --peruser: the copies installed for one user (Ignore, ActiveUser, AllUsers).
-            if (Arg("--peruser") is string perUser && (o.PerUserCopies = PerUserCopies.Normalize(perUser)) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
-            if (HasArg("--reinstall")) o.ForceReinstall = true;
-            if (Arg("--out") is string output) o.OutputRoot = output;
-            o.NativePackager = HasArg("--native");
-            // --publish: each package goes to Intune with the connection of this computer (the certificate connects without
-            // anyone; a user connection needs a session opened in the application before).
-            // A kit that publishes keeps doing so; --publish adds the publication to any batch.
-            if (HasArg("--publish")) o.Publish = true;
-            // Any case ("supersede"); an unknown choice is refused instead of becoming an update.
-            if (Arg("--if-exists") is string ifExists && (o.IfExists = BatchOptions.Choice(ifExists, "Update", "Supersede", "CreateNew", "Fail")) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
-            if (Arg("--supersedence") is string supersedence && (o.SupersedenceType = BatchOptions.Choice(supersedence, "Update", "Replace")) == null) { Console.WriteLine(T("Cli_BatchUsage")); return 2; }
-            if (Arg("--assign") is string assign) o.AssignIntent = assign;
-            if (Arg("--assign-to") is string assignTo) o.AssignTo = assignTo;
-            if (Arg("--group") is string group) o.GroupId = group;
             if (o.Publish)
             {
                 if (IntuneConnection.NeedsSetup || !IntuneConnection.IsSignedIn) { Console.WriteLine(T("Batch_PublishNotConnected")); return 2; }
@@ -379,81 +336,42 @@ namespace J365.IntunePSApp
             return items.All(i => i.Succeeded) ? 0 : 1;
         }
 
-        private static int RunCliWork()
+        private static int RunCliWork(string command)
         {
-            Log.Entry += en => Console.WriteLine($"[{en.TimeLabel}] {en.Text}");
+            // The output of these is JSON: what the application says while it works goes to the error output.
+            var log = command is "--analyze" or "--catalog-search" or "--status" ? Console.Error : Console.Out;
+            Log.Entry += en => log.WriteLine($"[{en.TimeLabel}] {en.Text}");
             try
             {
                 CatalogService.Instance.LoadAsync().GetAwaiter().GetResult();
 
-                if (HasArg("--setup"))
+                if (command == "--setup")
                 {
                     var items = SetupService.CreateItems();
                     bool ok = SetupService.RunAsync(items, refresh: false, CancellationToken.None).GetAwaiter().GetResult();
                     foreach (var i in items) Console.WriteLine($"  {i.StateLabel,-10} {i.Title}  {i.Detail}");
                     return ok ? 0 : 1;
                 }
-                if (HasArg("--update")) return CliUpdate();
-                if (HasArg("--update-catalog"))
+                if (command == "--update") return CliUpdate();
+                if (command == "--update-catalog")
                 {
                     CatalogService.Instance.UpdateAsync(ConfigStore.Current.CatalogUrl, null, CancellationToken.None, force: HasArg("--force")).GetAwaiter().GetResult();
                     Console.WriteLine(T("Log_CatalogUpdated", CatalogService.Instance.Apps.Count));
                     return 0;
                 }
 
-                if (HasArg("--batch")) return CliBatch();
-                if (HasArg("--catalog-search"))
+                if (command == "--batch") return CliBatch();
+                if (command == "--catalog-search")
                 {
                     string q = Arg("--catalog-search") ?? "";
+                    if (!CatalogService.Instance.IsLoaded) { Console.WriteLine(T("Cli_NoCatalog")); return 1; }
                     var hits = CatalogService.Instance.Search(q, supportedOnly: false, max: 25).Select(a => new { a.Id, a.Name, a.Publisher, a.Version, a.HasCuration }).ToList();
                     WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(hits, Json.Options));
                     return 0;
                 }
-                if (HasArg("--analyze")) return CliAnalyze();
-
-                string input = Arg("--build");
-                if (string.IsNullOrWhiteSpace(input) || !File.Exists(input)) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
-                PackageSettings s;
-                if (input.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) s = PackageBuilder.LoadProject(input);
-                else
-                {
-                    s = ConfigStore.Current.NewPackage();
-                    if (Arg("--existing") is string buildExisting)
-                    {
-                        if (ExistingVersions.Normalize(buildExisting) is not string normEx) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
-                        ExistingVersions.Set(s, normEx);
-                    }
-                    var info = InstallerAnalyzer.Analyze(input);
-                    InstallerAnalyzer.ApplyTo(s, info);
-                    foreach (var n in info.Notes) Console.WriteLine("  - " + n);
-                }
-                if (Arg("--company") is string buildCompany) s.CompanyName = buildCompany;
-                if (Arg("--mode") is string buildMode)
-                {
-                    if (!DeployModes.IsKnown(buildMode) && BatchOptions.Choice(buildMode, "Auto", "WhenNeeded", "Interactive") == null) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
-                    s.DeployMode = DeployModes.Normalize(buildMode);
-                }
-                if (input.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && Arg("--existing") is string projExisting)
-                {
-                    if (ExistingVersions.Normalize(projExisting) is not string normProjEx) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
-                    ExistingVersions.Set(s, normProjEx);
-                }
-                if (Arg("--peruser") is string buildPerUser)
-                {
-                    if (PerUserCopies.Normalize(buildPerUser) is not string normPerUser) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
-                    s.PerUserCopies = normPerUser;
-                }
-                if (HasArg("--reinstall"))
-                {
-                    s.ForceReinstall = true;
-                    if (string.IsNullOrWhiteSpace(s.ReinstallRound)) s.ReinstallRound = ScriptGenerator.NewReinstallRound();
-                }
-                var outDir = Arg("--out");
-                if (!string.IsNullOrWhiteSpace(outDir)) s.OutputRoot = outDir;
-                var r = PackageBuilder.BuildAsync(s, HasArg("--native"), CancellationToken.None).GetAwaiter().GetResult();
-                Console.WriteLine();
-                Console.WriteLine(T("Cli_Result", r.PackageFolder, r.IntuneWinFile, r.DetectionScript, r.InstallCommand, r.UninstallCommand));
-                return 0;
+                if (command == "--analyze") return CliAnalyze();
+                if (command == "--status") return CliStatus();
+                return CliBuild();
             }
             catch (Exception ex)
             {
@@ -462,12 +380,63 @@ namespace J365.IntunePSApp
             }
         }
 
+        /// <summary>--build &lt;project.json|installer&gt;: one package, with the choices of the command line over those of the project or of the company defaults.</summary>
+        private static int CliBuild()
+        {
+            string input = Arg("--build");
+            if (string.IsNullOrWhiteSpace(input) || !File.Exists(input)) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
+            if (CommandLine.PackageProblem(Args) is string wrong) { Console.WriteLine(wrong); return 2; }
+            PackageSettings s;
+            bool project = input.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+            if (project) s = PackageBuilder.LoadProject(input);
+            else
+            {
+                s = ConfigStore.Current.NewPackage();
+                // Where the company default would stand: the database speaks after it, as in the editor and in a batch.
+                ExistingVersions.Set(s, Arg("--existing"));
+                var info = InstallerAnalyzer.Analyze(input);
+                InstallerAnalyzer.ApplyTo(s, info);
+                foreach (var n in info.Notes) Console.WriteLine("  - " + n);
+            }
+            if (Arg("--company") is string buildCompany) s.CompanyName = buildCompany;
+            if (Arg("--mode") is string buildMode) s.DeployMode = DeployModes.Normalize(buildMode);
+            if (project) ExistingVersions.Set(s, Arg("--existing"));
+            if (PerUserCopies.Normalize(Arg("--peruser")) is string buildPerUser) s.PerUserCopies = buildPerUser;
+            if (HasArg("--reinstall"))
+            {
+                s.ForceReinstall = true;
+                if (string.IsNullOrWhiteSpace(s.ReinstallRound)) s.ReinstallRound = ScriptGenerator.NewReinstallRound();
+            }
+            var outDir = Arg("--out");
+            if (!string.IsNullOrWhiteSpace(outDir)) s.OutputRoot = outDir;
+            var r = PackageBuilder.BuildAsync(s, HasArg("--native"), CancellationToken.None).GetAwaiter().GetResult();
+            Console.WriteLine();
+            Console.WriteLine(T("Cli_Result", r.PackageFolder, r.IntuneWinFile, r.DetectionScript, r.InstallCommand, r.UninstallCommand));
+            return 0;
+        }
+
+        /// <summary>
+        /// --status &lt;package folder|project.json|app id&gt;: what Intune says about a published app, as JSON: its assignments,
+        /// supersedence, how many devices have it and where it failed. Read with the connection of this computer.
+        /// Exit codes: 0 read, 1 could not be read, 2 wrong usage, never published or not connected.
+        /// </summary>
+        private static int CliStatus()
+        {
+            string target = Arg("--status");
+            if (string.IsNullOrWhiteSpace(target)) { Console.WriteLine(T("Cli_StatusUsage")); return 2; }
+            if (IntuneAppStatus.AppIdOf(target) is not string id) { Console.WriteLine(T("Cli_StatusNotPublished", target)); return 2; }
+            if (IntuneConnection.NeedsSetup || !IntuneConnection.IsSignedIn) { Console.WriteLine(T("Batch_PublishNotConnected")); return 2; }
+            var status = IntuneAppStatus.GetAsync(id, CancellationToken.None).GetAwaiter().GetResult();
+            WriteCliOutput(System.Text.Json.JsonSerializer.Serialize(IntuneAppStatus.Report(status), Json.Options));
+            return 0;
+        }
+
         private static int CliAnalyze()
         {
             string target = Arg("--analyze");
             if (string.IsNullOrWhiteSpace(target) || !File.Exists(target))
             {
-                Console.WriteLine("Usage: --analyze <installer.msi|installer.exe> [--out <file>]");
+                Console.WriteLine(T("Cli_AnalyzeUsage"));
                 return 2;
             }
             var info = InstallerAnalyzer.Analyze(target);

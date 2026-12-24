@@ -40,7 +40,7 @@ namespace J365.IntunePSApp.Core
         public string IfExists { get; set; } = "Update";
         /// <summary>With Supersede: Update or Replace (see <see cref="Core.PublishOptions.SupersedenceType"/>).</summary>
         public string SupersedenceType { get; set; } = "Update";
-        /// <summary>none | available | required (only for apps the publication creates; an updated app keeps its assignments).</summary>
+        /// <summary>none | available | required | uninstall (only for apps the publication creates; an updated app keeps its assignments).</summary>
         public string AssignIntent { get; set; } = "none";
         /// <summary>AllUsers | AllDevices | Group</summary>
         public string AssignTo { get; set; } = "AllUsers";
@@ -65,6 +65,30 @@ namespace J365.IntunePSApp.Core
             DeployMode = DeployModes.Normalize(c?.DeployMode),
         };
 
+        public BatchOptions Copy() => (BatchOptions)MemberwiseClone();
+
+        /// <summary>The choices of a kit over these. What the kit does not say stays; its values were checked when it was loaded.</summary>
+        public void Apply(BatchManifest kit)
+        {
+            if (kit == null) return;
+            if (!string.IsNullOrWhiteSpace(kit.CompanyName)) CompanyName = kit.CompanyName;
+            if (!string.IsNullOrWhiteSpace(kit.Owner)) Owner = kit.Owner;
+            if (!string.IsNullOrWhiteSpace(kit.DeployMode)) DeployMode = DeployModes.Normalize(kit.DeployMode);
+            if (Core.ExistingVersions.Normalize(kit.ExistingVersions) is string existing) ExistingVersions = existing;
+            if (Core.PerUserCopies.Normalize(kit.PerUserCopies) is string perUser) PerUserCopies = perUser;
+            ForceReinstall = kit.ForceReinstall;
+            SignScripts = kit.SignScripts;
+            if (kit.Publish) Publish = true;
+            if (Choice(kit.IfExists, CommandLine.ExistingApps) is string ifExists) IfExists = ifExists;
+            if (Choice(kit.SupersedenceType, CommandLine.SupersedenceTypes) is string supersedence) SupersedenceType = supersedence;
+            if (Choice(kit.AssignIntent, CommandLine.Intents) is string intent) AssignIntent = intent;
+            if (!string.IsNullOrWhiteSpace(kit.GroupId)) GroupId = kit.GroupId.Trim();
+            // A kit written by hand with a group and no target means the group.
+            if (Choice(kit.AssignTo, CommandLine.Targets) is string target) AssignTo = target;
+            else if (GroupId.Length > 0) AssignTo = "Group";
+            if (!string.IsNullOrWhiteSpace(kit.ExcludeGroupId)) ExcludeGroupId = kit.ExcludeGroupId.Trim();
+        }
+
         /// <summary>
         /// A choice typed on the command line in any case ("supersede", "createnew") as the name the publication knows; null
         /// when it is none of them.
@@ -79,8 +103,9 @@ namespace J365.IntunePSApp.Core
             ClientId = IntuneConnection.ClientId,
             IfExists = Choice(IfExists, "CreateNew", "Fail", "Supersede") ?? "Update",
             SupersedenceType = Choice(SupersedenceType, "Replace") ?? "Update",
-            AssignIntent = AssignIntent is "available" or "required" or "uninstall" ? AssignIntent : "none",
-            AssignTo = AssignTo is "AllDevices" or "Group" ? AssignTo : "AllUsers",
+            // What is not known goes as it is, for IntunePublisher.Check to refuse.
+            AssignIntent = Choice(AssignIntent, CommandLine.Intents) ?? AssignIntent ?? "",
+            AssignTo = Choice(AssignTo, CommandLine.Targets) ?? AssignTo ?? "",
             GroupId = (GroupId ?? "").Trim(),
             ExcludeGroupId = (ExcludeGroupId ?? "").Trim(),
             CertificateThumbprint = certificate ? IntuneConnection.CertificateThumbprint : ""
@@ -513,11 +538,7 @@ namespace J365.IntunePSApp.Core
         /// <summary>The batch as RFC 4180 CSV text (ready for Excel or tickets).</summary>
         public static string CsvReport(IEnumerable<BatchItem> items)
         {
-            static string Csv(string text)
-            {
-                string s = Regex.Replace(text ?? "", @"[\r\n]+", " ").Trim();
-                return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-            }
+            static string Csv(string text) => TextFiles.CsvField(text);
             var sb = new StringBuilder();
             sb.AppendLine(string.Join(",", (T("Batch_ReportHeader") ?? "").Split('\t').Select(Csv)));
             foreach (var i in items ?? Enumerable.Empty<BatchItem>())
@@ -551,12 +572,27 @@ namespace J365.IntunePSApp.Core
             Json.Save(path, manifest);
         }
 
-        /// <summary>Loads a reusable batch kit (.j365batch.json).</summary>
+        /// <summary>
+        /// Loads a reusable batch kit (.j365batch.json). A value nobody knows (a kit written by hand) stops here with its
+        /// name, instead of becoming another choice: an unknown target used to be everyone.
+        /// </summary>
         public static BatchManifest LoadManifest(string path)
         {
             var m = System.Text.Json.JsonSerializer.Deserialize<BatchManifest>(File.ReadAllText(path, Encoding.UTF8), Json.Options)
                     ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
             m.Apps ??= new List<string>();
+            void Known(string name, string value, string[] choices, string[] alsoAccepted = null)
+            {
+                if (!string.IsNullOrWhiteSpace(value) && BatchOptions.Choice(value, choices.Concat(alsoAccepted ?? Array.Empty<string>()).ToArray()) == null)
+                    throw new InvalidDataException(T("Batch_KitValue", name, value, string.Join(" | ", choices)));
+            }
+            Known(nameof(m.DeployMode), m.DeployMode, DeployModes.All, CommandLine.OldModes);
+            Known(nameof(m.ExistingVersions), m.ExistingVersions, ExistingVersions.All);
+            Known(nameof(m.PerUserCopies), m.PerUserCopies, PerUserCopies.All);
+            Known(nameof(m.IfExists), m.IfExists, CommandLine.ExistingApps);
+            Known(nameof(m.SupersedenceType), m.SupersedenceType, CommandLine.SupersedenceTypes);
+            Known(nameof(m.AssignIntent), m.AssignIntent, CommandLine.Intents);
+            Known(nameof(m.AssignTo), m.AssignTo, CommandLine.Targets);
             return m;
         }
     }

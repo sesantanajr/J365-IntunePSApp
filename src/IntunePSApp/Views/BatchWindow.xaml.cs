@@ -31,9 +31,11 @@ namespace J365.IntunePSApp.Views
         private CancellationTokenSource _signInCts;
         /// <summary>Every application comes from the Microsoft Store: nothing to build, the window publishes them.</summary>
         private readonly bool _storeOnly;
-        /// <summary>Choices of a loaded kit that have no control in this window: kept, so the run and a saved kit keep them.</summary>
-        private readonly bool _signScripts;
-        private readonly string _excludeGroupId = "", _supersedenceType = "";
+        /// <summary>
+        /// The choices the window started with (the company defaults and the loaded kit). Those with no control here are kept,
+        /// so the run and a saved kit keep them.
+        /// </summary>
+        private readonly BatchOptions _start;
 
         /// <summary>Applications whose package was generated (and published, when asked): the catalog takes them out of its selection.</summary>
         public IReadOnlyList<CatalogApp> Built => _items.Where(i => i.Succeeded).Select(i => i.App).ToList();
@@ -49,19 +51,8 @@ namespace J365.IntunePSApp.Views
             Items.ItemsSource = _items;
             _storeOnly = _items.Count > 0 && _items.All(i => i.App?.IsStore == true);
 
-            var o = BatchOptions.FromConfig(cfg);
-            if (preset != null)
-            {
-                if (!string.IsNullOrWhiteSpace(preset.CompanyName)) o.CompanyName = preset.CompanyName;
-                if (!string.IsNullOrWhiteSpace(preset.Owner)) o.Owner = preset.Owner;
-                if (DeployModes.IsKnown(preset.DeployMode)) o.DeployMode = DeployModes.Normalize(preset.DeployMode);
-                if (Core.ExistingVersions.Normalize(preset.ExistingVersions) is string ev) o.ExistingVersions = ev;
-                o.ForceReinstall = preset.ForceReinstall;
-                if (BatchOptions.Choice(preset.IfExists, "Update", "Supersede", "CreateNew", "Fail") is string ifExists) o.IfExists = ifExists;
-                _signScripts = preset.SignScripts;
-                _excludeGroupId = (preset.ExcludeGroupId ?? "").Trim();
-                _supersedenceType = (preset.SupersedenceType ?? "").Trim();
-            }
+            var o = _start = BatchOptions.FromConfig(cfg);
+            o.Apply(preset);
             TxtCompany.Text = o.CompanyName;
             TxtOwner.Text = o.Owner ?? "";
             Ui.BindGroupPresets(TxtGroup);
@@ -69,17 +60,13 @@ namespace J365.IntunePSApp.Views
             SelectTag(CmbExisting, o.ExistingVersions ?? Core.ExistingVersions.Of(cfg));
             ChkReinstall.IsChecked = o.ForceReinstall;
             SelectTag(CmbIfExists, o.IfExists);
-            SelectTag(CmbAssign, "none|AllUsers");
-            if (preset != null)
-            {
-                // The publication of the kit: its assignment (uninstall ones included) and its group.
-                string assign = (preset.AssignIntent ?? "").Trim() + "|" + (preset.AssignTo ?? "").Trim();
-                if (assign is "uninstall|Group" or "uninstall|AllDevices" && !CmbAssign.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == assign))
-                    CmbAssign.Items.Add(new ComboBoxItem { Tag = assign, Content = T(assign == "uninstall|Group" ? "Publish_AssignUninstallGroup" : "Publish_AssignUninstallDevices") });
-                if (CmbAssign.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == assign)) SelectTag(CmbAssign, assign);
-                if (!string.IsNullOrWhiteSpace(preset.GroupId)) TxtGroup.Text = preset.GroupId.Trim();
-                if (preset.Publish) ChkPublish.IsChecked = true;
-            }
+            // The publication of the kit: an assignment that is not in the list (uninstall ones) joins it, never becomes another.
+            string assign = o.AssignIntent == "none" ? "none|AllUsers" : o.AssignIntent + "|" + o.AssignTo;
+            if (!CmbAssign.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == assign))
+                CmbAssign.Items.Add(new ComboBoxItem { Tag = assign, Content = PublishTexts.AssignmentLabel(new PublishOptions { AssignIntent = o.AssignIntent, AssignTo = o.AssignTo }).TrimEnd(':', ' ') });
+            SelectTag(CmbAssign, assign);
+            TxtGroup.Text = o.GroupId;
+            if (o.Publish) ChkPublish.IsChecked = true;
             if (_storeOnly)
             {
                 ChkPublish.IsChecked = true;
@@ -201,22 +188,18 @@ namespace J365.IntunePSApp.Views
         private BatchOptions Options()
         {
             var assign = TagOf(CmbAssign).Split('|');
-            return new BatchOptions
-            {
-                CompanyName = TxtCompany.Text.Trim(),
-                Owner = TxtOwner.Text.Trim(),
-                DeployMode = DeployModes.Normalize(TagOf(CmbMode)),
-                ExistingVersions = Core.ExistingVersions.Normalize(TagOf(CmbExisting)),
-                ForceReinstall = ChkReinstall.IsChecked == true,
-                Publish = ChkPublish.IsChecked == true,
-                IfExists = TagOf(CmbIfExists),
-                AssignIntent = assign[0],
-                AssignTo = assign.Length > 1 ? assign[1] : "AllUsers",
-                GroupId = Ui.ExtractGroupId(TxtGroup.Text),
-                SignScripts = _signScripts,
-                ExcludeGroupId = _excludeGroupId,
-                SupersedenceType = string.IsNullOrEmpty(_supersedenceType) ? "Update" : _supersedenceType,
-            };
+            var o = _start.Copy();
+            o.CompanyName = TxtCompany.Text.Trim();
+            o.Owner = TxtOwner.Text.Trim();
+            o.DeployMode = DeployModes.Normalize(TagOf(CmbMode));
+            o.ExistingVersions = Core.ExistingVersions.Normalize(TagOf(CmbExisting));
+            o.ForceReinstall = ChkReinstall.IsChecked == true;
+            o.Publish = ChkPublish.IsChecked == true;
+            o.IfExists = TagOf(CmbIfExists);
+            o.AssignIntent = assign[0];
+            o.AssignTo = assign[1];
+            o.GroupId = Ui.ExtractGroupId(TxtGroup.Text);
+            return o;
         }
 
         /// <summary>
@@ -240,11 +223,13 @@ namespace J365.IntunePSApp.Views
             if (!IntuneConnection.IsSignedIn || IntuneConnection.NeedsSetup) { Ui.Warn(T("Batch_PublishNotConnected")); return false; }
             if (IntuneSubscription.Blocks) { Ui.Warn(T("Ed_PublishCalloutNoPlan", IntuneConnection.Account, IntuneConnection.TenantLabel)); return false; }
             if (await Task.Run(() => PowerShellPolicy.IsRestricted)) { Ui.Warn(T("Err_PowerShellRestricted")); return false; }
-            if (IntunePublisher.Check(o.PublishOptions(IntuneConnection.UsesCertificate)) is string problem) { Ui.Warn(T(problem)); return false; }
+            var publication = o.PublishOptions(IntuneConnection.UsesCertificate);
+            if (IntunePublisher.Check(publication) is string problem) { Ui.Warn(T(problem)); return false; }
             int count = _items.Count(i => !i.Succeeded && i.Installer != null);
-            string assignment = (CmbAssign.SelectedItem as ComboBoxItem)?.Content as string ?? "";
             string ifExists = (CmbIfExists.SelectedItem as ComboBoxItem)?.Content as string ?? "";
-            return Ui.Confirm(T("Batch_ConfirmPublish", count, IntuneConnection.TenantLabel, assignment, ifExists), T("Batch_PublishNow"), T("Common_Cancel"),
+            // What the kit chose and the window does not show is said here: the excluded group and an earlier app uninstalled first.
+            if (o.IfExists == "Supersede" && o.SupersedenceType == "Replace") ifExists += "\n" + T("Publish_SupersedeReplace");
+            return Ui.Confirm(T("Batch_ConfirmPublish", count, IntuneConnection.TenantLabel, PublishTexts.AssignmentLabel(publication), ifExists), T("Batch_PublishNow"), T("Common_Cancel"),
                 danger: o.AssignIntent is "required" or "uninstall");
         }
 

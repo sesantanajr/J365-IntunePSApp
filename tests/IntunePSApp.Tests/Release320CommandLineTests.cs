@@ -1,0 +1,320 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using J365.IntunePSApp.Core;
+using J365.IntunePSApp.Localization;
+using Xunit;
+
+namespace J365.IntunePSApp.Tests;
+
+/// <summary>3.2.0: a command line (and a kit) does what it says or stops with the reason; nothing is ignored in silence.</summary>
+public class Release320CommandLineTests
+{
+    private const string Pilot = "11111111-2222-3333-4444-555555555555";
+    private const string Excluded = "99999999-8888-7777-6666-555555555555";
+
+    private static string Problem(params string[] args) => CommandLine.Problem(CommandLine.Normalize(args));
+
+    [Theory]
+    [InlineData("--batch", "7zip.7zip", "--asign-to", "Group")]          // a typing mistake
+    [InlineData("--batch", "7zip.7zip", "--quiet")]                      // exists, and this command does not use it
+    [InlineData("--build", "app.msi", "--publish")]
+    [InlineData("--batch", "7zip.7zip", "--company", "--mode", "Silent")] // the value is missing
+    [InlineData("--build", "app.msi", "--out")]
+    [InlineData("--build", "app.msi", "extra.msi")]
+    [InlineData("--audit", "C:\\Pkg", "--mode", "Silent")]
+    public void What_a_command_does_not_know_is_refused_with_its_name(params string[] args) => Lang.With("en", () =>
+    {
+        string problem = Problem(args);
+        Assert.NotNull(problem);
+        string culprit = args.Contains("extra.msi") ? "extra.msi" : args.Contains("--company") ? "--company" : args[2];
+        Assert.Contains(culprit, problem);
+    });
+
+    [Theory]
+    [InlineData("--batch", "7zip.7zip", "--mode", "Silent", "--company", "Contoso", "--existing", "RemoveAll", "--peruser", "AllUsers", "--reinstall", "--out", "C:\\Out", "--native", "--publish",
+        "--if-exists", "Supersede", "--supersedence", "Replace", "--assign", "required", "--assign-to", "Group", "--group", Pilot, "--exclude-group", Excluded, "--lang", "en")]
+    [InlineData("--build", "project.json", "--mode", "Notify", "--reinstall", "--out", "C:\\Out", "--native")]
+    [InlineData("--analyze", "app.exe", "--out", "a.json")]
+    [InlineData("--audit", "C:\\Pkg", "--user", "--out", "a.json")]
+    [InlineData("--catalog-search", "notepad++", "--out", "a.json")]
+    [InlineData("--sandbox", "C:\\Pkg")]
+    [InlineData("--install", "--desktop-shortcut", "--quiet")]
+    [InlineData("--uninstall", "--purge", "--quiet")]
+    [InlineData("--update", "--check")]
+    [InlineData("--update-catalog", "--force")]
+    [InlineData("--setup")]
+    [InlineData("--version")]
+    [InlineData("--help")]
+    [InlineData("/?")]
+    public void Every_documented_command_is_accepted(params string[] args)
+    {
+        Assert.Null(Problem(args));
+        Assert.Equal(args[0], CommandLine.Command(CommandLine.Normalize(args)));
+    }
+
+    [Fact]
+    public void The_window_opens_with_its_own_options_and_never_stops_at_one()
+    {
+        Assert.Null(CommandLine.Command(new[] { "C:\\Apps\\project.json", "--no-update" }));
+        Assert.Null(CommandLine.Command(new[] { "--snapshot", "C:\\Out", "--theme", "Dark" }));
+        Assert.Null(CommandLine.Command(Array.Empty<string>()));
+        // A value that looks like a command is not one.
+        Assert.Equal("--catalog-search", CommandLine.Command(new[] { "--catalog-search", "setup" }));
+    }
+
+    [Fact]
+    public void The_options_of_the_first_README_keep_working()
+    {
+        // The README of 3.0.10 and 3.1.0 documented these names, which the application never read: the packages went to the
+        // default folder and nothing was reinstalled.
+        Assert.Equal(new[] { "--build", "a.exe", "--out", "C:\\Out", "--existing", "RemoveAll", "--reinstall" },
+            CommandLine.Normalize(new[] { "--build", "a.exe", "--output", "C:\\Out", "--remove-previous", "any", "--reinstall-mark" }));
+        Assert.Equal(new[] { "--build", "a.exe", "--existing", "KeepNewer" }, CommandLine.Normalize(new[] { "--build", "a.exe", "--remove-previous", "older" }));
+        Assert.Equal(new[] { "--build", "a.exe", "--out", "C:\\Out" }, CommandLine.Normalize(new[] { "--build", "a.exe", "--OUT=C:\\Out" }));
+        // Only an option is split at the "=": a value keeps it.
+        Assert.Equal(new[] { "--build", "a.exe", "--company", "a=b" }, CommandLine.Normalize(new[] { "--build", "a.exe", "--company", "a=b" }));
+    }
+
+    [Fact]
+    public void A_list_written_without_quotes_in_PowerShell_keeps_every_application()
+    {
+        // PowerShell passes 7zip.7zip,Google.Chrome without quotes as two arguments: only the first was packaged.
+        Assert.Equal(new[] { "--batch", "7zip.7zip,Google.Chrome,Mozilla.Firefox", "--native" },
+            CommandLine.Normalize(new[] { "--batch", "7zip.7zip", "Google.Chrome,", "Mozilla.Firefox", "--native" }));
+    }
+
+    // ------------------------------------------------------------------ who gets the app
+
+    private static (BatchOptions O, string Problem) Batch(params string[] args)
+    {
+        var o = new BatchOptions();
+        string problem = CommandLine.Apply(o, CommandLine.Normalize(new[] { "--batch", "7zip.7zip", "--publish" }.Concat(args)));
+        return (o, problem);
+    }
+
+    [Theory]
+    [InlineData("group")]
+    [InlineData("GROUP")]
+    [InlineData("Group")]
+    public void An_assignment_to_a_group_in_any_case_never_reaches_everyone(string assignTo)
+    {
+        var (o, problem) = Batch("--assign", "Required", "--assign-to", assignTo, "--group", Pilot);
+        Assert.Null(problem);
+        var po = o.PublishOptions(certificate: false);
+        Assert.Equal("required", po.AssignIntent);
+        Assert.Equal("Group", po.AssignTo);
+        Assert.Equal(Pilot, po.GroupId);
+    }
+
+    [Fact]
+    public void A_group_without_a_target_is_the_target_and_with_another_one_is_a_mistake()
+    {
+        var (o, problem) = Batch("--assign", "required", "--group", Pilot);
+        Assert.Null(problem);
+        Assert.Equal("Group", o.PublishOptions(false).AssignTo);
+        Assert.NotNull(Batch("--assign", "required", "--assign-to", "AllUsers", "--group", Pilot).Problem);
+        Assert.NotNull(Batch("--assign", "required", "--assign-to", "Group").Problem);
+        Assert.NotNull(Batch("--assign", "required", "--group", "pilots").Problem);
+        // A group and nobody to assign to it: the assignment was forgotten.
+        Assert.NotNull(Batch("--group", Pilot).Problem);
+    }
+
+    [Theory]
+    [InlineData("--assign", "obrigatorio")]
+    [InlineData("--assign-to", "Grupo")]
+    [InlineData("--if-exists", "replace")]
+    [InlineData("--supersedence", "x")]
+    [InlineData("--mode", "Loud")]
+    [InlineData("--existing", "x")]
+    [InlineData("--peruser", "x")]
+    public void A_choice_that_does_not_exist_is_refused_with_the_ones_that_do(string option, string value) => Lang.With("en", () =>
+    {
+        string problem = Batch(option, value).Problem;
+        Assert.Contains(option, problem);
+        Assert.Contains(value, problem);
+        Assert.Matches(option switch { "--assign" => "uninstall", "--assign-to" => "AllDevices", "--if-exists" => "Supersede", "--supersedence" => "Replace", "--mode" => "Notify", "--existing" => "KeepNewer", _ => "ActiveUser" }, problem);
+    });
+
+    [Fact]
+    public void An_unknown_target_is_never_everyone()
+    {
+        foreach (var target in new[] { "Grupo", "", null, "all users " })
+        {
+            var po = new BatchOptions { AssignIntent = "required", AssignTo = target, GroupId = "" }.PublishOptions(false);
+            po.TenantId = "contoso.onmicrosoft.com";
+            po.ClientId = Pilot;
+            Assert.NotNull(IntunePublisher.Check(po));
+        }
+        var unknown = new BatchOptions { AssignIntent = "mandatory" }.PublishOptions(false);
+        unknown.TenantId = "contoso.onmicrosoft.com";
+        unknown.ClientId = Pilot;
+        Assert.NotNull(IntunePublisher.Check(unknown));
+    }
+
+    [Fact]
+    public void The_excluded_group_of_the_command_line_reaches_the_publication()
+    {
+        var (o, problem) = Batch("--assign", "available", "--exclude-group", Excluded);
+        Assert.Null(problem);
+        Assert.Equal(Excluded, o.PublishOptions(false).ExcludeGroupId);
+        Assert.NotNull(Batch("--assign", "available", "--exclude-group", "interns").Problem);
+    }
+
+    // ------------------------------------------------------------------ kits
+
+    private static BatchManifest Kit(TempFolder tmp, string fields)
+        => BatchPackager.LoadManifest(tmp.File("kit.j365batch.json", "{ \"Apps\": [\"7zip.7zip\"], \"Publish\": true, " + fields + " }"));
+
+    [Fact]
+    public void A_kit_written_by_hand_says_the_same_in_any_case()
+    {
+        using var tmp = new TempFolder();
+        var o = new BatchOptions();
+        o.Apply(Kit(tmp, $"\"AssignIntent\": \"Required\", \"AssignTo\": \"group\", \"GroupId\": \"{Pilot}\", \"IfExists\": \"supersede\", \"SupersedenceType\": \"replace\", \"PerUserCopies\": \"allusers\", \"ExcludeGroupId\": \"{Excluded}\""));
+        var po = o.PublishOptions(false);
+        Assert.Equal(("required", "Group", Pilot, "Supersede", "Replace", Excluded), (po.AssignIntent, po.AssignTo, po.GroupId, po.IfExists, po.SupersedenceType, po.ExcludeGroupId));
+        Assert.Equal("AllUsers", o.PerUserCopies);
+        // A group and no target: the group.
+        o = new BatchOptions();
+        o.Apply(Kit(tmp, $"\"AssignIntent\": \"required\", \"GroupId\": \"{Pilot}\""));
+        Assert.Equal("Group", o.PublishOptions(false).AssignTo);
+    }
+
+    [Theory]
+    [InlineData("\"AssignTo\": \"Grupo\"", "AssignTo")]
+    [InlineData("\"AssignIntent\": \"obrigatorio\"", "AssignIntent")]
+    [InlineData("\"IfExists\": \"Overwrite\"", "IfExists")]
+    [InlineData("\"DeployMode\": \"Loud\"", "DeployMode")]
+    [InlineData("\"ExistingVersions\": \"x\"", "ExistingVersions")]
+    public void A_kit_with_a_value_that_does_not_exist_is_refused_with_its_name(string field, string name)
+    {
+        using var tmp = new TempFolder();
+        var ex = Assert.Throws<InvalidDataException>(() => Kit(tmp, field));
+        Assert.Contains(name, ex.Message);
+    }
+
+    [Fact]
+    public void A_kit_opened_in_the_window_keeps_everything_it_says()
+    {
+        // The window has no control for some choices of a kit (the copies of each user were lost there).
+        using var tmp = new TempFolder();
+        var o = new BatchOptions();
+        o.Apply(Kit(tmp, $"\"PerUserCopies\": \"AllUsers\", \"SignScripts\": true, \"SupersedenceType\": \"Replace\", \"AssignIntent\": \"uninstall\", \"AssignTo\": \"AllUsers\", \"ExcludeGroupId\": \"{Excluded}\", \"Owner\": \"IT\""));
+        o.OutputRoot = "C:\\Out";
+        o.NativePackager = true;
+        o.ReinstallRound = "r1";
+        var copy = o.Copy();
+        Assert.NotSame(o, copy);
+        foreach (var p in typeof(BatchOptions).GetProperties().Where(p => p.CanWrite)) Assert.Equal(p.GetValue(o), p.GetValue(copy));
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("pt-BR")]
+    public void The_confirmation_says_who_gets_the_app_and_who_does_not(string language) => Lang.With(language, () =>
+    {
+        var labels = (from intent in CommandLine.Intents
+                      from target in CommandLine.Targets
+                      where intent != "none" && !(intent == "available" && target == "AllDevices")
+                      select PublishTexts.AssignmentLabel(new PublishOptions { AssignIntent = intent, AssignTo = target, GroupId = Pilot, ExcludeGroupId = Excluded })).ToList();
+        Assert.Equal(8, labels.Distinct().Count());
+        Assert.All(labels, l => Assert.Contains(Excluded, l));
+        Assert.Equal(3, labels.Count(l => l.Contains(Pilot)));
+        string none = PublishTexts.AssignmentLabel(new PublishOptions { AssignIntent = "none", ExcludeGroupId = Excluded });
+        Assert.Equal(Loc.T("Publish_AssignNone"), none);
+    });
+
+    [Fact]
+    public void A_group_cannot_be_included_and_excluded_at_once()
+    {
+        var o = new PublishOptions { TenantId = "contoso.onmicrosoft.com", ClientId = Pilot, AssignIntent = "required", AssignTo = "Group", GroupId = Pilot, ExcludeGroupId = Pilot.ToUpperInvariant() };
+        Assert.Equal("Publish_SameGroup", IntunePublisher.Check(o));
+        o.ExcludeGroupId = Excluded;
+        Assert.Null(IntunePublisher.Check(o));
+    }
+
+    // ------------------------------------------------------------------ --status
+
+    [Fact]
+    public void Status_finds_the_app_of_a_package_or_takes_its_id()
+    {
+        using var tmp = new TempFolder();
+        string package = Path.Combine(tmp.Path, "App_1.0");
+        Directory.CreateDirectory(Path.Combine(package, PackageLayout.IntuneDir));
+        Assert.Null(IntuneAppStatus.AppIdOf(package));   // never published
+        Assert.Null(IntuneAppStatus.AppIdOf(Path.Combine(tmp.Path, "nothing here")));
+        Assert.Null(IntuneAppStatus.AppIdOf(null));
+        File.WriteAllText(Path.Combine(package, PackageLayout.IntuneDir, IntunePublisher.ResultFileName), "{ \"status\": \"published\", \"appId\": \"" + Pilot + "\" }");
+        File.WriteAllText(Path.Combine(package, "project.json"), "{}");
+        Assert.Equal(Pilot, IntuneAppStatus.AppIdOf(package));
+        Assert.Equal(Pilot, IntuneAppStatus.AppIdOf(Path.Combine(package, "project.json")));
+        Assert.Equal(Pilot, IntuneAppStatus.AppIdOf(" " + Pilot.ToUpperInvariant() + " "));
+        Assert.Null(Problem("--status", package, "--out", "status.json"));
+    }
+
+    [Fact]
+    public void Status_is_a_report_a_pipeline_can_read()
+    {
+        var d = new AppDeployment { AppId = Pilot, Name = "7-Zip", Version = "26.00", PublishingState = "published", AssignmentsRead = true, ReportRead = true, Total = 4 };
+        d.Assignments.Add("Required: pilot");
+        d.Relations.Add(new AppRelation { Id = Excluded, Name = "7-Zip", Version = "25.01", Supersedes = true, Type = "update" });
+        d.Devices.Add(new DeviceInstallStatus { Device = "PC-1", Outcome = InstallOutcome.Installed });
+        d.Devices.Add(new DeviceInstallStatus { Device = "PC-2", Outcome = InstallOutcome.Installed });
+        d.Devices.Add(new DeviceInstallStatus { Device = "PC-3", Outcome = InstallOutcome.Pending });
+        d.Devices.Add(new DeviceInstallStatus { Device = "PC-4", User = "ana@contoso.com", Outcome = InstallOutcome.Failed, ErrorCode = "0x87D1041C" });
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(IntuneAppStatus.Report(d), Json.Options))!;
+        Assert.Equal(Pilot, (string)json["appId"]);
+        Assert.Equal("7-Zip", (string)json["name"]);
+        Assert.Equal((4, 2, 1, 1, 0), ((int)json["devices"]!["total"], (int)json["devices"]!["installed"], (int)json["devices"]!["pending"], (int)json["devices"]!["failed"], (int)json["devices"]!["notApplicable"]));
+        Assert.Equal("25.01", (string)json["supersedes"]![0]!["version"]);
+        Assert.Empty(json["supersededBy"]!.AsArray());
+        var failure = json["failures"]!.AsArray().Single()!;
+        Assert.Equal(("PC-4", "0x87D1041C"), ((string)failure["device"], (string)failure["errorCode"]));
+        Assert.NotEmpty((string)failure["hint"]);
+        // A report Intune did not give is null, not a count of zero devices.
+        d.ReportRead = false;
+        d.ReportProblem = "HTTP 403";
+        json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(IntuneAppStatus.Report(d), Json.Options))!;
+        Assert.Null(json["devices"]);
+        Assert.Equal("HTTP 403", (string)json["reportProblem"]);
+    }
+
+    [Theory]
+    [InlineData("=HYPERLINK(\"http://x\",\"y\")", "\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\"")]
+    [InlineData("@SUM(1)", "'@SUM(1)")]
+    [InlineData("+1", "'+1")]
+    [InlineData("-cmd", "'-cmd")]
+    [InlineData("PC-01", "PC-01")]
+    [InlineData("a;b", "\"a;b\"")]
+    [InlineData("two\r\nlines", "two lines")]
+    [InlineData(null, "")]
+    public void A_report_opened_in_a_spreadsheet_runs_no_formula(string value, string field)
+    {
+        // The names of devices and users come from the tenant: a spreadsheet runs a cell that starts with = + - or @.
+        Assert.Equal(field, TextFiles.CsvField(value));
+    }
+
+    // ------------------------------------------------------------------ the help tells the truth
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("pt-BR")]
+    public void The_help_and_the_documents_only_name_options_that_exist(string language) => Lang.With(language, () =>
+    {
+        string help = Loc.Instance["Cli_Help"];
+        foreach (var command in CommandLine.Commands.Keys.Where(c => c.StartsWith("--", StringComparison.Ordinal)))
+        {
+            Assert.Contains(command, help);
+            foreach (var option in CommandLine.Commands[command]) Assert.Contains(option, help + Loc.Instance["Cli_BatchUsage"]);
+        }
+        var known = CommandLine.Commands.Keys.Concat(CommandLine.Commands.Values.SelectMany(o => o)).Concat(CommandLine.Global).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var texts = new[] { ("the help", help), ("the usage", Loc.Instance["Cli_BatchUsage"] + Loc.Instance["Cli_BuildUsage"]) }.ToList();
+        foreach (var file in Directory.GetFiles(Path.Combine(Repo.Root, "docs"), "*.md", SearchOption.AllDirectories).Concat(Directory.GetFiles(Repo.Root, "README*.md")))
+            texts.Add((Path.GetFileName(file), string.Join("\n", File.ReadAllLines(file).Where(l => l.Contains("IntunePSApp.exe", StringComparison.Ordinal) || l.Contains("<code>--", StringComparison.Ordinal) || Regex.IsMatch(l, @"^\s*- `--|^\s+--")))));
+        foreach (var (name, text) in texts)
+            foreach (Match m in Regex.Matches(text, @"(?<![\w-])--[a-z][a-z-]+"))
+                Assert.True(known.Contains(m.Value), $"{name} names {m.Value}, which does not exist.");
+    });
+}

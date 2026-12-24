@@ -449,6 +449,17 @@ namespace J365.IntunePSApp.Core
         }
 
         public static void Write(string path, string text, bool bom) => File.WriteAllText(path, text, bom ? Utf8Bom : Utf8NoBom);
+
+        /// <summary>
+        /// A value as one field of a CSV file (RFC 4180, one line). A value that a spreadsheet would run as a formula
+        /// (= + - @ at the start: the name of a device or of a user can be anything) gets an apostrophe before it.
+        /// </summary>
+        public static string CsvField(string value)
+        {
+            string s = Regex.Replace(value ?? "", @"[\r\n]+", " ").Trim();
+            if (s.Length > 1 && s[0] is '=' or '+' or '-' or '@') s = "'" + s;
+            return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+        }
     }
 
     public static class Names

@@ -65,7 +65,14 @@ Runs rules `J365-SEC001` through `J365-SEC007` across a `.ps1` file or package f
 ```powershell
 J365.IntunePSApp.exe --audit "C:\Packages\Contoso_App_1.0" --out "C:\Temp\audit.json"
 ```
-Exit code `1` if any `Error`-severity finding matches (ideal as a CI pull-request gate). Add `--user` for user-context scripts.
+Exit code `1` if any `Error`-severity finding matches. Add `--user` for user-context scripts.
+
+As a CI pull-request gate, end the line with `| Out-Host`: PowerShell does not wait for a program that has a window, and without the pipe the step would pass before the audit ends.
+
+```powershell
+J365.IntunePSApp.exe --audit "C:\Packages" --out "audit.json" | Out-Host
+exit $LASTEXITCODE
+```
 
 ### 5. Search the Catalog (`--catalog-search`)
 ```powershell

@@ -224,10 +224,10 @@ J365.IntunePSApp.exe --analyze "C:\Instaladores\7z2409-x64.msi"
 J365.IntunePSApp.exe --catalog-search "Notepad++"
 
 # Gera o pacote sem interface a partir de um instalador ou projeto .j365
-J365.IntunePSApp.exe --build "C:\Instaladores\app.exe" --output "C:\Saida\App" --remove-previous any --reinstall-mark
+J365.IntunePSApp.exe --build "C:\Instaladores\app.exe" --out "C:\Saida\App" --existing RemoveAll --reinstall
 
 # Processa (e opcionalmente publica) um kit de lote .j365batch.json
-J365.IntunePSApp.exe --batch "@C:\Kits\padrao-corporativo.j365batch.json" --output "C:\Saida"
+J365.IntunePSApp.exe --batch "@C:\Kits\padrao-corporativo.j365batch.json" --out "C:\Saida"
 
 # Executa auditoria estática de segurança para contexto SYSTEM/Intune em scripts PS1
 J365.IntunePSApp.exe --audit "C:\Saida\App\Source"
