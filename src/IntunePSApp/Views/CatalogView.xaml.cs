@@ -291,7 +291,7 @@ namespace J365.IntunePSApp.Views
 
         private void Results_KeyDown(object sender, KeyEventArgs e)
         {
-            if (Keyboard.FocusedElement is CheckBox) return;
+            if (e.Key == Key.Space && Keyboard.FocusedElement is CheckBox) return;
             if (Results.SelectedItem is not CatalogApp app) return;
             if (e.Key == Key.Enter) { Package_Click(sender, e); e.Handled = true; }
             else if (e.Key == Key.Space && app.CanDeploy) { app.IsQueued = !app.IsQueued; e.Handled = true; }

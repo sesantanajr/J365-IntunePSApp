@@ -179,7 +179,7 @@ namespace J365.IntunePSApp
             {
                 if (SetupOverlay.Visibility == Visibility.Visible) SetupLangEn.Focus();
                 else if (BusyCancel.IsVisible) BusyCancel.Focus();
-                else BusyOverlay.Focus();
+                else BusyTitle.Focus();
             }
             else
             {

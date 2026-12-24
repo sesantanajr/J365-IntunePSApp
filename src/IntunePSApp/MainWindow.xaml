@@ -216,7 +216,7 @@
             <Border Style="{StaticResource IconTile}" Width="34" Height="34" CornerRadius="10" Margin="0,0,12,0">
               <TextBlock Text="&#xE895;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource BrandText}" HorizontalAlignment="Center"/>
             </Border>
-            <TextBlock x:Name="BusyTitle" Style="{StaticResource H2}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="BusyTitle" Style="{StaticResource H2}" VerticalAlignment="Center" Focusable="True"/>
           </StackPanel>
           <TextBlock x:Name="BusyText" Style="{StaticResource MutedText}" Margin="0,8,0,16" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           <!-- The bar with its percentage when the work says how far it is (download, upload), and the time left at its pace -->

@@ -656,7 +656,6 @@
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Opacity" Value="0.96"/>
-    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
     <Setter Property="Template">
       <Setter.Value>
