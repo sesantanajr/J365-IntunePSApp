@@ -125,6 +125,12 @@ Transforme qualquer instalador `.msi` ou `.exe` — ou qualquer aplicativo dos *
 <a id="recursos"></a>
 ## Conheça o que você pode fazer
 
+### Navegação pelo teclado
+
+Use **Ctrl+1** a **Ctrl+5** para alternar entre Início, Catálogo, Editor, Pacotes e Configurações, e **Ctrl+K** para pesquisar no catálogo. No editor, **Ctrl+N**, **Ctrl+O**, **Ctrl+S** e **Ctrl+Shift+S** criam, abrem, salvam e salvam um projeto com outro nome. Use o botão de procurar em vez de arrastar um instalador e os botões de mover ações para reordená-las. Nos resultados do catálogo, **Enter** empacota o aplicativo selecionado e **Espaço** altera sua seleção para o lote.
+
+A acessibilidade com leitores de tela e alto contraste ainda está sendo aprimorada; a aplicação não foi avaliada quanto à conformidade com as WCAG.
+
 Capturas reais do fluxo da **3.1.0** com uma empresa demonstrativa (Contoso) e o MSI do 7-Zip, empacotado de verdade. Clique em qualquer imagem para ampliar. A conexão com o Intune é demonstrativa: nada foi publicado em um tenant real.
 
 ### 01 · Encontre qualquer aplicativo

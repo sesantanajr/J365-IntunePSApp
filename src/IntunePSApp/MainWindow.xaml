@@ -89,7 +89,7 @@
                   <TextBlock x:Name="CatalogDate" Foreground="{DynamicResource SidebarText}" FontSize="11.5" TextWrapping="Wrap"/>
                 </StackPanel>
                 <Button x:Name="BtnCatalogUpdate" Grid.Column="2" Style="{StaticResource SidebarIconButton}" Content="&#xE72C;" VerticalAlignment="Center"
-                        Click="CatalogUpdate_Click" ToolTip="{l:T Main_CheckUpdates}"/>
+                        Click="CatalogUpdate_Click" ToolTip="{l:T Main_CheckUpdates}" AutomationProperties.Name="{l:T Main_CheckUpdates}"/>
               </Grid>
             </Border>
 
@@ -117,27 +117,27 @@
                 </StackPanel>
               </Border>
               <Button x:Name="BtnTheme" DockPanel.Dock="Right" Style="{StaticResource SidebarIconButton}" Margin="0,0,6,0" Click="Theme_Click"/>
-              <Button DockPanel.Dock="Left" Style="{StaticResource SidebarIconButton}" Content="&#xE774;" Margin="0,0,6,0" Click="Blog_Click" ToolTip="{l:T Main_BlogTip}"/>
-              <Button DockPanel.Dock="Left" Style="{StaticResource SidebarIconButton}" Content="&#xE943;" Click="Repo_Click" ToolTip="{l:T Main_RepoTip}"/>
+              <Button DockPanel.Dock="Left" Style="{StaticResource SidebarIconButton}" Content="&#xE774;" Margin="0,0,6,0" Click="Blog_Click" ToolTip="{l:T Main_BlogTip}" AutomationProperties.Name="{l:T Main_BlogTip}"/>
+              <Button DockPanel.Dock="Left" Style="{StaticResource SidebarIconButton}" Content="&#xE943;" Click="Repo_Click" ToolTip="{l:T Main_RepoTip}" AutomationProperties.Name="{l:T Main_RepoTip}"/>
             </DockPanel>
             <TextBlock x:Name="VersionText" Foreground="{DynamicResource SidebarMuted}" FontSize="11" Margin="4,10,0,0"/>
           </StackPanel>
 
           <StackPanel x:Name="NavPanel">
             <TextBlock x:Name="MenuLabel" Text="{l:T Main_Menu}" Style="{StaticResource Overline}" Foreground="{DynamicResource SidebarMuted}" Margin="8,0,0,10"/>
-            <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" GroupName="nav" Tag="home" Checked="Nav_Checked" WindowChrome.IsHitTestVisibleInChrome="True">
+            <RadioButton x:Name="NavHome" Style="{StaticResource NavItem}" GroupName="nav" Tag="home" Checked="Nav_Checked" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="{l:T Nav_Home}">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" Style="{StaticResource Icon}" Margin="0,0,14,0"/><TextBlock Text="{l:T Nav_Home}"/></StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavCatalog" Style="{StaticResource NavItem}" GroupName="nav" Tag="catalog" Checked="Nav_Checked">
+            <RadioButton x:Name="NavCatalog" Style="{StaticResource NavItem}" GroupName="nav" Tag="catalog" Checked="Nav_Checked" AutomationProperties.Name="{l:T Nav_Catalog}">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE719;" Style="{StaticResource Icon}" Margin="0,0,14,0"/><TextBlock Text="{l:T Nav_Catalog}"/></StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavEditor" Style="{StaticResource NavItem}" GroupName="nav" Tag="editor" Checked="Nav_Checked">
+            <RadioButton x:Name="NavEditor" Style="{StaticResource NavItem}" GroupName="nav" Tag="editor" Checked="Nav_Checked" AutomationProperties.Name="{l:T Nav_Editor}">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B8;" Style="{StaticResource Icon}" Margin="0,0,14,0"/><TextBlock Text="{l:T Nav_Editor}"/></StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavPackages" Style="{StaticResource NavItem}" GroupName="nav" Tag="packages" Checked="Nav_Checked">
+            <RadioButton x:Name="NavPackages" Style="{StaticResource NavItem}" GroupName="nav" Tag="packages" Checked="Nav_Checked" AutomationProperties.Name="{l:T Nav_Packages}">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8B7;" Style="{StaticResource Icon}" Margin="0,0,14,0"/><TextBlock Text="{l:T Nav_Packages}"/></StackPanel>
             </RadioButton>
-            <RadioButton x:Name="NavSettings" Style="{StaticResource NavItem}" GroupName="nav" Tag="settings" Checked="Nav_Checked">
+            <RadioButton x:Name="NavSettings" Style="{StaticResource NavItem}" GroupName="nav" Tag="settings" Checked="Nav_Checked" AutomationProperties.Name="{l:T Nav_Settings}">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource Icon}" Margin="0,0,14,0"/><TextBlock Text="{l:T Nav_Settings}"/></StackPanel>
             </RadioButton>
           </StackPanel>
@@ -173,7 +173,7 @@
             <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Faint}"/>
             <TextBlock x:Name="GlobalSearchHint" Grid.Column="1" Text="{l:T Main_SearchHint}" Foreground="{DynamicResource Faint}" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
             <TextBox x:Name="GlobalSearch" Grid.Column="1" Style="{StaticResource BareTextBox}" Margin="8,0,0,0" TextChanged="GlobalSearch_TextChanged" KeyDown="GlobalSearch_KeyDown"
-                     GotKeyboardFocus="GlobalSearch_Focus" LostKeyboardFocus="GlobalSearch_Focus"/>
+                     GotKeyboardFocus="GlobalSearch_Focus" LostKeyboardFocus="GlobalSearch_Focus" AutomationProperties.Name="{l:T Main_SearchHint}"/>
             <Border Grid.Column="2" CornerRadius="6" Background="{DynamicResource Subtle2}" Padding="6,1" VerticalAlignment="Center" IsHitTestVisible="False">
               <TextBlock Text="Ctrl K" FontSize="10.5" Foreground="{DynamicResource Muted}" FontWeight="SemiBold"/>
             </Border>
@@ -181,9 +181,9 @@
         </Border>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
-          <Button x:Name="BtnMin" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Min_Click" ToolTip="{l:T Main_Minimize}"/>
-          <Button x:Name="BtnMax" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="Max_Click" ToolTip="{l:T Main_Maximize}"/>
-          <Button x:Name="BtnClose" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click" ToolTip="{l:T Common_Close}"/>
+          <Button x:Name="BtnMin" Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Min_Click" ToolTip="{l:T Main_Minimize}" AutomationProperties.Name="{l:T Main_Minimize}"/>
+          <Button x:Name="BtnMax" Style="{StaticResource CaptionButton}" Content="&#xE922;" Click="Max_Click" ToolTip="{l:T Main_Maximize}" AutomationProperties.Name="{l:T Main_Maximize}"/>
+          <Button x:Name="BtnClose" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" Click="Close_Click" ToolTip="{l:T Common_Close}" AutomationProperties.Name="{l:T Common_Close}"/>
         </StackPanel>
       </Grid>
 
@@ -197,7 +197,7 @@
           </Grid.ColumnDefinitions>
           <DockPanel VerticalAlignment="Center" Margin="0,0,16,0">
             <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource Success}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-            <TextBlock x:Name="StatusLeft" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+            <TextBlock x:Name="StatusLeft" Foreground="{DynamicResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
           </DockPanel>
           <TextBlock x:Name="StatusRight" Grid.Column="1" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextWrapping="NoWrap"/>
         </Grid>
@@ -208,7 +208,8 @@
     <StackPanel x:Name="ToastHost" Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,58,24,0" Width="390"/>
 
     <!-- ===================== Busy ===================== -->
-    <Grid x:Name="BusyOverlay" Grid.ColumnSpan="2" Background="{DynamicResource Overlay}" Visibility="Collapsed">
+    <Grid x:Name="BusyOverlay" Grid.ColumnSpan="2" Background="{DynamicResource Overlay}" Visibility="Collapsed"
+          Focusable="True" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="{Binding Text, ElementName=BusyTitle}">
       <Border Style="{StaticResource Card}" Effect="{DynamicResource PopShadow}" Width="470" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="28,24">
         <StackPanel>
           <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
@@ -217,14 +218,14 @@
             </Border>
             <TextBlock x:Name="BusyTitle" Style="{StaticResource H2}" VerticalAlignment="Center"/>
           </StackPanel>
-          <TextBlock x:Name="BusyText" Style="{StaticResource MutedText}" Margin="0,8,0,16" TextWrapping="Wrap"/>
+          <TextBlock x:Name="BusyText" Style="{StaticResource MutedText}" Margin="0,8,0,16" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           <!-- The bar with its percentage when the work says how far it is (download, upload), and the time left at its pace -->
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <ProgressBar x:Name="BusyProgress" Height="6" IsIndeterminate="True" VerticalAlignment="Center"/>
+            <ProgressBar x:Name="BusyProgress" Height="6" IsIndeterminate="True" VerticalAlignment="Center" AutomationProperties.Name="{Binding Text, ElementName=BusyTitle}"/>
             <TextBlock x:Name="BusyPercentText" Grid.Column="1" MinWidth="44" TextAlignment="Right" Margin="12,0,0,0" FontSize="13.5" FontWeight="SemiBold"
                        Foreground="{DynamicResource Ink}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Visibility="Collapsed"/>
           </Grid>
@@ -235,7 +236,8 @@
     </Grid>
 
     <!-- ===================== First run: automatic setup ===================== -->
-    <Grid x:Name="SetupOverlay" Grid.ColumnSpan="2" Background="{DynamicResource OverlayStrong}" Visibility="Collapsed">
+    <Grid x:Name="SetupOverlay" Grid.ColumnSpan="2" Background="{DynamicResource OverlayStrong}" Visibility="Collapsed"
+          Focusable="True" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="{l:T Setup_Title}">
       <Border Width="680" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="18" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Effect="{DynamicResource PopShadow}" ClipToBounds="True">
         <StackPanel>
           <Border CornerRadius="17,17,0,0" Background="{DynamicResource HeroBrush}" Padding="30,26" ClipToBounds="True">
@@ -282,7 +284,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock x:Name="SetupNote" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12.5"/>
+            <TextBlock x:Name="SetupNote" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12.5" AutomationProperties.LiveSetting="Polite"/>
             <DockPanel Margin="0,18,0,0" LastChildFill="False">
               <Button x:Name="SetupInstall" DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Padding="6,6" Click="SetupInstall_Click" ToolTip="{l:T Setup_InstallTip}" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="13" Margin="0,1,7,0"/><TextBlock Text="{l:T Setup_InstallForUser}"/></StackPanel>

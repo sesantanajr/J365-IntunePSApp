@@ -65,17 +65,17 @@
           </Grid.ColumnDefinitions>
           <StackPanel>
             <TextBlock Text="{l:T Settings_CompanyName}" Style="{StaticResource Label}"/>
-            <TextBox x:Name="TxtCompany"/>
+            <TextBox x:Name="TxtCompany" AutomationProperties.Name="{l:T Settings_CompanyName}"/>
           </StackPanel>
           <StackPanel Grid.Column="2">
             <TextBlock Text="{l:T Ed_Owner}" Style="{StaticResource Label}"/>
-            <TextBox x:Name="TxtOwner"/>
+            <TextBox x:Name="TxtOwner" AutomationProperties.Name="{l:T Ed_Owner}"/>
           </StackPanel>
         </Grid>
         <Grid>
           <StackPanel>
             <TextBlock Text="{l:T Settings_Mode}" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="CmbMode" SelectionChanged="Mode_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
+            <ComboBox x:Name="CmbMode" SelectionChanged="Mode_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{l:T Settings_Mode}">
               <ComboBoxItem Tag="Notify" Content="{l:T Opt_ModeNotifyLong}"/>
               <ComboBoxItem Tag="Silent" Content="{l:T Opt_ModeSilentLong}"/>
             </ComboBox>
@@ -84,7 +84,7 @@
         <TextBlock x:Name="ModeHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         <!-- What every package does with the copies already installed: "remove any version" reinstalls cleanly -->
         <TextBlock Text="{l:T Ed_ExistingLabel}" Style="{StaticResource Label}"/>
-        <ComboBox x:Name="CmbExisting" SelectionChanged="Existing_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
+        <ComboBox x:Name="CmbExisting" SelectionChanged="Existing_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{l:T Ed_ExistingLabel}">
           <ComboBoxItem Tag="RemoveAll" Content="{l:T Opt_ExistingRemoveAll}"/>
           <ComboBoxItem Tag="KeepNewer" Content="{l:T Opt_ExistingKeepNewer}"/>
           <ComboBoxItem Tag="InstallOver" Content="{l:T Opt_ExistingInstallOver}"/>
@@ -109,7 +109,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                   <TextBlock Text="{l:T Batch_IfExists}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbIfExists">
+                  <ComboBox x:Name="CmbIfExists" AutomationProperties.Name="{l:T Batch_IfExists}">
                     <ComboBoxItem Tag="Update" Content="{l:T Batch_IfExistsUpdate}"/>
                     <ComboBoxItem Tag="Supersede" Content="{l:T Batch_IfExistsSupersede}"/>
                     <ComboBoxItem Tag="CreateNew" Content="{l:T Batch_IfExistsNew}"/>
@@ -118,7 +118,7 @@
                 </StackPanel>
                 <StackPanel Grid.Column="2">
                   <TextBlock Text="{l:T Publish_Assign}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed">
+                  <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed" AutomationProperties.Name="{l:T Publish_Assign}">
                     <ComboBoxItem Tag="none|AllUsers" Content="{l:T Publish_AssignNone}"/>
                     <ComboBoxItem Tag="available|Group" Content="{l:T Publish_AssignAvailableGroup}"/>
                     <ComboBoxItem Tag="available|AllUsers" Content="{l:T Publish_AssignAvailableAll}"/>
@@ -130,7 +130,7 @@
               </Grid>
               <StackPanel x:Name="GroupPanel" Visibility="Collapsed">
                 <TextBlock Text="{l:T Publish_Group}" Style="{StaticResource Label}"/>
-                <ComboBox x:Name="TxtGroup" IsEditable="True" FontFamily="{StaticResource MonoFont}"/>
+                <ComboBox x:Name="TxtGroup" IsEditable="True" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="{l:T Publish_Group}"/>
               </StackPanel>
               <TextBlock Text="{l:T Batch_PublishHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             </StackPanel>

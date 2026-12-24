@@ -138,7 +138,19 @@
   </Style>
 
   <!-- ===================== Buttons ===================== -->
+  <Style x:Key="KeyboardFocusVisual" TargetType="Control">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Control">
+          <Border BorderBrush="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" BorderThickness="1" Margin="1">
+            <Border BorderBrush="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}" BorderThickness="2"/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="PrimaryButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource OnBrand}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FontSize" Value="13.5"/>
@@ -179,6 +191,7 @@
     </Setter>
   </Style>
   <Style x:Key="SecondaryButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Padding" Value="14,7"/>
@@ -204,6 +217,7 @@
     </Setter>
   </Style>
   <Style x:Key="GhostButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource BrandText}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Padding" Value="10,6"/>
@@ -225,6 +239,7 @@
   </Style>
   <!-- Text link inside a paragraph or a hint -->
   <Style x:Key="LinkButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource BrandText}"/>
     <Setter Property="FontSize" Value="12.5"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -241,6 +256,7 @@
     </Setter>
   </Style>
   <Style x:Key="HeroButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="#0B1530"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FontSize" Value="14"/>
@@ -261,6 +277,7 @@
     </Setter>
   </Style>
   <Style x:Key="HeroOutlineButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="White"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="FontSize" Value="14"/>
@@ -281,6 +298,7 @@
     </Setter>
   </Style>
   <Style x:Key="IconButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
     <Setter Property="Width" Value="32"/>
     <Setter Property="Height" Value="32"/>
@@ -303,6 +321,7 @@
   </Style>
   <!-- Round icon button on the dark sidebar (theme switch) -->
   <Style x:Key="SidebarIconButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource SidebarText}"/>
     <Setter Property="Width" Value="30"/>
     <Setter Property="Height" Value="30"/>
@@ -325,6 +344,7 @@
   </Style>
   <!-- Card-like button on the sidebar (Intune connection, database) -->
   <Style x:Key="SidebarCardButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource SidebarTextStrong}"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -344,6 +364,7 @@
     </Setter>
   </Style>
   <Style x:Key="CaptionButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink2}"/>
     <Setter Property="Width" Value="46"/>
     <Setter Property="Height" Value="34"/>
@@ -381,6 +402,7 @@
 
   <!-- ===================== Navigation ===================== -->
   <Style x:Key="NavItem" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource SidebarText}"/>
     <Setter Property="FontSize" Value="14"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -410,6 +432,7 @@
 
   <!-- Editor steps -->
   <Style x:Key="StepItem" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -440,6 +463,7 @@
     <Setter Property="Padding" Value="4"/>
   </Style>
   <Style x:Key="SegmentItem" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -468,6 +492,7 @@
 
   <!-- Large selectable card (connection methods, theme choice) -->
   <Style x:Key="ChoiceCard" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Padding" Value="16,14"/>
@@ -507,6 +532,7 @@
 
   <!-- Switch (CheckBox) -->
   <Style x:Key="Switch" TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="FontSize" Value="13.5"/>
@@ -539,6 +565,7 @@
 
   <!-- List items (catalog) -->
   <Style x:Key="AppListItem" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Margin" Value="0,0,0,6"/>
@@ -561,6 +588,7 @@
     </Setter>
   </Style>
   <Style x:Key="PlainListItem" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Template">
@@ -574,6 +602,7 @@
 
   <!-- ===================== Sidebar links and language switch ===================== -->
   <Style x:Key="SidebarLink" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource SidebarLinkText}"/>
     <Setter Property="FontSize" Value="12"/>
     <Setter Property="Padding" Value="6,4"/>
@@ -596,6 +625,7 @@
     </Setter>
   </Style>
   <Style x:Key="LangToggle" TargetType="RadioButton">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Foreground" Value="{DynamicResource SidebarText}"/>
     <Setter Property="FontSize" Value="11.5"/>
     <Setter Property="FontWeight" Value="SemiBold"/>
@@ -621,6 +651,7 @@
 
   <!-- A transparent logo that is also a link: no box around it; it brightens a little under the mouse -->
   <Style x:Key="LogoLink" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Padding" Value="0"/>
     <Setter Property="Background" Value="Transparent"/>
@@ -644,6 +675,7 @@
 
   <!-- Round photo with a white ring (author, on dark surfaces) -->
   <Style x:Key="AvatarButton" TargetType="Button">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusVisual}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>

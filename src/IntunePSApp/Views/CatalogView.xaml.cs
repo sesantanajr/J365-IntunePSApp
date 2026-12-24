@@ -291,12 +291,13 @@ namespace J365.IntunePSApp.Views
 
         private void Results_KeyDown(object sender, KeyEventArgs e)
         {
+            if (Keyboard.FocusedElement is CheckBox) return;
             if (Results.SelectedItem is not CatalogApp app) return;
             if (e.Key == Key.Enter) { Package_Click(sender, e); e.Handled = true; }
             else if (e.Key == Key.Space && app.CanDeploy) { app.IsQueued = !app.IsQueued; e.Handled = true; }
         }
 
-        private void CopyId_Click(object sender, MouseButtonEventArgs e)
+        private void CopyId_Click(object sender, RoutedEventArgs e)
         {
             if (_current == null || string.IsNullOrEmpty(_current.Id)) return;
             Ui.CopyText(_current.Id);

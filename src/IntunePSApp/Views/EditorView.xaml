@@ -179,14 +179,14 @@
                 <TextBlock Text="{l:T Ed_AppDataHint}" Style="{StaticResource MutedText}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="{l:T Ed_AppName}" Style="{StaticResource Label}"/><TextBox x:Name="TxtName" TextChanged="Preview_Changed"/></StackPanel>
-                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Ed_Vendor}" Style="{StaticResource Label}"/><TextBox x:Name="TxtVendor"/></StackPanel>
+                  <StackPanel><TextBlock Text="{l:T Ed_AppName}" Style="{StaticResource Label}"/><TextBox x:Name="TxtName" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_AppName}"/></StackPanel>
+                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Ed_Vendor}" Style="{StaticResource Label}"/><TextBox x:Name="TxtVendor" AutomationProperties.Name="{l:T Ed_Vendor}"/></StackPanel>
                 </Grid>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="{l:T Ed_Version}" Style="{StaticResource Label}"/><TextBox x:Name="TxtVersion" TextChanged="Preview_Changed"/></StackPanel>
+                  <StackPanel><TextBlock Text="{l:T Ed_Version}" Style="{StaticResource Label}"/><TextBox x:Name="TxtVersion" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_Version}"/></StackPanel>
                   <StackPanel Grid.Column="2"><TextBlock Text="{l:T Ed_Arch}" Style="{StaticResource Label}"/>
-                    <ComboBox x:Name="CmbArch" SelectionChanged="Arch_Changed">
+                    <ComboBox x:Name="CmbArch" SelectionChanged="Arch_Changed" AutomationProperties.Name="{l:T Ed_Arch}">
                       <ComboBoxItem Tag="" Content="{l:T Opt_ArchAny}"/>
                       <ComboBoxItem Tag="x64" Content="{l:T Opt_ArchX64}"/>
                       <ComboBoxItem Tag="x86" Content="{l:T Opt_ArchX86}"/>
@@ -195,17 +195,17 @@
                   </StackPanel>
                 </Grid>
                 <TextBlock Text="{l:T Ed_InstallArgs}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtInstallArgs" Style="{StaticResource Mono}"/>
+                <TextBox x:Name="TxtInstallArgs" Style="{StaticResource Mono}" AutomationProperties.Name="{l:T Ed_InstallArgs}"/>
                 <TextBlock x:Name="InstallArgsHint" Style="{StaticResource Hint}"/>
                 <TextBlock Text="{l:T Ed_InstallFor}" Style="{StaticResource Label}"/>
-                <ComboBox x:Name="CmbBehavior">
+                <ComboBox x:Name="CmbBehavior" AutomationProperties.Name="{l:T Ed_InstallFor}">
                   <ComboBoxItem Tag="System" Content="{l:T Opt_BehaviorSystem}"/>
                   <ComboBoxItem Tag="User" Content="{l:T Opt_BehaviorUser}"/>
                 </ComboBox>
                 <TextBlock Text="{l:T Ed_Processes}" Style="{StaticResource Label}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <TextBox x:Name="TxtProcesses" TextChanged="Preview_Changed"/>
+                  <TextBox x:Name="TxtProcesses" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_Processes}"/>
                   <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{l:T Ed_PickRunning}" Margin="8,0,0,0" Click="PickProcess_Click"/>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_ProcessesHint}"/>
@@ -216,15 +216,15 @@
                 <TextBlock Text="{l:T Ed_IntuneInfo}" Style="{StaticResource H2}"/>
                 <Border Style="{StaticResource Notice}" Margin="0,12,0,0"><TextBlock Text="{l:T Ed_NameHint}" TextWrapping="Wrap" Foreground="{DynamicResource Ink2}"/></Border>
                 <TextBlock Text="{l:T Ed_Description}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtDescription" Style="{StaticResource Multi}" MinHeight="54"/>
+                <TextBox x:Name="TxtDescription" Style="{StaticResource Multi}" MinHeight="54" AutomationProperties.Name="{l:T Ed_Description}"/>
                 <TextBlock Text="{l:T Ed_Homepage}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtHomepage"/>
+                <TextBox x:Name="TxtHomepage" AutomationProperties.Name="{l:T Ed_Homepage}"/>
                 <TextBlock Text="{l:T Ed_PrivacyUrl}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtPrivacy"/>
+                <TextBox x:Name="TxtPrivacy" AutomationProperties.Name="{l:T Ed_PrivacyUrl}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="{l:T Ed_Developer}" Style="{StaticResource Label}"/><TextBox x:Name="TxtDeveloper"/></StackPanel>
-                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Ed_Owner}" Style="{StaticResource Label}"/><TextBox x:Name="TxtOwner"/></StackPanel>
+                  <StackPanel><TextBlock Text="{l:T Ed_Developer}" Style="{StaticResource Label}"/><TextBox x:Name="TxtDeveloper" AutomationProperties.Name="{l:T Ed_Developer}"/></StackPanel>
+                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Ed_Owner}" Style="{StaticResource Label}"/><TextBox x:Name="TxtOwner" AutomationProperties.Name="{l:T Ed_Owner}"/></StackPanel>
                 </Grid>
                 <TextBlock Text="{l:T Ed_MetadataHint}" Style="{StaticResource Hint}"/>
                 <!-- Application icon (Intune and Company Portal). Empty = the icon of the installer, or a tile with the initials. -->
@@ -234,17 +234,17 @@
                   <Border Width="40" Height="40" CornerRadius="8" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,10,0" Background="{DynamicResource Subtle}">
                     <Image x:Name="AppIconThumb" Margin="3" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Border>
-                  <TextBox x:Name="TxtAppIcon" Grid.Column="1" TextChanged="AppIcon_Changed"/>
+                  <TextBox x:Name="TxtAppIcon" Grid.Column="1" TextChanged="AppIcon_Changed" AutomationProperties.Name="{l:T Ed_AppIcon}"/>
                   <Button Grid.Column="2" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="AppIcon_Click"/>
                   <Button Grid.Column="3" Style="{StaticResource GhostButton}" Content="{l:T Common_Remove}" Margin="4,0,0,0" Click="AppIconClear_Click"/>
                 </Grid>
                 <TextBlock x:Name="AppIconHint" Style="{StaticResource Hint}"/>
                 <TextBlock Text="{l:T Ed_MinOs}" Style="{StaticResource Label}"/>
-                <ComboBox x:Name="CmbMinOs" Width="260" HorizontalAlignment="Left"/>
+                <ComboBox x:Name="CmbMinOs" Width="260" HorizontalAlignment="Left" AutomationProperties.Name="{l:T Ed_MinOs}"/>
                 <TextBlock Text="{l:T Ed_MinOsHint}" Style="{StaticResource Hint}"/>
                 <CheckBox x:Name="ChkWaitChildren" Style="{StaticResource Switch}" Content="{l:T Ed_WaitChildren}" Margin="0,16,0,0"/>
                 <TextBlock Text="{l:T Ed_ExtraCodes}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtExtraCodes" Width="240" HorizontalAlignment="Left"/>
+                <TextBox x:Name="TxtExtraCodes" Width="240" HorizontalAlignment="Left" AutomationProperties.Name="{l:T Ed_ExtraCodes}"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_ExtraCodesHint}"/>
               </StackPanel>
             </Border>
@@ -267,7 +267,7 @@
                 <TextBlock Text="{l:T Ed_CloseApps}" Style="{StaticResource H2}"/>
                 <StackPanel x:Name="CountdownRow" Orientation="Horizontal" Margin="0,12,0,0">
                   <TextBlock Text="{l:T Ed_CloseAfter}" VerticalAlignment="Center"/>
-                  <TextBox x:Name="TxtCountdown" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center" TextChanged="Preview_Changed"/>
+                  <TextBox x:Name="TxtCountdown" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_CloseAfter}" AutomationProperties.HelpText="{l:T Ed_Seconds}"/>
                   <TextBlock Text="{l:T Ed_Seconds}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_CountdownHint}"/>
@@ -279,11 +279,11 @@
               <StackPanel>
                 <TextBlock Text="{l:T Ed_Messages}" Style="{StaticResource H2}"/>
                 <TextBlock Text="{l:T Ed_MsgWelcome}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtWelcome" Style="{StaticResource Multi}" TextChanged="Preview_Changed"/>
+                <TextBox x:Name="TxtWelcome" Style="{StaticResource Multi}" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_MsgWelcome}"/>
                 <TextBlock Text="{l:T Ed_MsgProgress}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtProgress"/>
+                <TextBox x:Name="TxtProgress" AutomationProperties.Name="{l:T Ed_MsgProgress}"/>
                 <TextBlock Text="{l:T Ed_MsgDone}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtCompletion" Style="{StaticResource Multi}" MinHeight="56" TextChanged="Preview_Changed"/>
+                <TextBox x:Name="TxtCompletion" Style="{StaticResource Multi}" MinHeight="56" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_MsgDone}"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_MessagesHint}"/>
               </StackPanel>
             </Border>
@@ -292,7 +292,7 @@
                 <TextBlock Text="{l:T Ed_Restart}" Style="{StaticResource H2}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                   <CheckBox x:Name="ChkRestart" Style="{StaticResource Switch}" Content="{l:T Ed_RestartPrompt}" Margin="0,4,0,0"/>
-                  <TextBox x:Name="TxtRestart" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center"/>
+                  <TextBox x:Name="TxtRestart" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center" AutomationProperties.Name="{l:T Ed_RestartPrompt}" AutomationProperties.HelpText="{l:T Ed_Seconds}"/>
                   <TextBlock Text="{l:T Ed_Seconds}" VerticalAlignment="Center"/>
                 </StackPanel>
               </StackPanel>
@@ -359,10 +359,10 @@
                             <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontFamily="{StaticResource MonoFont}"/>
                           </StackPanel>
                           <StackPanel Grid.Column="2" Orientation="Horizontal">
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveUp}" Tag="{Binding}" Click="ActionUp_Click"><TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="12"/></Button>
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveDown}" Tag="{Binding}" Click="ActionDown_Click"><TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="12"/></Button>
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_Edit}" Tag="{Binding}" Click="ActionEdit_Click"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13"/></Button>
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Common_Remove}" Tag="{Binding}" Click="ActionDelete_Click"><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Danger}"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveUp}" AutomationProperties.Name="{l:T Ed_MoveUp}" Tag="{Binding}" Click="ActionUp_Click"><TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="12"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveDown}" AutomationProperties.Name="{l:T Ed_MoveDown}" Tag="{Binding}" Click="ActionDown_Click"><TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="12"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_Edit}" AutomationProperties.Name="{l:T Ed_Edit}" Tag="{Binding}" Click="ActionEdit_Click"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Common_Remove}" AutomationProperties.Name="{l:T Common_Remove}" Tag="{Binding}" Click="ActionDelete_Click"><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Danger}"/></Button>
                           </StackPanel>
                         </Grid>
                       </Border>
@@ -407,7 +407,7 @@
                 <TextBlock Text="{l:T Ed_UninstallHint}" Style="{StaticResource MutedText}"/>
                 <!-- One choice for the copies already installed: remove any version (a clean reinstall), keep a newer one, or none -->
                 <TextBlock Text="{l:T Ed_ExistingLabel}" Style="{StaticResource Label}" Margin="0,16,0,6"/>
-                <ComboBox x:Name="CmbExisting" SelectionChanged="Existing_Changed">
+                <ComboBox x:Name="CmbExisting" SelectionChanged="Existing_Changed" AutomationProperties.Name="{l:T Ed_ExistingLabel}">
                   <ComboBoxItem Tag="RemoveAll" Content="{l:T Opt_ExistingRemoveAll}"/>
                   <ComboBoxItem Tag="KeepNewer" Content="{l:T Opt_ExistingKeepNewer}"/>
                   <ComboBoxItem Tag="InstallOver" Content="{l:T Opt_ExistingInstallOver}"/>
@@ -417,7 +417,7 @@
                 <TextBlock Text="{l:T Ed_InstallOverHint}" Style="{StaticResource Hint}" Margin="52,6,0,0"/>
                 <!-- A copy installed for one user is not seen by a package that runs as SYSTEM: it is removed as that user -->
                 <TextBlock Text="{l:T Ed_PerUserLabel}" Style="{StaticResource Label}" Margin="0,16,0,6"/>
-                <ComboBox x:Name="CmbPerUser" SelectionChanged="PerUser_Changed">
+                <ComboBox x:Name="CmbPerUser" SelectionChanged="PerUser_Changed" AutomationProperties.Name="{l:T Ed_PerUserLabel}">
                   <ComboBoxItem Tag="ActiveUser" Content="{l:T Opt_PerUserActive}"/>
                   <ComboBoxItem Tag="AllUsers" Content="{l:T Opt_PerUserAll}"/>
                   <ComboBoxItem Tag="Ignore" Content="{l:T Opt_PerUserIgnore}"/>
@@ -430,7 +430,7 @@
                 <TextBlock Text="{l:T Ed_ProgramName}" Style="{StaticResource Label}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <TextBox x:Name="TxtPattern" TextChanged="Pattern_Changed"/>
+                  <TextBox x:Name="TxtPattern" TextChanged="Pattern_Changed" AutomationProperties.Name="{l:T Ed_ProgramName}"/>
                   <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{l:T Ed_ShowMatches}" Margin="8,0,0,0" Click="ShowInstalled_Click"/>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_PatternHint}"/>
@@ -451,7 +451,7 @@
                 </ListView>
                 <TextBlock x:Name="InstalledInfo" Style="{StaticResource Hint}"/>
                 <TextBlock Text="{l:T Ed_UninstallArgs}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtUninstallArgs" Style="{StaticResource Mono}"/>
+                <TextBox x:Name="TxtUninstallArgs" Style="{StaticResource Mono}" AutomationProperties.Name="{l:T Ed_UninstallArgs}"/>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_UninstallArgsHint}"/>
                 <!-- A setup program that installs an MSI of a known product code: removed by that code, no switches needed -->
                 <Border x:Name="UninstallByCode" Background="{DynamicResource SuccessSoft}" CornerRadius="8" Padding="12,8" Margin="0,10,0,0" Visibility="Collapsed">
@@ -476,25 +476,25 @@
                 <RadioButton x:Name="RbDetComposite" GroupName="det" Content="{l:T Ed_DetByComposite}" Margin="0,8,0,0" Checked="Det_Changed"/>
                 <StackPanel x:Name="PnlDetName">
                   <TextBlock Text="{l:T Ed_DetName}" Style="{StaticResource Label}"/>
-                  <TextBox x:Name="TxtDetName"/>
+                  <TextBox x:Name="TxtDetName" AutomationProperties.Name="{l:T Ed_DetName}"/>
                   <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_DetNameFollows}"/>
                 </StackPanel>
                 <StackPanel x:Name="PnlDetCode">
                   <TextBlock Text="{l:T Ed_DetCode}" Style="{StaticResource Label}"/>
-                  <TextBox x:Name="TxtDetCode" Style="{StaticResource Mono}"/>
+                  <TextBox x:Name="TxtDetCode" Style="{StaticResource Mono}" AutomationProperties.Name="{l:T Ed_DetCode}"/>
                 </StackPanel>
                 <StackPanel x:Name="PnlDetFile">
                   <TextBlock Text="{l:T Ed_DetFile}" Style="{StaticResource Label}"/>
                   <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <TextBox x:Name="TxtDetFile"/>
+                    <TextBox x:Name="TxtDetFile" AutomationProperties.Name="{l:T Ed_DetFile}"/>
                     <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="DetFileBrowse_Click"/>
                   </Grid>
                   <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_DetFileHint}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                   <CheckBox x:Name="ChkDetVersion" Style="{StaticResource Switch}" Content="{l:T Ed_DetVersion}" Margin="0,4,0,0" Checked="Det_Changed" Unchecked="Det_Changed"/>
-                  <TextBox x:Name="TxtDetVersion" Width="180" Margin="10,0,0,0"/>
+                  <TextBox x:Name="TxtDetVersion" Width="180" Margin="10,0,0,0" AutomationProperties.Name="{l:T Ed_DetVersion}"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_DetVersionFollows}"/>
                 <CheckBox x:Name="ChkDetMark" Style="{StaticResource Switch}" Content="{l:T Ed_DetMark}" Margin="0,16,0,0" Checked="Det_Changed" Unchecked="Det_Changed"/>
@@ -523,34 +523,34 @@
                 <TextBlock Text="{l:T Settings_Company}" Style="{StaticResource H2}"/>
                 <TextBlock Text="{l:T Ed_BrandingHint}" Style="{StaticResource MutedText}"/>
                 <TextBlock Text="{l:T Settings_CompanyName}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtCompany" TextChanged="Preview_Changed"/>
+                <TextBox x:Name="TxtCompany" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Settings_CompanyName}"/>
                 <TextBlock Text="{l:T Settings_Logo}" Style="{StaticResource Label}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <Border Width="40" Height="40" CornerRadius="8" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,10,0" Background="{DynamicResource Subtle}">
                     <Image x:Name="LogoThumb" Margin="4" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Border>
-                  <TextBox x:Name="TxtLogo" Grid.Column="1" TextChanged="Logo_Changed"/>
+                  <TextBox x:Name="TxtLogo" Grid.Column="1" TextChanged="Logo_Changed" AutomationProperties.Name="{l:T Settings_Logo}"/>
                   <Button Grid.Column="2" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="Logo_Click"/>
                   <Button Grid.Column="3" Style="{StaticResource GhostButton}" Content="{l:T Common_Remove}" Margin="4,0,0,0" Click="LogoClear_Click"/>
                 </Grid>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_LogoHint}"/>
                 <TextBlock Text="{l:T Ed_Accent}" Style="{StaticResource Label}"/>
                 <StackPanel Orientation="Horizontal">
-                  <TextBox x:Name="TxtAccent" Width="110" Style="{StaticResource Mono}" TextChanged="Preview_Changed"/>
+                  <TextBox x:Name="TxtAccent" Width="110" Style="{StaticResource Mono}" TextChanged="Preview_Changed" AutomationProperties.Name="{l:T Ed_Accent}"/>
                   <Border x:Name="AccentSwatch" Width="34" Height="34" CornerRadius="8" Margin="10,0,16,0" BorderBrush="{DynamicResource Line2}" BorderThickness="1"/>
                   <WrapPanel x:Name="Swatches" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Grid Margin="0,4,0,0">
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                   <StackPanel><TextBlock Text="{l:T Settings_DialogStyle}" Style="{StaticResource Label}"/>
-                    <ComboBox x:Name="CmbStyle" SelectionChanged="Style_Changed">
+                    <ComboBox x:Name="CmbStyle" SelectionChanged="Style_Changed" AutomationProperties.Name="{l:T Settings_DialogStyle}">
                       <ComboBoxItem Tag="Fluent" Content="{l:T Opt_StyleFluent}"/>
                       <ComboBoxItem Tag="Classic" Content="{l:T Opt_StyleClassic}"/>
                     </ComboBox>
                   </StackPanel>
                   <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_DialogLanguage}" Style="{StaticResource Label}"/>
-                    <ComboBox x:Name="CmbLanguage" SelectionChanged="Style_Changed">
+                    <ComboBox x:Name="CmbLanguage" SelectionChanged="Style_Changed" AutomationProperties.Name="{l:T Settings_DialogLanguage}">
                       <ComboBoxItem Tag="Auto" Content="{l:T Opt_LangAuto}"/>
                       <ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/>
                       <ComboBoxItem Tag="en" Content="English"/>
@@ -560,7 +560,7 @@
                 </Grid>
                 <CheckBox x:Name="ChkImeLogs" Style="{StaticResource Switch}" Content="{l:T Settings_ImeLogs}" Margin="0,16,0,0"/>
                 <TextBlock Text="{l:T Settings_Author}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtAuthor"/>
+                <TextBox x:Name="TxtAuthor" AutomationProperties.Name="{l:T Settings_Author}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
                   <Button Style="{StaticResource SecondaryButton}" Click="SaveCompany_Click">
                     <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74E;" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="{l:T Ed_SaveCompany}"/></StackPanel>
@@ -586,7 +586,7 @@
                     <TextBlock x:Name="ResultFile" Style="{StaticResource MutedText}"/>
                     <StackPanel Orientation="Horizontal">
                       <TextBlock x:Name="ResultHash" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}" FontSize="11" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
-                      <Button x:Name="BtnCopyHash" Style="{StaticResource IconButton}" Width="24" Height="24" Margin="4,0,0,0" ToolTip="{l:T Common_Copy}" Tag="hash" Click="Copy_Click" Visibility="Collapsed">
+                      <Button x:Name="BtnCopyHash" Style="{StaticResource IconButton}" Width="24" Height="24" Margin="4,0,0,0" ToolTip="{l:T Common_Copy}" AutomationProperties.Name="{l:T Common_Copy}" Tag="hash" Click="Copy_Click" Visibility="Collapsed">
                         <TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="11"/>
                       </Button>
                     </StackPanel>
@@ -596,11 +596,11 @@
                   <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                   <TextBlock Text="{l:T Sum_F_InstallCmd}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
-                  <TextBox x:Name="ResultInstall" Grid.Column="1" IsReadOnly="True" Style="{StaticResource Mono}" Margin="0,3"/>
-                  <Button Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" Tag="install" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
+                  <TextBox x:Name="ResultInstall" Grid.Column="1" IsReadOnly="True" Style="{StaticResource Mono}" Margin="0,3" AutomationProperties.Name="{l:T Sum_F_InstallCmd}"/>
+                  <Button Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" AutomationProperties.Name="{l:T Common_Copy}" AutomationProperties.HelpText="{l:T Sum_F_InstallCmd}" Tag="install" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
                   <TextBlock Grid.Row="1" Text="{l:T Sum_F_UninstallCmd}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
-                  <TextBox x:Name="ResultUninstall" Grid.Row="1" Grid.Column="1" IsReadOnly="True" Style="{StaticResource Mono}" Margin="0,3"/>
-                  <Button Grid.Row="1" Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" Tag="uninstall" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
+                  <TextBox x:Name="ResultUninstall" Grid.Row="1" Grid.Column="1" IsReadOnly="True" Style="{StaticResource Mono}" Margin="0,3" AutomationProperties.Name="{l:T Sum_F_UninstallCmd}"/>
+                  <Button Grid.Row="1" Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" AutomationProperties.Name="{l:T Common_Copy}" AutomationProperties.HelpText="{l:T Sum_F_UninstallCmd}" Tag="uninstall" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
                 </Grid>
                 <!-- The next step, highlighted: publish to Intune with the connection of this computer -->
                 <Border x:Name="PublishCallout" CornerRadius="12" Padding="16,14" Margin="0,16,0,0" Background="{DynamicResource BrandSoft}" BorderBrush="{DynamicResource InfoLine}" BorderThickness="1">

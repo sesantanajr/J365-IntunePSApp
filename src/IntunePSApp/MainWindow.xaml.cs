@@ -13,6 +13,8 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Shape = System.Windows.Shapes.Shape;
 using System.Windows.Threading;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using J365.IntunePSApp.Core;
 using J365.IntunePSApp.Localization;
 using J365.IntunePSApp.Views;
@@ -38,6 +40,8 @@ namespace J365.IntunePSApp
         private bool _catalogUpdating;
         private bool _syncingLanguage;
         private bool _statusBusy;
+        private bool _modalActive;
+        private IInputElement _focusBeforeOverlay;
         private string _pageKey = "home";
 
         public MainWindow()
@@ -91,6 +95,7 @@ namespace J365.IntunePSApp
             bool refused = !problem && signedIn && !noPlan && IntuneConnection.Refused;
             SidebarIntuneText.Text = problem ? T("Main_IntuneProblem") : noPlan ? T("Main_IntuneNoPlan") : refused ? T("Main_IntuneRefused")
                 : signedIn ? IntuneConnection.Account : configured ? T("Main_IntuneReady") : T("Main_IntuneNotConnected");
+            AutomationProperties.SetName(BtnSidebarIntune, "Microsoft Intune: " + SidebarIntuneText.Text);
             SidebarIntuneDot.SetResourceReference(Shape.FillProperty, problem ? "Danger" : noPlan || refused ? "Warning" : signedIn ? "Success" : configured ? "Warning" : "SidebarMuted");
         }
 
@@ -105,6 +110,7 @@ namespace J365.IntunePSApp
             // The button shows the theme it switches to: a sun in the dark theme, a moon in the light one.
             BtnTheme.Content = ThemeManager.IsDark ? "\uE706" : "\uE708";
             BtnTheme.ToolTip = ThemeManager.IsDark ? T("Main_ThemeToLight") : T("Main_ThemeToDark");
+            System.Windows.Automation.AutomationProperties.SetName(BtnTheme, (string)BtnTheme.ToolTip);
         }
 
         private void Theme_Click(object sender, RoutedEventArgs e) => ThemeManager.Toggle();
@@ -165,8 +171,21 @@ namespace J365.IntunePSApp
         private void UpdateModalState()
         {
             bool open = IsModalOverlayOpen;
+            if (open && !_modalActive) _focusBeforeOverlay = Keyboard.FocusedElement;
+            _modalActive = open;
             SidebarPanel.IsEnabled = !open;
             ContentRoot.IsEnabled = !open;
+            if (open)
+            {
+                if (SetupOverlay.Visibility == Visibility.Visible) SetupLangEn.Focus();
+                else if (BusyCancel.IsVisible) BusyCancel.Focus();
+                else BusyOverlay.Focus();
+            }
+            else
+            {
+                if (_focusBeforeOverlay is UIElement element && element.IsVisible && element.IsEnabled) element.Focus();
+                _focusBeforeOverlay = null;
+            }
         }
 
         private void Window_DragOver(object sender, DragEventArgs e)
@@ -367,8 +386,21 @@ namespace J365.IntunePSApp
         public void SetStatus(string text, bool busy = false)
         {
             _statusBusy = busy && text != null;
-            StatusLeft.Text = text ?? T("Common_Ready");
+            SetLiveText(StatusLeft, text ?? T("Common_Ready"));
             StatusDot.SetResourceReference(Shape.FillProperty, _statusBusy ? "Cyan" : "Success");
+        }
+
+        private static void SetLiveText(TextBlock target, string text)
+        {
+            if (target.Text == text) return;
+            target.Text = text;
+            Announce(target);
+        }
+
+        private static void Announce(TextBlock target)
+        {
+            if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                FrameworkElementAutomationPeer.CreatePeerForElement(target)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
 
         /// <summary>Progress on the button of the application in the taskbar (0 to 1); null clears it.</summary>
@@ -440,12 +472,14 @@ namespace J365.IntunePSApp
             icon.SetResourceReference(TextBlock.ForegroundProperty, strong);
             tile.Child = icon;
             var message = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+            AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
             message.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
             Grid.SetColumn(message, 1);
             grid.Children.Add(tile);
             grid.Children.Add(message);
             border.Child = grid;
             ToastHost.Children.Add(border);
+            Dispatcher.BeginInvoke(new Action(() => Announce(message)), DispatcherPriority.Loaded);
             border.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(kind == "error" ? 9 : kind == "warn" ? 7 : 5) };
             void Dismiss()
@@ -467,7 +501,7 @@ namespace J365.IntunePSApp
             _busyCts?.Dispose();
             _busyCts = new CancellationTokenSource();
             BusyTitle.Text = title;
-            BusyText.Text = text;
+            SetLiveText(BusyText, text);
             BusyProgress.IsIndeterminate = true;
             SetBusyPercent(null);
             BusyCancel.Visibility = cancellable ? Visibility.Visible : Visibility.Collapsed;
@@ -499,7 +533,7 @@ namespace J365.IntunePSApp
         /// <summary>Text under the title of the busy overlay; <paramref name="indeterminate"/> restarts the moving bar.</summary>
         public void BusyStatus(string text, bool indeterminate = true)
         {
-            BusyText.Text = text;
+            SetLiveText(BusyText, text);
             if (indeterminate)
             {
                 BusyProgress.IsIndeterminate = true;
@@ -581,7 +615,7 @@ namespace J365.IntunePSApp
             SetupRetry.Visibility = !running && !allOk ? Visibility.Visible : Visibility.Collapsed;
             SetupInstall.Visibility = !running && AppPaths.IsPortable && !AppPaths.IsInstalledCopy && !InstallService.IsInstalled
                 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("J365_INTUNEPSAPP_DATA")) ? Visibility.Visible : Visibility.Collapsed;
-            SetupNote.Text = running ? T("Setup_Working") : allOk ? T("Setup_Done") : _setupResult == true ? T("Setup_DoneWithWarnings") : T("Setup_Failed");
+            SetLiveText(SetupNote, running ? T("Setup_Working") : allOk ? T("Setup_Done") : _setupResult == true ? T("Setup_DoneWithWarnings") : T("Setup_Failed"));
         }
 
         public bool IsSetupRunning => _setupRunning;

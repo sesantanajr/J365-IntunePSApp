@@ -167,7 +167,7 @@ namespace J365.IntunePSApp.Views
             StatIntuneSub.Text = attention ? T("Home_StatIntuneWhy") : signedIn ? IntuneConnection.Account : configured ? T("Home_StatIntuneSignIn") : T("Home_StatIntuneSetup");
         }
 
-        private void Intune_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void Intune_Click(object sender, RoutedEventArgs e)
         {
             MainWindow.Current.Navigate("settings");
             MainWindow.Current.Settings.ShowIntune();
@@ -184,9 +184,9 @@ namespace J365.IntunePSApp.Views
         }
 
         private void Catalog_Click(object sender, RoutedEventArgs e) => MainWindow.Current.Navigate("catalog");
-        private void StatApps_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => MainWindow.Current.Navigate("catalog");
-        private void StatPackages_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => MainWindow.Current.Navigate("packages");
-        private void StatPsadt_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void StatApps_Click(object sender, RoutedEventArgs e) => MainWindow.Current.Navigate("catalog");
+        private void StatPackages_Click(object sender, RoutedEventArgs e) => MainWindow.Current.Navigate("packages");
+        private void StatPsadt_Click(object sender, RoutedEventArgs e)
         {
             MainWindow.Current.Navigate("settings");
             MainWindow.Current.Settings.ShowSection("tools");
@@ -207,6 +207,12 @@ namespace J365.IntunePSApp.Views
                 for (var d = src; d != null && d != sender; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
                     if (d is System.Windows.Controls.Primitives.ButtonBase) return;
             }
+            if ((sender as FrameworkElement)?.DataContext is PackageHistoryItem item && !string.IsNullOrEmpty(item.ProjectFile))
+                MainWindow.Current.Editor.LoadProject(item.ProjectFile);
+        }
+
+        private void RecentOpen_Click(object sender, RoutedEventArgs e)
+        {
             if ((sender as FrameworkElement)?.DataContext is PackageHistoryItem item && !string.IsNullOrEmpty(item.ProjectFile))
                 MainWindow.Current.Editor.LoadProject(item.ProjectFile);
         }

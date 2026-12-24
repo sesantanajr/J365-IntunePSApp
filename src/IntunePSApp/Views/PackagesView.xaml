@@ -26,7 +26,7 @@
     <Grid x:Name="FilterBar" Grid.Row="1" Margin="0,0,0,12">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Grid>
-        <TextBox x:Name="Filter" Padding="38,8,12,8" VerticalContentAlignment="Center" TextChanged="Filter_TextChanged"/>
+        <TextBox x:Name="Filter" Padding="38,8,12,8" VerticalContentAlignment="Center" TextChanged="Filter_TextChanged" AutomationProperties.Name="{l:T Packages_FilterHint}"/>
         <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Foreground="{DynamicResource Muted}" Margin="13,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
         <TextBlock x:Name="FilterHint" Text="{l:T Packages_FilterHint}" Foreground="{DynamicResource Faint}" Margin="40,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
       </Grid>

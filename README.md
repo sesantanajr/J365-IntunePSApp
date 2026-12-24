@@ -125,6 +125,12 @@ Turn any `.msi` or `.exe` installer — or any application from the **16,700+ wi
 <a id="features"></a>
 ## Explore the features
 
+### Keyboard navigation
+
+Use **Ctrl+1** through **Ctrl+5** to switch between Home, Catalog, Editor, Packages and Settings, and **Ctrl+K** to search the catalog. In the editor, **Ctrl+N**, **Ctrl+O**, **Ctrl+S** and **Ctrl+Shift+S** create, open, save and save a project as. Use the browse button instead of dragging an installer, and the action move buttons to reorder actions. In catalog results, **Enter** packages the selected application and **Space** toggles its batch selection.
+
+Screen-reader and high-contrast accessibility is still being improved; the application has not been assessed for WCAG conformance.
+
 Actual **3.1.0** workflow captures with a demonstration company (Contoso) and the 7-Zip MSI, packaged for real. Click any image to enlarge. The Intune connection is a sample: nothing was published to a live tenant.
 
 ### 01 · Find any application

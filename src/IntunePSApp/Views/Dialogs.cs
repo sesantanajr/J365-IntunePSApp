@@ -260,7 +260,7 @@ namespace J365.IntunePSApp.Views
             {
                 Text = text ?? "", IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent, TextWrapping = TextWrapping.Wrap,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0), MinHeight = 44,
-                VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = null, IsTabStop = false
+                VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = S("KeyboardFocusVisual")
             };
             body.SetResourceReference(Control.ForegroundProperty, "Ink");
             root.Children.Add(body);
@@ -389,6 +389,7 @@ namespace J365.IntunePSApp.Views
             var left = new DockPanel();
             var searchHost = new Grid { Margin = new Thickness(0, 0, 0, 10) };
             var searchBox = new TextBox { Padding = new Thickness(34, 7, 10, 7), VerticalContentAlignment = VerticalAlignment.Center };
+            System.Windows.Automation.AutomationProperties.SetName(searchBox, T("ActionDlg_SearchHint"));
             var searchIcon = new TextBlock { Text = "\uE721", Style = S("Icon"), FontSize = 13, Margin = new Thickness(11, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
             searchIcon.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             var searchHint = new TextBlock { Text = T("ActionDlg_SearchHint"), Margin = new Thickness(36, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -419,7 +420,9 @@ namespace J365.IntunePSApp.Views
                 Grid.SetColumn(txt, 1);
                 g.Children.Add(ico);
                 g.Children.Add(txt);
-                _types.Items.Add(new ListBoxItem { Content = g, Tag = d });
+                var typeItem = new ListBoxItem { Content = g, Tag = d };
+                System.Windows.Automation.AutomationProperties.SetName(typeItem, d.Label);
+                _types.Items.Add(typeItem);
             }
             searchBox.TextChanged += (s, e) =>
             {
@@ -448,6 +451,7 @@ namespace J365.IntunePSApp.Views
             right.Children.Add(_form);
             right.Children.Add(Label(T("ActionDlg_When")));
             _phase = new ComboBox();
+            System.Windows.Automation.AutomationProperties.SetName(_phase, T("ActionDlg_When"));
             foreach (var p in ActionCatalog.Phases) _phase.Items.Add(new ComboBoxItem { Content = ActionCatalog.PhaseLabel(p), Tag = p });
             right.Children.Add(_phase);
             _continue = new CheckBox { Style = S("Switch"), Content = T("ActionDlg_Continue"), IsChecked = true, Margin = new Thickness(0, 16, 0, 0) };
@@ -535,6 +539,9 @@ namespace J365.IntunePSApp.Views
                         _form.Children.Add(tb);
                         break;
                 }
+                System.Windows.Automation.AutomationProperties.SetName(input, f.Label);
+                System.Windows.Automation.AutomationProperties.SetIsRequiredForForm(input, f.Required);
+                if (!string.IsNullOrEmpty(f.Hint)) System.Windows.Automation.AutomationProperties.SetHelpText(input, f.Hint);
                 if (!string.IsNullOrEmpty(f.Hint)) _form.Children.Add(Hint(f.Hint));
                 if (packageFile && _extraFiles.Count == 0) _form.Children.Add(Hint(T("ActionDlg_NoExtraFiles")));
                 _inputs[f.Key] = input;
@@ -633,6 +640,7 @@ namespace J365.IntunePSApp.Views
 
             root.Children.Add(Label(T("Publish_IfExists")));
             _ifExists = new ComboBox();
+            System.Windows.Automation.AutomationProperties.SetName(_ifExists, T("Publish_IfExists"));
             foreach (var (tag, key) in new[] { ("Ask", "Publish_ExistsAsk"), ("Update", "Publish_ExistsUpdate"), ("Supersede", "Publish_ExistsSupersede"), ("CreateNew", "Publish_ExistsNew"), ("Fail", "Publish_ExistsFail") })
                 _ifExists.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _ifExists.SelectedIndex = 0;
@@ -647,6 +655,7 @@ namespace J365.IntunePSApp.Views
             _supersedePanel = new StackPanel { Visibility = Visibility.Collapsed };
             _supersedePanel.Children.Add(Label(T("Publish_SupersedeMode")));
             _supersedeMode = new ComboBox();
+            System.Windows.Automation.AutomationProperties.SetName(_supersedeMode, T("Publish_SupersedeMode"));
             _supersedeMode.Items.Add(new ComboBoxItem { Tag = "Update", Content = T("Publish_SupersedeUpdate") });
             _supersedeMode.Items.Add(new ComboBoxItem { Tag = "Replace", Content = T("Publish_SupersedeReplace") });
             _supersedeMode.SelectedIndex = 0;
@@ -656,6 +665,7 @@ namespace J365.IntunePSApp.Views
 
             root.Children.Add(Label(T("Publish_Assign")));
             _assign = new ComboBox();
+            System.Windows.Automation.AutomationProperties.SetName(_assign, T("Publish_Assign"));
             foreach (var (tag, key) in new[]
             {
                 ("none|AllUsers", "Publish_AssignNone"), ("available|Group", "Publish_AssignAvailableGroup"), ("available|AllUsers", "Publish_AssignAvailableAll"),
@@ -674,11 +684,13 @@ namespace J365.IntunePSApp.Views
             var grpLeft = new StackPanel();
             grpLeft.Children.Add(Label(T("Publish_Group")));
             _group = new ComboBox { IsEditable = true, FontFamily = Ui.Font("MonoFont") };
+            System.Windows.Automation.AutomationProperties.SetName(_group, T("Publish_Group"));
             Ui.BindGroupPresets(_group);
             grpLeft.Children.Add(_group);
             var grpRight = new StackPanel();
             grpRight.Children.Add(Label(T("Publish_GroupName")));
             _groupName = new TextBox();
+            System.Windows.Automation.AutomationProperties.SetName(_groupName, T("Publish_GroupName"));
             grpRight.Children.Add(_groupName);
             Grid.SetColumn(grpRight, 2);
             groupGrid.Children.Add(grpLeft);
@@ -696,6 +708,7 @@ namespace J365.IntunePSApp.Views
             _advanced = new StackPanel { Visibility = Visibility.Collapsed };
             _advanced.Children.Add(Label(T("Publish_ExcludeGroup")));
             _excludeGroup = new TextBox { FontFamily = Ui.Font("MonoFont") };
+            System.Windows.Automation.AutomationProperties.SetName(_excludeGroup, T("Publish_ExcludeGroup"));
             _advanced.Children.Add(_excludeGroup);
             _advanced.Children.Add(Hint(T("Publish_ExcludeGroupHint")));
             _doForeground = new CheckBox { Style = S("Switch"), Content = T("Publish_DoForeground"), Margin = new Thickness(0, 12, 0, 0) };
@@ -709,6 +722,7 @@ namespace J365.IntunePSApp.Views
             }
             _advanced.Children.Add(Label(T("Publish_Command")));
             _command = new TextBox { IsReadOnly = true, FontFamily = Ui.Font("MonoFont"), FontSize = 12, TextWrapping = TextWrapping.Wrap, MinHeight = 58, VerticalContentAlignment = VerticalAlignment.Top };
+            System.Windows.Automation.AutomationProperties.SetName(_command, T("Publish_Command"));
             _advanced.Children.Add(_command);
             var advancedBar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             advancedBar.Children.Add(MakeButton(T("Publish_RunWindow"), "SecondaryButton", (s, e) => RunInWindow(), 0));

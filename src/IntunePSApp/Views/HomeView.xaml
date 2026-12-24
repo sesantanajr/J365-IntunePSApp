@@ -3,6 +3,23 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:l="clr-namespace:J365.IntunePSApp.Localization">
   <UserControl.Resources>
+    <Style x:Key="StatButton" TargetType="Button">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="FocusBorder" BorderThickness="2" BorderBrush="Transparent">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <!-- Indicator card: lifts its border under the mouse when it opens a page -->
     <Style x:Key="StatCard" TargetType="Border" BasedOn="{StaticResource Card}">
       <Setter Property="Margin" Value="8,0,8,16"/>
@@ -101,7 +118,8 @@
 
       <!-- Indicators (each one opens its page) -->
       <UniformGrid x:Name="Stats" Columns="4" Margin="-8,20,-8,0">
-        <Border Style="{StaticResource StatCard}" MouseLeftButtonUp="StatApps_Click" ToolTip="{l:T Home_StatAppsTip}">
+        <Button Style="{StaticResource StatButton}" Click="StatApps_Click" AutomationProperties.Name="{l:T Home_StatApps}" ToolTip="{l:T Home_StatAppsTip}">
+        <Border Style="{StaticResource StatCard}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
               <Border Style="{StaticResource IconTile}"><TextBlock Text="&#xE8F1;" Style="{StaticResource Icon}" Foreground="{DynamicResource BrandText}" FontSize="16" HorizontalAlignment="Center"/></Border>
@@ -111,7 +129,9 @@
             <TextBlock x:Name="StatAppsSub" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource StatCard}" MouseLeftButtonUp="StatPackages_Click" ToolTip="{l:T Home_StatPackagesTip}">
+        </Button>
+        <Button Style="{StaticResource StatButton}" Click="StatPackages_Click" AutomationProperties.Name="{l:T Home_StatPackages}" ToolTip="{l:T Home_StatPackagesTip}">
+        <Border Style="{StaticResource StatCard}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
               <Border Style="{StaticResource IconTile}" Background="{DynamicResource SuccessSoft}"><TextBlock Text="&#xE7B8;" Style="{StaticResource Icon}" Foreground="{DynamicResource Success}" FontSize="16" HorizontalAlignment="Center"/></Border>
@@ -121,7 +141,9 @@
             <TextBlock x:Name="StatPackagesSub" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
-        <Border Style="{StaticResource StatCard}" MouseLeftButtonUp="StatPsadt_Click" ToolTip="{l:T Home_StatPsadtTip}">
+        </Button>
+        <Button Style="{StaticResource StatButton}" Click="StatPsadt_Click" AutomationProperties.Name="PSAppDeployToolkit" ToolTip="{l:T Home_StatPsadtTip}">
+        <Border Style="{StaticResource StatCard}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
               <Border Style="{StaticResource IconTile}" Background="{DynamicResource InfoSoft}"><TextBlock Text="&#xE90F;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" FontSize="16" HorizontalAlignment="Center"/></Border>
@@ -131,8 +153,10 @@
             <TextBlock x:Name="StatPsadtSub" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
+        </Button>
         <!-- Microsoft Intune: the connection to the tenant (opens Settings > Microsoft Intune) -->
-        <Border x:Name="IntuneCard" Style="{StaticResource StatCard}" MouseLeftButtonUp="Intune_Click" ToolTip="{l:T Home_StatIntuneTip}">
+        <Button Style="{StaticResource StatButton}" Click="Intune_Click" AutomationProperties.Name="Microsoft Intune" ToolTip="{l:T Home_StatIntuneTip}">
+        <Border x:Name="IntuneCard" Style="{StaticResource StatCard}">
           <StackPanel>
             <DockPanel>
               <Ellipse x:Name="IntuneDot" DockPanel.Dock="Right" Width="9" Height="9" Fill="{DynamicResource Faint}" VerticalAlignment="Center"/>
@@ -143,6 +167,7 @@
             <TextBlock x:Name="StatIntuneSub" Style="{StaticResource MutedText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </Border>
+        </Button>
       </UniformGrid>
 
       <!-- Two columns on wide windows, one card under the other on narrow ones (HomeView.ApplyResponsiveLayout) -->
@@ -221,14 +246,14 @@
                         </Grid>
                       </Border>
                       <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Title}" Style="{StaticResource H3}" TextTrimming="CharacterEllipsis"/>
+                        <Button Style="{StaticResource LinkButton}" Content="{Binding Title}" AutomationProperties.Name="{Binding Title}" ToolTip="{l:T Packages_Reopen}" HorizontalAlignment="Left" Click="RecentOpen_Click"/>
                         <TextBlock Text="{Binding DateLabel}" Style="{StaticResource MutedText}"/>
                       </StackPanel>
                       <Border Grid.Column="2" Style="{StaticResource Chip}" Background="{DynamicResource WarningSoft}" Margin="0,0,8,0" VerticalAlignment="Center"
                               Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="{Binding UpdateLabel}" Foreground="{DynamicResource WarningText}" FontSize="11.5" FontWeight="SemiBold"/>
                       </Border>
-                      <Button Grid.Column="3" Style="{StaticResource IconButton}" ToolTip="{l:T Common_OpenFolder}" Tag="{Binding Folder}" Click="OpenFolder_Click">
+                      <Button Grid.Column="3" Style="{StaticResource IconButton}" ToolTip="{l:T Common_OpenFolder}" AutomationProperties.Name="{l:T Common_OpenFolder}" Tag="{Binding Folder}" Click="OpenFolder_Click">
                         <TextBlock Text="&#xE838;" Style="{StaticResource Icon}"/>
                       </Button>
                     </Grid>

@@ -71,7 +71,7 @@
                 <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <StackPanel>
                   <TextBlock Text="{l:T Settings_UiLanguage}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbUiLanguage" SelectionChanged="UiLanguage_Changed">
+                  <ComboBox x:Name="CmbUiLanguage" SelectionChanged="UiLanguage_Changed" AutomationProperties.Name="{l:T Settings_UiLanguage}">
                     <ComboBoxItem Tag="auto" Content="{l:T Settings_UiLanguageAuto}"/>
                     <ComboBoxItem Tag="en" Content="English"/>
                     <ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/>
@@ -115,14 +115,14 @@
               <TextBlock Text="{l:T Settings_Output}" Style="{StaticResource Label}"/>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="TxtOutput" TextChanged="Output_TextChanged"/>
+                <TextBox x:Name="TxtOutput" TextChanged="Output_TextChanged" AutomationProperties.Name="{l:T Settings_Output}"/>
                 <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="Output_Click"/>
               </Grid>
               <TextBlock x:Name="OutputSyncHint" Style="{StaticResource Hint}" Foreground="{DynamicResource Warning}" Margin="0,6,0,0" Visibility="Collapsed"/>
               <TextBlock Text="{l:T Settings_Data}" Style="{StaticResource Label}"/>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="TxtData" IsReadOnly="True"/>
+                <TextBox x:Name="TxtData" IsReadOnly="True" AutomationProperties.Name="{l:T Settings_Data}"/>
                 <Button Grid.Column="1" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Open}" Margin="8,0,0,0" Click="OpenData_Click"/>
                 <Button Grid.Column="2" Style="{StaticResource SecondaryButton}" Content="{l:T Settings_OpenLogs}" Margin="8,0,0,0" Click="OpenLogs_Click"/>
               </Grid>
@@ -216,8 +216,8 @@
                 <TextBlock Text="{l:T Settings_CompanyHint}" Style="{StaticResource MutedText}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                  <StackPanel><TextBlock Text="{l:T Settings_CompanyName}" Style="{StaticResource Label}"/><TextBox x:Name="TxtCompany" TextChanged="Brand_Changed"/></StackPanel>
-                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_Author}" Style="{StaticResource Label}"/><TextBox x:Name="TxtAuthor"/></StackPanel>
+                  <StackPanel><TextBlock Text="{l:T Settings_CompanyName}" Style="{StaticResource Label}"/><TextBox x:Name="TxtCompany" TextChanged="Brand_Changed" AutomationProperties.Name="{l:T Settings_CompanyName}"/></StackPanel>
+                  <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_Author}" Style="{StaticResource Label}"/><TextBox x:Name="TxtAuthor" AutomationProperties.Name="{l:T Settings_Author}"/></StackPanel>
                 </Grid>
                 <TextBlock Text="{l:T Settings_Logo}" Style="{StaticResource Label}"/>
                 <Grid>
@@ -225,23 +225,23 @@
                   <Border Width="40" Height="40" CornerRadius="10" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,0,10,0" Background="{DynamicResource Subtle}">
                     <Image x:Name="LogoThumb" Margin="4" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Border>
-                  <TextBox x:Name="TxtLogo" Grid.Column="1" TextChanged="Logo_Changed"/>
+                  <TextBox x:Name="TxtLogo" Grid.Column="1" TextChanged="Logo_Changed" AutomationProperties.Name="{l:T Settings_Logo}"/>
                   <Button Grid.Column="2" Style="{StaticResource SecondaryButton}" Content="{l:T Common_Browse}" Margin="8,0,0,0" Click="Logo_Click"/>
                   <Button Grid.Column="3" Style="{StaticResource GhostButton}" Content="{l:T Common_Remove}" Margin="4,0,0,0" Click="LogoClear_Click"/>
                 </Grid>
                 <TextBlock Text="{l:T Settings_Accent}" Style="{StaticResource Label}"/>
                 <StackPanel Orientation="Horizontal">
                   <Border x:Name="AccentSwatch" Width="34" Height="34" CornerRadius="8" Margin="0,0,10,0" Background="{DynamicResource Brand}" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
-                  <TextBox x:Name="TxtAccent" Width="116" FontFamily="{StaticResource MonoFont}" TextChanged="Brand_Changed"/>
+                  <TextBox x:Name="TxtAccent" Width="116" FontFamily="{StaticResource MonoFont}" TextChanged="Brand_Changed" AutomationProperties.Name="{l:T Settings_Accent}"/>
                   <WrapPanel x:Name="SwatchPanel" Margin="14,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
                 <Grid Margin="0,4,0,0">
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                   <StackPanel><TextBlock Text="{l:T Settings_DialogStyle}" Style="{StaticResource Label}"/>
-                    <ComboBox x:Name="CmbStyle" SelectionChanged="Brand_Changed"><ComboBoxItem Tag="Fluent" Content="{l:T Opt_StyleFluent}"/><ComboBoxItem Tag="Classic" Content="{l:T Opt_StyleClassic}"/></ComboBox>
+                    <ComboBox x:Name="CmbStyle" SelectionChanged="Brand_Changed" AutomationProperties.Name="{l:T Settings_DialogStyle}"><ComboBoxItem Tag="Fluent" Content="{l:T Opt_StyleFluent}"/><ComboBoxItem Tag="Classic" Content="{l:T Opt_StyleClassic}"/></ComboBox>
                   </StackPanel>
                   <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_DialogLanguage}" Style="{StaticResource Label}"/>
-                    <ComboBox x:Name="CmbLanguage" SelectionChanged="Brand_Changed"><ComboBoxItem Tag="Auto" Content="{l:T Opt_LangAuto}"/><ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/><ComboBoxItem Tag="en" Content="English"/><ComboBoxItem Tag="es" Content="Español"/></ComboBox>
+                    <ComboBox x:Name="CmbLanguage" SelectionChanged="Brand_Changed" AutomationProperties.Name="{l:T Settings_DialogLanguage}"><ComboBoxItem Tag="Auto" Content="{l:T Opt_LangAuto}"/><ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/><ComboBoxItem Tag="en" Content="English"/><ComboBoxItem Tag="es" Content="Español"/></ComboBox>
                   </StackPanel>
                 </Grid>
                 <CheckBox x:Name="ChkImeLogs" Style="{StaticResource Switch}" Content="{l:T Settings_ImeLogs}" Margin="0,18,0,0"/>
@@ -264,15 +264,15 @@
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition Width="220"/></Grid.ColumnDefinitions>
                 <StackPanel><TextBlock Text="{l:T Settings_Mode}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbMode"><ComboBoxItem Tag="Notify" Content="{l:T Opt_ModeNotifyLong}"/><ComboBoxItem Tag="Silent" Content="{l:T Opt_ModeSilentLong}"/></ComboBox>
+                  <ComboBox x:Name="CmbMode" AutomationProperties.Name="{l:T Settings_Mode}"><ComboBoxItem Tag="Notify" Content="{l:T Opt_ModeNotifyLong}"/><ComboBoxItem Tag="Silent" Content="{l:T Opt_ModeSilentLong}"/></ComboBox>
                 </StackPanel>
-                <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_Countdown}" Style="{StaticResource Label}"/><TextBox x:Name="TxtCountdown" TextChanged="Brand_Changed"/></StackPanel>
+                <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_Countdown}" Style="{StaticResource Label}"/><TextBox x:Name="TxtCountdown" TextChanged="Brand_Changed" AutomationProperties.Name="{l:T Settings_Countdown}"/></StackPanel>
               </Grid>
               <TextBlock Text="{l:T Settings_NotifyHint}" Style="{StaticResource Hint}"/>
               <CheckBox x:Name="ChkBlock" Style="{StaticResource Switch}" Content="{l:T Opt_BlockExecution}" Margin="0,18,0,0"/>
               <CheckBox x:Name="ChkDisk" Style="{StaticResource Switch}" Content="{l:T Opt_CheckDisk}"/>
               <TextBlock Text="{l:T Ed_ExistingLabel}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="CmbExisting" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="Existing_Changed">
+              <ComboBox x:Name="CmbExisting" HorizontalAlignment="Left" MinWidth="360" SelectionChanged="Existing_Changed" AutomationProperties.Name="{l:T Ed_ExistingLabel}">
                 <ComboBoxItem Tag="RemoveAll" Content="{l:T Opt_ExistingRemoveAll}"/>
                 <ComboBoxItem Tag="KeepNewer" Content="{l:T Opt_ExistingKeepNewer}"/>
                 <ComboBoxItem Tag="InstallOver" Content="{l:T Opt_ExistingInstallOver}"/>
@@ -280,16 +280,16 @@
               <TextBlock Text="{l:T Settings_ExistingHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
               <CheckBox x:Name="ChkInstallOver" Style="{StaticResource Switch}" Content="{l:T Ed_InstallOver}"/>
               <TextBlock Text="{l:T Settings_Welcome}" Style="{StaticResource Label}"/>
-              <TextBox x:Name="TxtWelcome" TextChanged="Brand_Changed" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top"/>
+              <TextBox x:Name="TxtWelcome" TextChanged="Brand_Changed" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" VerticalContentAlignment="Top" AutomationProperties.Name="{l:T Settings_Welcome}"/>
               <TextBlock Text="{l:T Settings_Completion}" Style="{StaticResource Label}"/>
-              <TextBox x:Name="TxtCompletion" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" VerticalContentAlignment="Top"/>
+              <TextBox x:Name="TxtCompletion" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50" VerticalContentAlignment="Top" AutomationProperties.Name="{l:T Settings_Completion}"/>
               <Grid Margin="0,4,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <StackPanel><TextBlock Text="{l:T Settings_PrefArch}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbArch"><ComboBoxItem Tag="x64" Content="{l:T Opt_ArchX64}"/><ComboBoxItem Tag="x86" Content="{l:T Opt_ArchX86}"/><ComboBoxItem Tag="arm64" Content="ARM64"/></ComboBox>
+                  <ComboBox x:Name="CmbArch" AutomationProperties.Name="{l:T Settings_PrefArch}"><ComboBoxItem Tag="x64" Content="{l:T Opt_ArchX64}"/><ComboBoxItem Tag="x86" Content="{l:T Opt_ArchX86}"/><ComboBoxItem Tag="arm64" Content="ARM64"/></ComboBox>
                 </StackPanel>
                 <StackPanel Grid.Column="2"><TextBlock Text="{l:T Settings_PrefLocale}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbLocale"><ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/><ComboBoxItem Tag="en-US" Content="English (United States)"/><ComboBoxItem Tag="es-ES" Content="Español"/></ComboBox>
+                  <ComboBox x:Name="CmbLocale" AutomationProperties.Name="{l:T Settings_PrefLocale}"><ComboBoxItem Tag="pt-BR" Content="Português (Brasil)"/><ComboBoxItem Tag="en-US" Content="English (United States)"/><ComboBoxItem Tag="es-ES" Content="Español"/></ComboBox>
                 </StackPanel>
               </Grid>
             </StackPanel>
@@ -373,11 +373,11 @@
               <TextBlock Text="{l:T Settings_Database}" Style="{StaticResource H2}"/>
               <TextBlock x:Name="CatalogInfo" Style="{StaticResource Body}" Margin="0,6,0,0"/>
               <TextBlock Text="{l:T Settings_CatalogUrl}" Style="{StaticResource Label}"/>
-              <TextBox x:Name="TxtCatalogUrl" FontFamily="{StaticResource MonoFont}"/>
+              <TextBox x:Name="TxtCatalogUrl" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="{l:T Settings_CatalogUrl}"/>
               <TextBlock Style="{StaticResource Hint}" Text="{l:T Settings_CatalogHint}"/>
               <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                 <TextBlock Text="{l:T Settings_CatalogEvery}" VerticalAlignment="Center" Foreground="{DynamicResource Ink2}"/>
-                <TextBox x:Name="TxtCatalogDays" Width="64" Margin="10,0,8,0" HorizontalContentAlignment="Center"/>
+                <TextBox x:Name="TxtCatalogDays" Width="64" Margin="10,0,8,0" HorizontalContentAlignment="Center" AutomationProperties.Name="{l:T Settings_CatalogEvery}" AutomationProperties.HelpText="{l:T Settings_CatalogDays}"/>
                 <TextBlock Text="{l:T Settings_CatalogDays}" VerticalAlignment="Center" Foreground="{DynamicResource Ink2}"/>
               </StackPanel>
               <WrapPanel Margin="0,16,0,0">
@@ -434,7 +434,7 @@
               <TextBlock Text="{l:T Trust_CardSubtitle}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,2,0,8"/>
               <CheckBox x:Name="ChkAutoSign" Style="{StaticResource Switch}" Content="{l:T Trust_AutoSign}" Margin="0,6,0,0"/>
               <TextBlock Text="{l:T Trust_CertSelect}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="CmbSigningCert" HorizontalAlignment="Stretch"/>
+              <ComboBox x:Name="CmbSigningCert" HorizontalAlignment="Stretch" AutomationProperties.Name="{l:T Trust_CertSelect}"/>
               <WrapPanel Margin="0,12,0,0">
                 <Button Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="CreateSigningCert_Click" Content="{l:T Trust_CreateCert}"/>
                 <Button Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Click="ExportSigningCer_Click" Content="{l:T Trust_ExportCer}"/>

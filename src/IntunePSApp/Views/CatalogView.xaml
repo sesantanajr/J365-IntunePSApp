@@ -22,7 +22,7 @@
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
       <Grid>
-        <TextBox x:Name="Search" FontSize="15" Padding="42,10,12,10" VerticalContentAlignment="Center" TextChanged="Search_TextChanged"/>
+        <TextBox x:Name="Search" FontSize="15" Padding="42,10,12,10" VerticalContentAlignment="Center" TextChanged="Search_TextChanged" AutomationProperties.Name="{l:T Catalog_SearchHint}"/>
         <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Foreground="{DynamicResource Muted}" Margin="15,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
         <TextBlock x:Name="SearchHint" Text="{l:T Catalog_SearchHint}" Foreground="{DynamicResource Faint}" FontSize="15" Margin="44,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
       </Grid>
@@ -101,7 +101,7 @@
                   <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <CheckBox IsChecked="{Binding IsQueued, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{l:T Catalog_BatchTip}"
-                          IsEnabled="{Binding CanDeploy}" Focusable="False"/>
+                          IsEnabled="{Binding CanDeploy}" AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{l:T Catalog_BatchTip}"/>
                 <Border Grid.Column="1" Width="40" Height="40" CornerRadius="10" Background="{Binding AvatarColor}">
                   <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
@@ -144,7 +144,7 @@
               </Grid>
               <WrapPanel Margin="0,14,0,0">
                 <Border Style="{StaticResource Chip}"><TextBlock x:Name="DVersion" Foreground="{DynamicResource Brand}" FontSize="12" FontWeight="SemiBold"/></Border>
-                <Border Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}" Cursor="Hand" ToolTip="{l:T Catalog_CopyIdTip}" MouseLeftButtonUp="CopyId_Click"><TextBlock x:Name="DId" Foreground="{DynamicResource Ink2}" FontSize="12" FontFamily="{StaticResource MonoFont}"/></Border>
+                <Button Style="{StaticResource GhostButton}" ToolTip="{l:T Catalog_CopyIdTip}" AutomationProperties.Name="{l:T Catalog_CopyIdTip}" Click="CopyId_Click"><TextBlock x:Name="DId" Foreground="{DynamicResource Ink2}" FontSize="12" FontFamily="{StaticResource MonoFont}"/></Button>
                 <Border x:Name="DLicenseChip" Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}"><TextBlock x:Name="DLicense" Foreground="{DynamicResource Ink2}" FontSize="12"/></Border>
                 <Border x:Name="DCuratedChip" Style="{StaticResource Chip}" Background="{DynamicResource SuccessSoft}"><TextBlock Text="{l:T Catalog_Curated}" Foreground="{DynamicResource Success}" FontSize="12" FontWeight="SemiBold"/></Border>
                 <Border x:Name="DStoreChip" Style="{StaticResource Chip}" Background="{DynamicResource BrandSoft}" Visibility="Collapsed"><TextBlock Text="{l:T Type_Store}" Foreground="{DynamicResource BrandText}" FontSize="12" FontWeight="SemiBold"/></Border>
