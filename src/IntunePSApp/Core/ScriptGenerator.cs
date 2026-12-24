@@ -438,36 +438,76 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>
+        /// Get-J365VersionKey: <see cref="VersionUtil.Key"/> in PowerShell, with the same patterns. The scripts of the package,
+        /// the detection script and Publish-ToIntune.ps1 all carry this text (a test compares them).
+        /// </summary>
+        internal static List<string> VersionKeyFunction() => new List<string>
+        {
+            "function Get-J365VersionKey([string]$Version)",
+            "{",
+            "    # A version as text that sorts as the version does: its numbers, then 0 (a preview: alpha, beta, rc), 1 (the release) or",
+            "    # 2 (a service pack, a patch letter, a build) and its name. The architecture and the edition say nothing. Empty: no number.",
+            "    $v = ([string]$Version).Trim().ToLowerInvariant()",
+            "    $plus = $v.IndexOf('+')",
+            "    if ($plus -ge 0) { $v = $v.Substring(0, $plus) }",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.QualifierPattern) + ", ' ').Trim()",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.SeparatorPattern) + ", '.')",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.DatePattern) + ", '$1.$2.$3')",
+            "    if (-not [regex]::IsMatch($v, '[0-9]')) { return '' }",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.PrefixPattern) + ", '')",
+            "    $numbers = [regex]::Match($v, " + Lit(VersionUtil.NumbersPattern) + ").Value",
+            "    $parts = @($numbers -split '\\.')",
+            "    $key = ''",
+            "    for ($i = 0; $i -lt " + VersionUtil.KeyParts + "; $i++)",
+            "    {",
+            "        $number = if ($i -lt $parts.Count) { ([string]$parts[$i]).TrimStart('0') } else { '' }",
+            "        if ($number.Length -gt " + VersionUtil.KeyDigits + ") { $number = $number.Substring(0, " + VersionUtil.KeyDigits + ") }",
+            "        $key += $number.PadLeft(" + VersionUtil.KeyDigits + ", '0') + '.'",
+            "    }",
+            "    $rest = $v.Substring($numbers.Length)",
+            "    if ([regex]::IsMatch($rest, " + Lit(VersionUtil.PreviewPattern) + ")) { $key += '0' }",
+            "    elseif ([regex]::IsMatch($rest, " + Lit(VersionUtil.PatchPattern) + ")) { $key += '2' }",
+            "    else { return ($key + '1') }",
+            "    $rest = [regex]::Replace([regex]::Replace($rest, '[^a-z0-9]+', ' ').Trim(), '(?<=[a-z]) (?=[0-9])', '')",
+            "    return ($key + [regex]::Replace($rest, '[0-9]+', { param($d) $d.Value.TrimStart('0').PadLeft(" + VersionUtil.KeyDigits + ", '0') }))",
+            "}"
+        };
+
+        /// <summary>Compare-J365Version: <see cref="VersionUtil.CompareInstalled"/> in PowerShell.</summary>
+        internal static List<string> CompareVersionFunction() => new List<string>
+        {
+            "function Compare-J365Version([string]$Installed, [string]$Package)",
+            "{",
+            "    # -1: older than the package. 0: the same release. 1: newer. The same numbers with a build or a patch named on one side only",
+            "    # are the same release: many applications register '5.0 (Build 1234)' for 5.0, and others only '2.0.1' for 2.0.1-1.",
+            "    $a = Get-J365VersionKey $Installed",
+            "    $b = Get-J365VersionKey $Package",
+            "    if (-not $b) { return 0 }",
+            "    if (-not $a) { return -1 }",
+            "    $rank = " + VersionUtil.KeyParts * (VersionUtil.KeyDigits + 1),
+            "    if ($a.Substring(0, $rank) -eq $b.Substring(0, $rank) -and @('12', '21') -contains ($a.Substring($rank, 1) + $b.Substring($rank, 1))) { return 0 }",
+            "    return [System.Math]::Sign([string]::CompareOrdinal($a, $b))",
+            "}"
+        };
+
+        /// <summary>
         /// Test-J365NewerVersion, written inside a function of the package (four spaces in): true when the installed
-        /// version is higher than the version of the package. Numbers are compared as numbers, a suffix after them as text.
+        /// version is higher than the version of the package.
         /// </summary>
         internal static List<string> NewerVersionFunction()
         {
-            var L = new List<string>();
-            L.Add("    function Test-J365NewerVersion([string]$Installed, [string]$Package)");
-            L.Add("    {");
-            L.Add("        $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\\d),\\s*(?=\\d)', '.'); $v = [regex]::Replace($v, '(?<=\\d)_+(?=\\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }");
-            L.Add("        $sufKey = { param([string]$s) [regex]::Replace($s.ToLowerInvariant(), '\\d+', { param($d) $d.Value.PadLeft(18, '0') }) }");
-            L.Add("        $pa = @((& $norm $Installed) -split '\\.'); $pb = @((& $norm $Package) -split '\\.')");
-            L.Add("        if (-not ([string]$Installed -match '\\d') -or -not ([string]$Package -match '\\d')) { return $false }");
-            L.Add("        $len = [System.Math]::Max($pa.Count, $pb.Count)");
-            L.Add("        for ($i = 0; $i -lt $len; $i++)");
-            L.Add("        {");
-            L.Add("            $sa = if ($i -lt $pa.Count) { $pa[$i] } else { '0' }; $sb = if ($i -lt $pb.Count) { $pb[$i] } else { '0' }");
-            L.Add("            $ma = [regex]::Match($sa, '^(\\d+)(.*)$'); $mb = [regex]::Match($sb, '^(\\d+)(.*)$')");
-            L.Add("            $xa = if ($ma.Success) { [decimal]$ma.Groups[1].Value } else { [decimal]0 }; $ta = if ($ma.Success) { $ma.Groups[2].Value } else { $sa }");
-            L.Add("            $xb = if ($mb.Success) { [decimal]$mb.Groups[1].Value } else { [decimal]0 }; $tb = if ($mb.Success) { $mb.Groups[2].Value } else { $sb }");
-            L.Add("            if ($xa -gt $xb) { return $true }");
-            L.Add("            if ($xa -lt $xb) { return $false }");
-            L.Add("            if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }");
-            L.Add("            if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }");
-            L.Add("            $cmp = [System.String]::Compare((& $sufKey $ta), (& $sufKey $tb), [System.StringComparison]::Ordinal)");
-            L.Add("            if ($cmp -gt 0) { return $true }");
-            L.Add("            if ($cmp -lt $0) { return $false }".Replace("$0", "0"));
-            L.Add("        }");
-            L.Add("        return $false");
-            L.Add("    }");
-            return L;
+            var L = new List<string>
+            {
+                "function Test-J365NewerVersion([string]$Installed, [string]$Package)",
+                "{",
+                "    return ((Compare-J365Version $Installed $Package) -gt 0)",
+                "}",
+                ""
+            };
+            L.AddRange(CompareVersionFunction());
+            L.Add("");
+            L.AddRange(VersionKeyFunction());
+            return L.Select(x => x.Length == 0 ? x : "    " + x).ToList();
         }
 
         /// <summary>
@@ -1928,27 +1968,13 @@ namespace J365.IntunePSApp.Core
 {
     if (-not $CheckVersion) { return $true }
     if ([string]::IsNullOrWhiteSpace($Installed)) { return $false }
-    $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\d),\s*(?=\d)', '.'); $v = [regex]::Replace($v, '(?<=\d)_+(?=\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }
-    $sufKey = { param([string]$s) [regex]::Replace($s.ToLowerInvariant(), '\d+', { param($d) $d.Value.PadLeft(18, '0') }) }
-    $pa = @((& $norm $Installed) -split '\.'); $pb = @((& $norm $MinimumVersion) -split '\.')
-    $len = [System.Math]::Max($pa.Count, $pb.Count)
-    for ($i = 0; $i -lt $len; $i++)
-    {
-        $sa = if ($i -lt $pa.Count) { $pa[$i] } else { '0' }; $sb = if ($i -lt $pb.Count) { $pb[$i] } else { '0' }
-        $ma = [regex]::Match($sa, '^(\d+)(.*)$'); $mb = [regex]::Match($sb, '^(\d+)(.*)$')
-        $xa = if ($ma.Success) { [decimal]$ma.Groups[1].Value } else { [decimal]0 }; $ta = if ($ma.Success) { $ma.Groups[2].Value } else { $sa }
-        $xb = if ($mb.Success) { [decimal]$mb.Groups[1].Value } else { [decimal]0 }; $tb = if ($mb.Success) { $mb.Groups[2].Value } else { $sb }
-        if ($xa -gt $xb) { return $true }
-        if ($xa -lt $xb) { return $false }
-        if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }
-        if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }
-        $cmp = [System.String]::Compare((& $sufKey $ta), (& $sufKey $tb), [System.StringComparison]::Ordinal)
-        if ($cmp -gt 0) { return $true }
-        if ($cmp -lt 0) { return $false }
-    }
-    return $true
+    return ((Compare-J365Version $Installed $MinimumVersion) -ge 0)
 }
-
+");
+            foreach (string line in CompareVersionFunction()) sb.AppendLine(line);
+            sb.AppendLine();
+            foreach (string line in VersionKeyFunction()) sb.AppendLine(line);
+            sb.AppendLine(@"
 function Test-PackageMark
 {
     # The package writes this key when the installation finishes. A mark of any version counts: the version is checked

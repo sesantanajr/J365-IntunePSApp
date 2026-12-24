@@ -11,7 +11,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+  </ItemGroup>
+
+  <!-- The order of versions of the application itself: the newest version here is the one it offers as an update. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\IntunePSApp\Core\VersionUtil.cs" Link="VersionUtil.cs" />
   </ItemGroup>
 
 </Project>

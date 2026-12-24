@@ -14,7 +14,7 @@ on:
         default: false
   push:
     branches: [ main ]
-    paths: [ 'catalog/curated.json', 'tools/CatalogBuilder/**' ]
+    paths: [ 'catalog/curated.json', 'tools/CatalogBuilder/**', 'src/IntunePSApp/Core/VersionUtil.cs' ]
 
 permissions:
   contents: write

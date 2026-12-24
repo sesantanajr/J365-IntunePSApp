@@ -206,28 +206,34 @@ function Stop-Script([int]$Code)
     exit $Code
 }
 
-# A version as a key that sorts as versions do ("26.06" after "25.01", "10.2" after "9.9", "1.0" after "1.0-rc10" after "1.0-rc2"); no number sorts first.
-function Get-VersionKey([string]$Version)
+# The versions in Intune are ordered with the rules of J365 IntunePSApp (the same function as in the scripts of the package).
+function Get-J365VersionKey([string]$Version)
 {
-    $v = ([string]$Version).Trim()
+    # A version as text that sorts as the version does: its numbers, then 0 (a preview: alpha, beta, rc), 1 (the release) or
+    # 2 (a service pack, a patch letter, a build) and its name. The architecture and the edition say nothing. Empty: no number.
+    $v = ([string]$Version).Trim().ToLowerInvariant()
     $plus = $v.IndexOf('+')
-    if ($plus -ge 0) { $v = $v.Substring(0, $plus).TrimEnd() }
-    $v = [regex]::Replace($v, '(?<=\d),\s*(?=\d)', '.')
-    $v = [regex]::Replace($v, '(?<=\d)_+(?=\d)', '.')
-    if (-not ($v -match '\d')) { return '' }
-    $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$')
-    if ($m.Success) { $v = $m.Groups[1].Value }
-    $parts = @($v -split '\.')
-    $out = for ($i = 0; $i -lt 6; $i++)
+    if ($plus -ge 0) { $v = $v.Substring(0, $plus) }
+    $v = [regex]::Replace($v, '(?<![a-z])(?:x86[_\-]64|x64|x86|amd64|arm64|ia64|win64|win32)(?![a-z0-9])|(?<![a-z0-9.])(?:64|32)[ \-]?bits?(?![a-z0-9])', ' ').Trim()
+    $v = [regex]::Replace($v, '(?<=[0-9])(?:,[ ]*|_+)(?=[0-9])', '.')
+    $v = [regex]::Replace($v, '(?<![0-9])((?:19|20)[0-9]{2})-([0-9]{1,2})-([0-9]{1,2})(?![0-9])', '$1.$2.$3')
+    if (-not [regex]::IsMatch($v, '[0-9]')) { return '' }
+    $v = [regex]::Replace($v, '^(?!\.[0-9])[^0-9]+', '')
+    $numbers = [regex]::Match($v, '^[0-9]*(?:\.[0-9]+)*').Value
+    $parts = @($numbers -split '\.')
+    $key = ''
+    for ($i = 0; $i -lt 8; $i++)
     {
-        $part = if ($i -lt $parts.Count) { $parts[$i] } else { '0' }
-        $pm = [regex]::Match($part, '^(\d+)(.*)$')
-        $num = if ($pm.Success) { $pm.Groups[1].Value.PadLeft(10, '0') } else { '0000000000' }
-        $suf = if ($pm.Success) { $pm.Groups[2].Value } else { $part }
-        if ($suf.Length -eq 0) { $num + '~' }
-        else { $num + '!' + [regex]::Replace($suf.ToLowerInvariant(), '\d+', { param($d) $d.Value.PadLeft(10, '0') }) }
+        $number = if ($i -lt $parts.Count) { ([string]$parts[$i]).TrimStart('0') } else { '' }
+        if ($number.Length -gt 18) { $number = $number.Substring(0, 18) }
+        $key += $number.PadLeft(18, '0') + '.'
     }
-    return ($out -join '.')
+    $rest = $v.Substring($numbers.Length)
+    if ([regex]::IsMatch($rest, '(?<![a-z])(?:alpha|beta|rc|cr|pre|preview|prerelease|candidate|dev|devel|nightly|canary|insiders?|snapshot|ea|eap|ctp|tp|early|test|unstable|experimental|next)(?![a-z])|^[ab][0-9]{1,2}(?![a-z0-9])|(?<![a-z0-9])m[0-9]{1,2}(?![a-z0-9])')) { $key += '0' }
+    elseif ([regex]::IsMatch($rest, '[0-9]|^[^a-z0-9]*[a-z][^a-z0-9]*$')) { $key += '2' }
+    else { return ($key + '1') }
+    $rest = [regex]::Replace([regex]::Replace($rest, '[^a-z0-9]+', ' ').Trim(), '(?<=[a-z]) (?=[0-9])', '')
+    return ($key + [regex]::Replace($rest, '[0-9]+', { param($d) $d.Value.TrimStart('0').PadLeft(18, '0') }))
 }
 
 # "7-Zip" (25.01), or "7-Zip 25.01" when the name already carries the version (apps made before 2.5).
@@ -959,9 +965,9 @@ try
             # The newest earlier version (by version, then by date): if the same or a newer version already exists in
             # Intune (for example when a batch is run again), update that newest app instead of chaining duplicate versions.
             $created = { try { ([datetime]$_.createdDateTime).ToUniversalTime() } catch { [datetime]::MinValue } }
-            $sortedExisting = @($existing | Sort-Object -Property @{ Expression = { Get-VersionKey ([string]$_.displayVersion) }; Descending = $true }, @{ Expression = $created; Descending = $true })
-            $thisKey = Get-VersionKey ([string]$app.appVersion)
-            $earlierExisting = if ($thisKey) { @($sortedExisting | Where-Object { (Get-VersionKey ([string]$_.displayVersion)) -lt $thisKey }) } else { $sortedExisting }
+            $sortedExisting = @($existing | Sort-Object -Property @{ Expression = { Get-J365VersionKey ([string]$_.displayVersion) }; Descending = $true }, @{ Expression = $created; Descending = $true })
+            $thisKey = Get-J365VersionKey ([string]$app.appVersion)
+            $earlierExisting = if ($thisKey) { @($sortedExisting | Where-Object { [string]::CompareOrdinal((Get-J365VersionKey ([string]$_.displayVersion)), $thisKey) -lt 0 }) } else { $sortedExisting }
             if ($earlierExisting.Count -gt 0)
             {
                 $supersede = $earlierExisting[0]
