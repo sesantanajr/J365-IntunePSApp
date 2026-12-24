@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -158,12 +159,17 @@ namespace J365.IntunePSApp.Core
 
         private const string LatestPsadtPage = "https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/latest";
 
-        /// <summary>".../releases/tag/4.1.8" -> ("4.1.8", ".../releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip"); null for anything but 4.x.</summary>
+        /// <summary>
+        /// ".../releases/tag/4.1.8" -> ("4.1.8", ".../releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip"); a .7z from
+        /// 4.2 on, as the releases publish it; null for anything but 4.x.
+        /// </summary>
         internal static (string Version, string Url)? PsadtReleaseFromUrl(string url)
         {
             var m = Regex.Match(url ?? "", @"/PSAppDeployToolkit/releases/tag/(?<tag>v?(?<v>4\.\d+(\.\d+){0,2}))/?(\?.*)?$", RegexOptions.IgnoreCase);
             if (!m.Success) return null;
-            return (m.Groups["v"].Value, $"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{m.Groups["tag"].Value}/PSAppDeployToolkit_Template_v4.zip");
+            string v = m.Groups["v"].Value;
+            string ext = VersionUtil.Compare(v, "4.2") < 0 ? "zip" : "7z";
+            return (v, $"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{m.Groups["tag"].Value}/PSAppDeployToolkit_Template_v4.{ext}");
         }
 
         /// <summary>The newest stable 4.x release with a v4 template (.zip or .7z, not ZeroConfig) in the JSON of the releases API, or null.</summary>
@@ -395,18 +401,36 @@ namespace J365.IntunePSApp.Core
         /// <summary>Instant feedback while typing: unbalanced braces. Returns null when nothing looks wrong.</summary>
         public static string QuickCheck(string code)
         {
-            if (string.IsNullOrWhiteSpace(code)) return null;
-            int depth = 0, n = code.Length;
+            int depth = 0;
+            // Null: a here-string or a comment that does not end yet, which the real parser reports when the package is generated.
+            foreach (char c in CodeOnly(code) ?? "")
+            {
+                if (c == '{') depth++;
+                else if (c == '}' && --depth < 0) return T("Val_BraceUnopened");
+            }
+            return depth != 0 ? T("Val_BraceUnbalanced") : null;
+        }
+
+        /// <summary>True when the code runs "exit" (not a word in a text, a comment, a name such as Exit-PSSession or a key of a table).</summary>
+        public static bool HasExit(string code)
+            => Regex.IsMatch(CodeOnly(code) ?? "", @"(?:^|[;{}(|&\n])\s*exit(?![\w-])(?!\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>The code without the text of its strings and comments: braces and words there are text (-replace '\{', '' is valid). Null when one of them does not end.</summary>
+        private static string CodeOnly(string code)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return "";
+            int n = code.Length;
+            var kept = new StringBuilder(n);
             for (int i = 0; i < n; i++)
             {
                 char c = code[i];
                 char next = i + 1 < n ? code[i + 1] : '\0';
-                // Braces inside strings and comments are text, not code: -replace '\{', '' is valid PowerShell.
                 if (c == '@' && (next == '\'' || next == '"'))
                 {
                     int end = code.IndexOf("\n" + next + "@", i + 2, StringComparison.Ordinal);
-                    if (end < 0) return null; // unfinished here-string: the real parser reports it when the package is generated
+                    if (end < 0) return null;
                     i = end + 2;
+                    kept.Append('"');
                 }
                 else if (c == '\'')
                 {
@@ -416,10 +440,12 @@ namespace J365.IntunePSApp.Core
                         if (i + 1 < n && code[i + 1] == '\'') { i++; continue; } // '' is an escaped quote
                         break;
                     }
+                    kept.Append('"');
                 }
                 else if (c == '"')
                 {
                     for (i++; i < n && code[i] != '"'; i++) if (code[i] == '`') i++;
+                    kept.Append('"');
                 }
                 else if (c == '<' && next == '#')
                 {
@@ -427,12 +453,11 @@ namespace J365.IntunePSApp.Core
                     if (end < 0) return null;
                     i = end + 1;
                 }
-                else if (c == '#') { while (i < n && code[i] != '\n') i++; }
-                else if (c == '`') i++;
-                else if (c == '{') depth++;
-                else if (c == '}') { if (--depth < 0) return T("Val_BraceUnopened"); }
+                else if (c == '#') { while (i < n && code[i] != '\n') i++; kept.Append('\n'); }
+                else if (c == '`') { i++; kept.Append(' '); }
+                else kept.Append(c);
             }
-            return depth != 0 ? T("Val_BraceUnbalanced") : null;
+            return kept.ToString();
         }
 
         /// <summary>Parses the file without running it. Returns one "line: message" entry per syntax error.</summary>

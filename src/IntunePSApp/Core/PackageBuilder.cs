@@ -246,6 +246,8 @@ namespace J365.IntunePSApp.Core
             {
                 v.Errors.AddRange(ActionCatalog.Validate(a));
                 v.Warnings.AddRange(ActionCatalog.Warnings(a, s.InstallBehavior == "User"));
+                if (a.Type == "ImportRegFile" && s.InstallBehavior != "User" && WritesUserHive(ExtraFile(s, a.P("Source"))))
+                    v.Warnings.Add(T("Val_Warn_ActionHkcu", $"HKEY_CURRENT_USER ({a.P("Source").Trim()})"));
                 foreach (var reference in PackageFileReferences(a))
                 {
                     string first = reference.Replace('/', '\\').TrimStart('.', '\\').Split('\\')[0];
@@ -332,6 +334,21 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>Names of package files (SupportFiles) an action depends on.</summary>
+        /// <summary>The file on this computer that an action names inside SupportFiles ("settings.reg", "folder\settings.reg"), or null.</summary>
+        private static string ExtraFile(PackageSettings s, string reference)
+        {
+            var parts = (reference ?? "").Trim().Replace('/', '\\').TrimStart('.', '\\').Split('\\', 2);
+            string extra = s.ExtraFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f.TrimEnd('\\')), parts[0], StringComparison.OrdinalIgnoreCase));
+            return extra == null ? null : parts.Length > 1 ? Path.Combine(extra, parts[1]) : extra;
+        }
+
+        /// <summary>True for a .reg file with a key of HKEY_CURRENT_USER: imported by SYSTEM, it goes to the hive of SYSTEM.</summary>
+        private static bool WritesUserHive(string file)
+        {
+            try { return file != null && File.Exists(file) && File.ReadLines(file).Any(l => Regex.IsMatch(l, @"^\s*\[-?HKEY_CURRENT_USER(\\|\])", RegexOptions.IgnoreCase)); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
         private static IEnumerable<string> PackageFileReferences(PackageAction a)
         {
             switch (a.Type)

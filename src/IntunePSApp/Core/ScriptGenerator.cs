@@ -354,6 +354,14 @@ namespace J365.IntunePSApp.Core
             // Pre-install actions prepare the device (stop a service, install a dependency): they run before the
             // removal of the versions already installed, so they can help it.
             AddActions(L, s, "PreInstall");
+            // The removal and the installer leave their own exit codes after it.
+            bool remembersRestart = s.Actions.Any(a => a.Phase == "PreInstall" && (ActionCatalog.LeavesExitCode(a) || a.Type == "RunPowerShell"));
+            if (remembersRestart)
+            {
+                L.Add("    ## A restart one of the actions above needs (a dependency, for example) is also reported after the installation.");
+                L.Add("    $j365RestartNeeded = $adtSession.GetExitCode() -in 3010, 1641");
+                L.Add("");
+            }
             if (s.RemovePreviousVersions) { L.AddRange(RemoveBeforeInstallLines(s, installerRel)); L.Add(""); }
             if (s.RemovePreviousVersions && RemovesUserCopies(s))
             {
@@ -365,6 +373,7 @@ namespace J365.IntunePSApp.Core
             Mark(L, "Install", "$adtSession.DeploymentType");
             L.Add("    ## Installs " + Comment($"{s.AppName} {s.AppVersion}".Trim()) + ".");
             L.Add(InstallCommand(s, installerRel, "Install"));
+            if (remembersRestart) L.Add("    if ($j365RestartNeeded -and ($adtSession.GetExitCode() -ne 1641)) { $adtSession.SetExitCode(3010) }");
             L.Add("");
             L.Add("");
             Mark(L, "Post-Install", "\"Post-$($adtSession.DeploymentType)\"");
@@ -428,7 +437,7 @@ namespace J365.IntunePSApp.Core
             if (post.Count > 0)
             {
                 L.Add("        ## The post-install actions of the package also apply to the copy that is kept.");
-                foreach (var a in post) L.AddRange(ActionCatalog.Generate(a, s.InstallBehavior == "User").Select(x => x.Length > 0 ? "    " + x : x));
+                foreach (var a in post) L.AddRange(ActionCatalog.Generate(a, s.InstallBehavior == "User", 4));
             }
             if (s.DetectionRequireMark) L.AddRange(WriteMarkLines(s).Select(x => x.Length > 0 ? "    " + x : x));
             L.Add("        return");

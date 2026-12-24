@@ -473,6 +473,8 @@ namespace J365.IntunePSApp.Core
             foreach (char c in text ?? "") sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
             string r = Regex.Replace(sb.ToString(), @"\s+", "_");
             r = Regex.Replace(r, "_+", "_").Trim('_', '.', ' ');
+            // CON, NUL, COM1..., alone or before a dot, are devices: Windows creates no folder or file with these names.
+            r = Regex.Replace(r, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?=\.|$)", "$1_", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             return string.IsNullOrEmpty(r) ? "Package" : r;
         }
 

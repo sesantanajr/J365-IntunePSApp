@@ -32,6 +32,8 @@ namespace J365.IntunePSApp.Core
         public bool Passed { get; set; }
         public int? ExitCode { get; set; }
         public bool Detected { get; set; }
+        /// <summary>The rule answered "installed" before anything was installed: it finds something else, and Intune would never run the package.</summary>
+        public bool DetectedBefore { get; set; }
         public int Seconds { get; set; }
     }
 
@@ -163,6 +165,16 @@ namespace J365.IntunePSApp.Core
                 return result;
             }
             catch { return null; } // being written by the sandbox right now: read again on the next tick
+        }
+
+        /// <summary>One run in one sentence, for the editor and the notification.</summary>
+        public static string Summary(SandboxStep step)
+        {
+            string name = step.Step == "uninstall" ? T("Ed_SandboxStepUninstall") : T("Ed_SandboxStepInstall");
+            string detection = step.Detected ? T("Ed_SandboxDetected") : T("Ed_SandboxNotDetected");
+            string code = step.ExitCode?.ToString() ?? "—";
+            if (step.DetectedBefore && !step.Passed) return T("Ed_SandboxResultTooBroad", name);
+            return step.Passed ? T("Ed_SandboxResultOk", name, code, detection, step.Seconds) : T("Ed_SandboxResultFail", name, code, detection);
         }
 
         /// <summary>True when the folder holds a package this version can test (its intune-app.json describes the commands).</summary>

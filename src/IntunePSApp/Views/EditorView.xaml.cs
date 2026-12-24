@@ -1667,7 +1667,7 @@ namespace J365.IntunePSApp.Views
                     _sandboxResult = result;
                     RefreshSandboxStatus();
                     var last = result.Last;
-                    if (last != null) MainWindow.Current.Toast(SandboxSummary(last), last.Passed ? "ok" : "error");
+                    if (last != null) MainWindow.Current.Toast(SandboxService.Summary(last), last.Passed ? "ok" : "error");
                 }
                 // The sandbox takes a while to appear as a process; after that, a closed sandbox ends the watch.
                 bool closed = (DateTime.UtcNow - started).TotalSeconds > 60 && !SandboxService.IsRunning;
@@ -1708,13 +1708,6 @@ namespace J365.IntunePSApp.Views
             ResetPublishStatus();
         }
 
-        private static string SandboxSummary(SandboxStep step)
-        {
-            string name = step.Step == "uninstall" ? T("Ed_SandboxStepUninstall") : T("Ed_SandboxStepInstall");
-            string detection = step.Detected ? T("Ed_SandboxDetected") : T("Ed_SandboxNotDetected");
-            string code = step.ExitCode?.ToString() ?? "—";
-            return step.Passed ? T("Ed_SandboxResultOk", name, code, detection, step.Seconds) : T("Ed_SandboxResultFail", name, code, detection);
-        }
 
         private void RefreshSandboxStatus()
         {
@@ -1727,7 +1720,7 @@ namespace J365.IntunePSApp.Views
             string strong = last == null ? "Brand" : last.Passed ? "Success" : "Danger";
             SandboxStatus.SetResourceReference(Border.BackgroundProperty, soft);
             SandboxStatusIcon.SetResourceReference(TextBlock.ForegroundProperty, strong);
-            SandboxStatusText.Text = last != null ? SandboxSummary(last) : _sandboxClosed ? T("Ed_SandboxClosed") : T("Ed_SandboxWaiting");
+            SandboxStatusText.Text = last != null ? SandboxService.Summary(last) : _sandboxClosed ? T("Ed_SandboxClosed") : T("Ed_SandboxWaiting");
         }
 
         private void SandboxLogs_Click(object sender, RoutedEventArgs e)

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using J365.IntunePSApp.Localization;
 using static J365.IntunePSApp.Localization.Loc;
@@ -188,8 +190,10 @@ namespace J365.IntunePSApp.Core
                 && (FirewallPorts(a.P("Port")) is not { Count: > 0 } || a.P("Protocol") is not ("TCP" or "UDP")))
                 errs.Add(T("Val_FirewallPort", def.Label));
             if (a.Type == "InstallDependency" && !ScriptGenerator.IsCodeList(a.P("SuccessCodes"))) errs.Add(T("Val_SuccessCodes"));
-            // A number that cannot be read would silently become 0 in the registry.
-            if ((a.Type == "SetRegistry" || a.Type == "SetUserRegistry") && a.P("Type") is "DWord" or "QWord" && !IsRegistryNumber(a.P("Value"))) errs.Add(T("Val_ActionRegistryNumber", a.P("Value")));
+            // A number that cannot be read, or does not fit, would become another one in the registry (or fail on every device).
+            if ((a.Type == "SetRegistry" || a.Type == "SetUserRegistry") && a.P("Type") is "DWord" or "QWord" && !RegistryNumber(a.P("Type"), a.P("Value"), out _)) errs.Add(T("Val_ActionRegistryNumber", a.P("Value")));
+            if (a.Type is "DeleteFile" or "DeleteFolder" && ProtectedTargets.IsFolder(a.P("Path"))) errs.Add(T("Val_ActionProtectedPath", a.P("Path").Trim()));
+            if (a.Type == "RemoveRegistry" && string.IsNullOrWhiteSpace(a.P("Name")) && ProtectedTargets.IsRegistryKey(NormalizeKey(a.P("Key")))) errs.Add(T("Val_ActionProtectedKey", a.P("Key").Trim()));
             // Instant feedback for "Run PowerShell" (braces outside strings and comments); the real parser checks the
             // whole script when the package is generated.
             if (a.Type == "RunPowerShell")
@@ -200,10 +204,22 @@ namespace J365.IntunePSApp.Core
             return errs;
         }
 
-        private static bool IsRegistryNumber(string value)
+        /// <summary>
+        /// A DWord (32 bits) or QWord (64 bits) typed as a whole number or as hexadecimal, written in decimal: PowerShell
+        /// reads 0xFFFFFFFF as -1, which a QWord would keep as 0xFFFFFFFFFFFFFFFF. False when it is not a number or does not fit.
+        /// </summary>
+        internal static bool RegistryNumber(string type, string value, out string number)
         {
+            number = "0";
             value = (value ?? "").Trim();
-            return long.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out _) || Regex.IsMatch(value, "^0x[0-9A-Fa-f]+$");
+            var hex = Regex.Match(value, "^0x([0-9A-Fa-f]{1,64})$");
+            BigInteger n;
+            if (hex.Success) n = BigInteger.Parse("0" + hex.Groups[1].Value, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
+            else if (value.Length > 64 || !BigInteger.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out n)) return false;
+            int bits = type == "QWord" ? 64 : 32;
+            if (n < -BigInteger.Pow(2, bits - 1) || n >= BigInteger.Pow(2, bits)) return false;
+            number = n.ToString(CultureInfo.InvariantCulture);
+            return true;
         }
 
         /// <summary>Things that work but probably not the way the user expects (shown as warnings on the review step).</summary>
@@ -222,8 +238,18 @@ namespace J365.IntunePSApp.Core
             }
             if (a.Type == "SetEnvironment" && IsListVariable(a.P("Name").Trim(), a.P("Value")))
                 list.Add(T("Val_Info_EnvAppend", a.P("Name").Trim()));
+            // "exit" ends powershell.exe itself: the next actions, the package mark and the log of the toolkit never happen.
+            if (a.Type == "RunPowerShell" && PowerShellValidator.HasExit(a.P("Code"))) list.Add(T("Val_Warn_ActionExit"));
             return list;
         }
+
+        /// <summary>
+        /// True for an action that leaves an exit code in the session of the toolkit: the one of the program it started.
+        /// "Run a program" only does when its code counts.
+        /// </summary>
+        internal static bool LeavesExitCode(PackageAction a)
+            => a.Type is "InstallDependency" or "UninstallApp" or "ImportRegFile"
+               || (a.Type == "RunProgram" && string.Equals(a.P("IgnoreExitCode"), "false", StringComparison.OrdinalIgnoreCase));
 
         /// <summary>A list variable (PATH and similar, or a value that refers to the variable itself): entries are appended.</summary>
         public static bool IsListVariable(string name, string value)
@@ -298,9 +324,21 @@ namespace J365.IntunePSApp.Core
             return codes.Count == 0 ? fallback : string.Join(", ", codes);
         }
 
+        /// <summary>
+        /// What to give the -Path of a copy of the toolkit (it has no -LiteralPath) for a file of the package: a name with
+        /// [ ] would be read as a wildcard, match nothing and copy nothing, without an error. A name with * or ? is a
+        /// wildcard on purpose. Native: Robocopy, the other way the toolkit copies, does not understand an escaped name.
+        /// </summary>
+        private static (string Path, string Mode) CopySource(string name, string expression)
+            => name.IndexOfAny(new[] { '[', ']' }) >= 0 && name.IndexOfAny(new[] { '*', '?' }) < 0
+                ? ($"({EscapeWildcards}({expression}))", " -FileCopyMode Native") : (expression, "");
+
+        private const string EscapeWildcards = "[System.Management.Automation.WildcardPattern]::Escape";
+
         /// <summary>PowerShell lines (4-space indented) for one action, including the optional try/catch wrapper.</summary>
         /// <param name="userContext">The package installs for the user without elevation: shortcuts and environment variables go to the user's own folders and scope.</param>
-        public static List<string> Generate(PackageAction a, bool userContext = false)
+        /// <param name="indent">Spaces before every line, for a block inside another one. The code of the user keeps its own columns.</param>
+        public static List<string> Generate(PackageAction a, bool userContext = false, int indent = 0)
         {
             var body = new List<string>();
             switch (a.Type)
@@ -321,6 +359,7 @@ namespace J365.IntunePSApp.Core
                         string pat = L(a.P("NamePattern"));
                         string ua = a.P("ExeArguments").Trim();
                         body.Add($"Uninstall-ADTApplication -Name {pat} -NameMatch 'Wildcard' -ApplicationType 'MSI'");
+                        body.Add("if ($adtSession.GetExitCode() -in 3010, 1641) { $j365ExitCode = $adtSession.GetExitCode() }");
                         // -WaitForChildProcesses: NSIS and 7-Zip uninstallers run from a copy in %TEMP% and return at once.
                         body.Add(ua.Length > 0
                             ? $"Uninstall-ADTApplication -Name {pat} -NameMatch 'Wildcard' -ApplicationType 'EXE' -ArgumentList {L(ua)} -WaitForChildProcesses"
@@ -348,15 +387,18 @@ namespace J365.IntunePSApp.Core
                     body.Add($"$j365Dest = {Exp(a.P("Destination"))}");
                     body.Add("$j365Parent = if ((Test-Path -LiteralPath $j365Src -PathType Leaf) -and ([System.IO.Path]::GetExtension($j365Src).Length -gt 0) -and ([System.IO.Path]::GetExtension($j365Dest) -ieq [System.IO.Path]::GetExtension($j365Src)) -and -not (Test-Path -LiteralPath $j365Dest -PathType Container)) { Split-Path -Path $j365Dest -Parent } else { $j365Dest }");
                     body.Add("if ($j365Parent -and -not (Test-Path -LiteralPath $j365Parent)) { $null = New-Item -Path $j365Parent -ItemType Directory -Force }");
-                    body.Add("Copy-ADTFile -Path $j365Src -Destination $j365Dest -Recurse");
+                    var (copyPath, copyMode) = CopySource(a.P("Source"), "$j365Src");
+                    body.Add($"Copy-ADTFile -Path {copyPath} -Destination $j365Dest -Recurse{copyMode}");
                     break;
                 case "ExtractArchive":
                     body.Add($"$j365ZipDest = {Exp(a.P("Destination"))}");
                     body.Add("if (-not (Test-Path -LiteralPath $j365ZipDest)) { $null = New-Item -Path $j365ZipDest -ItemType Directory -Force }");
-                    body.Add($"Expand-Archive -LiteralPath {Support(a.P("Source"))} -DestinationPath $j365ZipDest -Force");
+                    // -DestinationPath is a wildcard pattern too: "App [x64]" would not find the folder created above.
+                    body.Add($"Expand-Archive -LiteralPath {Support(a.P("Source"))} -DestinationPath ({EscapeWildcards}($j365ZipDest)) -Force");
                     break;
                 case "CopyToUserProfiles":
-                    body.Add($"Copy-ADTFileToUserProfiles -Path {Support(a.P("Source"))} -Destination {L(a.P("Destination"))} -BasePath {L(string.IsNullOrEmpty(a.P("BasePath")) ? "AppData" : a.P("BasePath"))} -Recurse");
+                    var (profilePath, profileMode) = CopySource(a.P("Source"), Support(a.P("Source")));
+                    body.Add($"Copy-ADTFileToUserProfiles -Path {profilePath} -Destination {L(a.P("Destination"))} -BasePath {L(string.IsNullOrEmpty(a.P("BasePath")) ? "AppData" : a.P("BasePath"))} -Recurse{profileMode}");
                     break;
                 case "DeleteFile":
                     body.Add($"Remove-ADTFile {PathParameter(a.P("Path"))} {Exp(a.P("Path"))}");
@@ -418,14 +460,14 @@ namespace J365.IntunePSApp.Core
                 case "SetEnvironment":
                     {
                         string name = a.P("Name").Trim(), value = a.P("Value");
+                        string root = userContext ? "[Microsoft.Win32.Registry]::CurrentUser" : "[Microsoft.Win32.Registry]::LocalMachine";
+                        string sub = userContext ? "Environment" : @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
                         if (IsListVariable(name, value))
                         {
                             // "Path = %PATH%;C:\App" with SetEnvironmentVariable would store the literal text and drop
                             // System32 from the PATH of the device: the entries are added to the current list instead.
                             var entries = value.Split(';').Select(x => x.Trim())
                                 .Where(x => x.Length > 0 && !x.Equals("%" + name + "%", StringComparison.OrdinalIgnoreCase)).ToList();
-                            string root = userContext ? "[Microsoft.Win32.Registry]::CurrentUser" : "[Microsoft.Win32.Registry]::LocalMachine";
-                            string sub = userContext ? "Environment" : @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
                             body.Add($"$envKey = {root}.OpenSubKey({L(sub)}, $true)");
                             body.Add("if ($null -ne $envKey) { try {");
                             body.Add("    $envItems = New-Object System.Collections.Generic.List[string]");
@@ -433,6 +475,13 @@ namespace J365.IntunePSApp.Core
                             foreach (var e in entries) body.Add($"    if (-not ($envItems -contains {L(e)})) {{ $envItems.Add({L(e)}) }}");
                             body.Add($"    $envKey.SetValue({L(name)}, ($envItems -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)");
                             body.Add("} finally { $envKey.Close() } }");
+                        }
+                        else if (Regex.IsMatch(value, "%[^%;]+%"))
+                        {
+                            // SetEnvironmentVariable stores plain text, and Windows only expands %ProgramFiles% in a value of
+                            // the expandable type.
+                            body.Add($"$envKey = {root}.OpenSubKey({L(sub)}, $true)");
+                            body.Add($"try {{ $envKey.SetValue({L(name)}, {L(value)}, [Microsoft.Win32.RegistryValueKind]::ExpandString) }} finally {{ $envKey.Close() }}");
                         }
                         else body.Add($"[Environment]::SetEnvironmentVariable({L(name)}, {L(value)}, '{(userContext ? "User" : "Machine")}')");
                         // The signed-in user's Explorer (and what it starts) sees the change now instead of at the next
@@ -452,7 +501,11 @@ namespace J365.IntunePSApp.Core
                     }
                 case "RunPowerShell":
                     // Written exactly as typed (see below): indenting it would break here-strings and change multi-line strings.
+                    // In a script block of its own, dot-sourced: "return" ends this script and not the whole installation, and
+                    // what it defines is still there for the next actions.
+                    body.Add(". {");
                     body.AddRange(a.P("Code").Replace("\r\n", "\n").Split('\n'));
+                    body.Add("}");
                     break;
                 case "ShowMessage":
                     // Waiting for OK: an unanswered prompt must not end the deployment when it times out (-NoExitOnTimeout).
@@ -527,34 +580,50 @@ namespace J365.IntunePSApp.Core
             var def = Get(a.Type);
             string label = def?.LabelEn ?? a.Type;
             var lines = new List<string>();
-            string comment = Regex.Replace($"{label} - {Summarize(a)}", @"[\r\n]+", " ").Replace("→", "->");
-            lines.Add("    ## Action: " + ScriptGenerator.Ascii(comment));
-            // User code keeps its own columns: a here-string terminator must start the line.
-            bool verbatim = a.Type == "RunPowerShell";
+            string pad = new string(' ', indent);
+            void Add(string line) => lines.Add(pad + line);
+            // The code of the user is written as typed, between the two lines around it: a here-string terminator must start
+            // the line.
+            void AddBody(string margin)
+            {
+                for (int i = 0; i < body.Count; i++)
+                    if (a.Type == "RunPowerShell" && i > 0 && i < body.Count - 1) lines.Add(body[i]); else Add(margin + body[i]);
+            }
+            Add("    ## Action: " + ScriptGenerator.Ascii(Regex.Replace($"{label} - {Summarize(a)}", @"[\r\n]+", " ").Replace("→", "->")));
+            // PSAppDeployToolkit makes the exit code of every program the one of the package, and records the one of a program
+            // that failed before it throws. A later action would hide the restart the installer asked for (3010), give the
+            // package a code of its own (1638 from a dependency) or report a failure that was only logged: the code is put
+            // back after the action, unless the action itself needs a restart.
+            const string saveCode = "    $j365ExitCode = $adtSession.GetExitCode()";
+            const string restoreCode = "if ($adtSession.GetExitCode() -notin 3010, 1641) { $adtSession.SetExitCode($j365ExitCode) }";
+            bool restores = LeavesExitCode(a);
             if (a.ContinueOnError)
             {
-                // PSAppDeployToolkit records the exit code of a failed process before it throws; without restoring it,
-                // an action that "failed and continued" would still make the whole deployment report a failure.
-                lines.Add("    $j365ExitCode = $adtSession.GetExitCode()");
-                lines.Add("    try");
-                lines.Add("    {");
-                lines.AddRange(body.Select(b => verbatim ? b : "        " + b));
-                lines.Add("    }");
-                lines.Add("    catch");
-                lines.Add("    {");
-                lines.Add($"        Write-ADTLogEntry -Message ({L("Action failed [" + label + "]: ")} + $_.Exception.Message) -Severity 2");
-                lines.Add("        $adtSession.SetExitCode($j365ExitCode)");
-                lines.Add("    }");
+                Add(saveCode);
+                Add("    try");
+                Add("    {");
+                AddBody("        ");
+                if (restores) Add("        " + restoreCode);
+                Add("    }");
+                Add("    catch");
+                Add("    {");
+                Add($"        Write-ADTLogEntry -Message ({L("Action failed [" + label + "]: ")} + $_.Exception.Message) -Severity 2");
+                Add("        $adtSession.SetExitCode($j365ExitCode)");
+                Add("    }");
             }
-            else lines.AddRange(body.Select(b => verbatim ? b : "    " + b));
+            else
+            {
+                if (restores) Add(saveCode);
+                AddBody("    ");
+                if (restores) Add("    " + restoreCode);
+            }
             lines.Add("");
             return lines;
         }
 
         private static string RegistryValueExpr(string type, string v) => type switch
         {
-            "DWord" or "QWord" => long.TryParse((v ?? "").Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n)
-                ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : (Regex.IsMatch((v ?? "").Trim(), "^0x[0-9A-Fa-f]+$") ? v.Trim() : "0"),
+            "DWord" or "QWord" => RegistryNumber(type, v, out string number) ? number : "0",
             "MultiString" => "@(" + string.Join(", ", (v ?? "").Split(';').Select(x => L(x.Trim()))) + ")",
             _ => L(v ?? "")
         };
@@ -569,10 +638,11 @@ namespace J365.IntunePSApp.Core
         private static string NormalizeKey(string key)
         {
             key = (key ?? "").Trim();
-            key = Regex.Replace(key, @"^HKEY_LOCAL_MACHINE\\", "HKLM:\\", RegexOptions.IgnoreCase);
-            key = Regex.Replace(key, @"^HKEY_CURRENT_USER\\", "HKCU:\\", RegexOptions.IgnoreCase);
-            key = Regex.Replace(key, @"^HKEY_CLASSES_ROOT\\", "HKCR:\\", RegexOptions.IgnoreCase);
-            key = Regex.Replace(key, @"^HKEY_USERS\\", "HKU:\\", RegexOptions.IgnoreCase);
+            // "HKEY_LOCAL_MACHINE:\", which is neither the name of a hive nor of a drive, is a way people write it too.
+            key = Regex.Replace(key, @"^HKEY_LOCAL_MACHINE:?\\", "HKLM:\\", RegexOptions.IgnoreCase);
+            key = Regex.Replace(key, @"^HKEY_CURRENT_USER:?\\", "HKCU:\\", RegexOptions.IgnoreCase);
+            key = Regex.Replace(key, @"^HKEY_CLASSES_ROOT:?\\", "HKCR:\\", RegexOptions.IgnoreCase);
+            key = Regex.Replace(key, @"^HKEY_USERS:?\\", "HKU:\\", RegexOptions.IgnoreCase);
             key = Regex.Replace(key, @"^(HKLM|HKCU|HKCR|HKU)\\", "$1:\\", RegexOptions.IgnoreCase);
             return key;
         }
