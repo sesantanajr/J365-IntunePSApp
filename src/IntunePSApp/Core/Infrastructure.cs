@@ -519,24 +519,69 @@ namespace J365.IntunePSApp.Core
             return string.IsNullOrEmpty(r) ? "Package" : r;
         }
 
-        /// <summary>"7-Zip 26.06 (x64 edition)" -> "7-Zip"</summary>
+        // What follows the name: "(x64 edition)", " 26.06", " V4.0". "Lotus 1-2-3 File Converter" is a name, not a version.
+        private const string AfterTheName = @"\s*[\(\[].*$";
+        private const string NumberAfterSpace = @"\s+[vV]?(?!\d(?:-\d)+\s+\p{L})\d+([\.\-_]\d+)+.*$";
+
+        /// <summary>
+        /// The name to show, without the version in any of the forms vendors write it: "7-Zip 26.06 (x64 edition)",
+        /// "HeavyLoad V4.0", "Inno Setup version 6.7.3", "QuPath-0.7.1", "VisIt3.4.2_x64", "Java 8 Update 513".
+        /// </summary>
         public static string CleanAppName(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return "";
-            string n = Regex.Replace(name, @"\s*[\(\[].*$", "");
-            n = Regex.Replace(n, @"\s+v?\d+([\.\-_]\d+)+.*$", "");
+            string bare = Regex.Replace(name, AfterTheName, ""), n = Regex.Replace(bare, NumberAfterSpace, "");
+            string shorter = n;
+            if (n.Length < bare.Length) shorter = Regex.Replace(n, @"\s+(?:version|ver|release)\.?\s*$", "", RegexOptions.IgnoreCase);
+            shorter = Regex.Replace(shorter, @"[\s_\-]+(?:v|r|ver|version|release)?[\s._]*\d+(?:[._]\d+)+\S*$", "", RegexOptions.IgnoreCase);
+            shorter = Regex.Replace(shorter, @"(?<=\p{L}{3})\d+(?:\.\d+){2,}\S*$", "");                 // glued: three numbers are a version, two ("PyPy3.11") a series
+            shorter = Regex.Replace(shorter, @"(?<=^Java\b.*\d)\s+Update\s+\d+\s*$", "", RegexOptions.IgnoreCase);
+            if (shorter.Count(char.IsLetter) >= 3) n = shorter;
             n = n.Trim(' ', '-', '_', ',');
             return string.IsNullOrEmpty(n) ? name.Trim() : n;
         }
 
-        /// <summary>Wildcard pattern for "Installed apps": "7-Zip 26.06 (x64)" -> "7-Zip*"</summary>
-        public static string NamePattern(string name)
+        /// <summary>
+        /// Wildcard pattern for "Installed apps": "7-Zip 26.06 (x64)" -> "7-Zip*". A version glued to the name becomes "any
+        /// number" ("ELAN_7.1" -> "ELAN_[0-9]*"): it finds the next version, and not "ELAN Touchpad" as "ELAN*" would. Only
+        /// the version of the package counts, so "PyPy3.11" (package 7.3.17) stays apart from "PyPy3.10".
+        /// </summary>
+        /// <param name="versions">The versions of the package, as the manifest, the registry or the file write it.</param>
+        public static string NamePattern(string name, params string[] versions)
         {
-            string n = CleanAppName(name);
-            if (string.IsNullOrEmpty(n)) return "";
-            n = n.Replace("[", "`[").Replace("]", "`]");
-            return n + "*";
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            string n = Regex.Replace(Regex.Replace(name, AfterTheName, ""), NumberAfterSpace, "").Trim(' ', '-', '_', ',');
+            if (n.Length == 0) n = name.Trim();
+            int at = -1;
+            foreach (string version in versions ?? Array.Empty<string>())
+            {
+                string number = Regex.Match(version ?? "", @"\d+\.\d+").Value;
+                var m = number.Length == 0 ? Match.Empty : Regex.Match(n, @"(?<![\d.])" + Regex.Escape(number) + @"(?!\d)");
+                if (m.Success) { at = m.Index; break; }
+            }
+            if (at < 0)
+            {
+                var update = Regex.Match(n, @"^Java\b.*\d\s+Update\s+(?=\d+$)", RegexOptions.IgnoreCase);
+                if (update.Success) at = update.Length;
+            }
+            string any = "";
+            if (at > 0 && n.Take(at).Count(char.IsLetter) >= 3) { n = n.Substring(0, at); any = "[0-9]"; }
+            return n.Replace("[", "`[").Replace("]", "`]") + any + "*";
         }
+
+        /// <summary>
+        /// True when a pattern carries the old version ("HeavyLoad V4.0*" while the package goes from 4.0 to 4.1), so that it
+        /// can never find the new one. "Python 3.12*" still finds 3.12.5.
+        /// </summary>
+        public static bool PatternIsOfVersion(string pattern, string oldVersion, string newVersion)
+        {
+            if (Regex.IsMatch(pattern ?? "", @"^Java\b.*\d\s+Update\s+\d+\*?$", RegexOptions.IgnoreCase)) return true;
+            string before = Regex.Match(oldVersion ?? "", @"\d+\.\d+").Value, after = Regex.Match(newVersion ?? "", @"\d+\.\d+").Value;
+            return before.Length > 0 && before != after && Regex.IsMatch(pattern ?? "", @"(?<![\d.])" + Regex.Escape(before) + @"(?!\d)");
+        }
+
+        /// <summary>The characters of a pattern that say which application it is (no wildcard, no set, no space).</summary>
+        public static int PatternLetters(string pattern) => Regex.Replace(pattern ?? "", @"(?<!`)\[[^\]]*\]|[\*\?\s`]", "").Length;
 
         public static string CleanVersion(string text)
         {

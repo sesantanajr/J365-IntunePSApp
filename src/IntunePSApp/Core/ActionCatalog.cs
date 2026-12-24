@@ -179,8 +179,8 @@ namespace J365.IntunePSApp.Core
             if ((a.Type == "SetRegistry" || a.Type == "RemoveRegistry") && !string.IsNullOrWhiteSpace(a.P("Key"))
                 && !Regex.IsMatch(a.P("Key"), @"^(HKLM|HKCU|HKCR|HKU|HKEY_[A-Z_]+):?\\", RegexOptions.IgnoreCase)) errs.Add(T("Val_ActionRegistryKey"));
             if (a.Type == "SetUserRegistry" && string.IsNullOrWhiteSpace(NormalizeUserSubKey(a.P("SubKey")))) errs.Add(T("Val_ActionRegistryKey"));
-            if (a.Type == "UninstallApp" && Regex.Replace(a.P("NamePattern"), @"[\*\?\s]", "").Length < 3) errs.Add(T("Val_PatternTooGeneric", a.P("NamePattern")));
-            if (a.Type == "RemoveAppxPackage" && Regex.Replace(a.P("PackagePattern"), @"[\*\?\s]", "").Length < 3) errs.Add(T("Val_PatternTooGeneric", a.P("PackagePattern")));
+            if (a.Type == "UninstallApp" && Names.PatternLetters(a.P("NamePattern")) < 3) errs.Add(T("Val_PatternTooGeneric", a.P("NamePattern")));
+            if (a.Type == "RemoveAppxPackage" && Names.PatternLetters(a.P("PackagePattern")) < 3) errs.Add(T("Val_PatternTooGeneric", a.P("PackagePattern")));
             if (a.Type == "AddFirewallRule" && string.IsNullOrWhiteSpace(a.P("Program")) && string.IsNullOrWhiteSpace(a.P("Port")))
                 errs.Add(T("Val_ActionField", def.Label, def.Fields.First(f => f.Key == "Port").Label));
             // A port needs TCP or UDP: with Any, Windows would apply the rule to every port (allow or block everything).

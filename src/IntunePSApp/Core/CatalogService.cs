@@ -299,7 +299,7 @@ namespace J365.IntunePSApp.Core
         public List<string> OthersMatching(string pattern, string catalogId, int max = 5)
         {
             var found = new List<string>();
-            if (!IsLoaded || string.IsNullOrWhiteSpace(pattern) || Regex.Replace(pattern, @"[\*\?\s]", "").Length < 2) return found;
+            if (!IsLoaded || string.IsNullOrWhiteSpace(pattern) || Names.PatternLetters(pattern) < 2) return found;
             var rx = InstallerAnalyzer.WildcardToRegex(pattern.Trim());
             string family = string.IsNullOrEmpty(catalogId) ? null : catalogId + ".";
             foreach (var a in Apps)
@@ -522,7 +522,7 @@ namespace J365.IntunePSApp.Core
                     info.Notes.Add(T("Analysis_ExeMsiCode", info.ProductCode));
                 }
             }
-            info.UninstallPattern = Names.NamePattern(arpName ?? (string.IsNullOrEmpty(info.MsiProductName) ? app.Name : info.MsiProductName));
+            info.UninstallPattern = Names.NamePattern(arpName ?? (string.IsNullOrEmpty(info.MsiProductName) ? app.Name : info.MsiProductName), app.Version, arpOfMatch, info.AppVersion);
             info.DetectionVersion = arpVersion ?? info.AppVersion;
 
             var x = app.Extra;

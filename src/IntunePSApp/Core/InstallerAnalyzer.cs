@@ -150,7 +150,7 @@ namespace J365.IntunePSApp.Core
                         if (template.Contains("x64") || template.Contains("Intel64") || template.Contains("AMD64")) info.AppArch = "x64";
                         else if (template.Contains("Arm64", StringComparison.OrdinalIgnoreCase)) info.AppArch = "arm64";
                         else if (template.Contains("Intel")) info.AppArch = "x86";
-                        info.UninstallPattern = Names.NamePattern(pn);
+                        info.UninstallPattern = Names.NamePattern(pn, pv);
                         if (msi.SuggestedProcesses.Count > 0) info.Processes = new List<string>(msi.SuggestedProcesses);
                         if (!string.IsNullOrEmpty(msi.SuggestedDetectionFile)) info.DetectionFilePath = msi.SuggestedDetectionFile;
                         info.Notes.Add(T("Analysis_MsiSilent"));
@@ -237,7 +237,7 @@ namespace J365.IntunePSApp.Core
                             }
                             info.Notes.Add(T("Analysis_SfxRuns", stub.SfxRunCommand));
                         }
-                        info.UninstallPattern = Names.NamePattern(info.AppName);
+                        info.UninstallPattern = Names.NamePattern(name, info.AppVersion);
                         if (info.Technology == "Squirrel" || info.Technology == "Velopack") info.InstallBehavior = "User";
                         break;
                     }
@@ -676,8 +676,17 @@ namespace J365.IntunePSApp.Core
         {
             var sb = new StringBuilder("^");
             string p = (pattern ?? "").Replace("`[", "\u0001").Replace("`]", "\u0002");
-            foreach (char c in p)
+            for (int i = 0; i < p.Length; i++)
             {
+                char c = p[i];
+                // A set, as in the -like operator of PowerShell: "ELAN_[0-9]*".
+                int close = c == '[' ? p.IndexOf(']', i + 1) : -1;
+                if (close > i + 1)
+                {
+                    sb.Append('[').Append(Regex.Replace(p.Substring(i + 1, close - i - 1), @"[\\\^\[]", @"\$0")).Append(']');
+                    i = close;
+                    continue;
+                }
                 switch (c)
                 {
                     case '*': sb.Append(".*"); break;
@@ -780,6 +789,12 @@ namespace J365.IntunePSApp.Core
             s.MsiMajorUpgrade = info.MsiMajorUpgrade;
             if (info.IsCatalogExact) { s.CatalogId = info.CatalogId ?? s.CatalogId; s.CatalogVersion = info.CatalogVersion ?? ""; }
             else s.CatalogVersion = "";
+            // The packages made until 3.1 may look for the old version by name: they would never find the new one.
+            if (!string.IsNullOrWhiteSpace(info.UninstallPattern))
+            {
+                if (Names.PatternIsOfVersion(s.UninstallPattern, s.AppVersion, info.AppVersion)) s.UninstallPattern = info.UninstallPattern;
+                if (Names.PatternIsOfVersion(s.DetectionNamePattern, s.AppVersion, info.AppVersion)) s.DetectionNamePattern = info.UninstallPattern;
+            }
             s.AppVersion = info.AppVersion ?? s.AppVersion;
             if (!string.IsNullOrEmpty(info.AppArch)) s.AppArch = info.AppArch;
             if (!string.IsNullOrEmpty(info.ProductCode)) s.MsiProductCode = info.ProductCode;

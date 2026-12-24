@@ -187,7 +187,7 @@ namespace J365.IntunePSApp.Core
 
             string pat = s.UninstallPattern ?? "";
             if (string.IsNullOrWhiteSpace(pat)) v.Errors.Add(T("Val_UninstallPattern"));
-            else if (Regex.Replace(pat, @"[\*\?\s]", "").Length < 3) v.Errors.Add(T("Val_PatternTooGeneric", pat));
+            else if (Names.PatternLetters(pat) < 3) v.Errors.Add(T("Val_PatternTooGeneric", pat));
 
             if (s.InstallerType == "EXE" && string.IsNullOrWhiteSpace(s.InstallArgs)) v.Warnings.Add(T("Val_Warn_NoSilentArgs"));
             // A setup program of the catalog that installs an MSI is removed with msiexec /x by its product code: no switches needed.
@@ -253,7 +253,7 @@ namespace J365.IntunePSApp.Core
             switch (s.DetectionMethod)
             {
                 case "Registry":
-                    if (Regex.Replace(s.DetectionNamePattern ?? "", @"[\*\?\s]", "").Length < 2) v.Errors.Add(T("Val_DetName"));
+                    if (Names.PatternLetters(s.DetectionNamePattern) < 2) v.Errors.Add(T("Val_DetName"));
                     break;
                 case "ProductCode":
                     if (string.IsNullOrWhiteSpace(s.MsiProductCode)) v.Errors.Add(T("Val_DetCode"));
@@ -264,7 +264,7 @@ namespace J365.IntunePSApp.Core
                     else ValidateDetectionFileWarnings(s, v);
                     break;
                 case "RegistryAndFile":
-                    if (Regex.Replace(s.DetectionNamePattern ?? "", @"[\*\?\s]", "").Length < 2) v.Errors.Add(T("Val_DetName"));
+                    if (Names.PatternLetters(s.DetectionNamePattern) < 2) v.Errors.Add(T("Val_DetName"));
                     if (string.IsNullOrWhiteSpace(s.DetectionFilePath)) v.Errors.Add(T("Val_DetFile"));
                     else ValidateDetectionFileWarnings(s, v);
                     break;
