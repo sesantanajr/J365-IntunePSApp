@@ -801,7 +801,7 @@ namespace J365.IntunePSApp.Core
                     SummaryHtml = PackageLayout.FindInstructions(dir),
                     Icon = PackageLayout.FindIcon(dir),
                     LatestVersion = NewerCatalogVersion(s),
-                    Publication = IntunePublisher.ReadResult(Path.Combine(dir, PackageLayout.IntuneDir)) is { IsPublished: true } published ? published : null
+                    Publication = IntunePublisher.LastPublished(Path.Combine(dir, PackageLayout.IntuneDir))
                 };
             }
             catch (Exception ex)

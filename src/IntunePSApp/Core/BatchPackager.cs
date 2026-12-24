@@ -438,10 +438,9 @@ namespace J365.IntunePSApp.Core
                 {
                     string text = PublishTexts.Summary(r);
                     if (item.Warnings.Count > 0) text += " " + string.Join(" ", item.Warnings);
-                    bool partial = r.SupersedenceFailed || r.Assignment?.StartsWith("failed", StringComparison.OrdinalIgnoreCase) == true;
-                    item.Finish(partial ? BatchState.Warning : BatchState.Published, text);
+                    item.Finish(r.IsPartial ? BatchState.Warning : BatchState.Published, text);
                 }
-                else item.Finish(BatchState.PublishFailed, r != null ? PublishTexts.Summary(r) : ct.IsCancellationRequested ? T("Ed_PublishCancelled") : T("Batch_PublishNoResult"));
+                else item.Finish(BatchState.PublishFailed, PublishTexts.Outcome(r, ct.IsCancellationRequested).Text);
             }
             catch (OperationCanceledException)
             {
@@ -470,11 +469,10 @@ namespace J365.IntunePSApp.Core
                 if (r.IsPublished)
                 {
                     string text = PublishTexts.Summary(r);
-                    if (r.Assignment?.StartsWith("failed", StringComparison.Ordinal) == true) item.Finish(BatchState.Warning, text);
-                    else item.Finish(BatchState.Published, text);
+                    item.Finish(r.IsPartial ? BatchState.Warning : BatchState.Published, text);
                 }
                 else if (r.Status == "exists") item.Finish(BatchState.Skipped, T("Batch_StoreExists", app.Name));
-                else item.Finish(BatchState.PublishFailed, r.Status == "cancelled" ? T("Ed_PublishCancelled") : PublishTexts.Summary(r));
+                else item.Finish(BatchState.PublishFailed, PublishTexts.Summary(r));
             }
             catch (OperationCanceledException)
             {

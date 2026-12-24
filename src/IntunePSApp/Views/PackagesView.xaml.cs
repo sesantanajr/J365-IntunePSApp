@@ -176,8 +176,8 @@ namespace J365.IntunePSApp.Views
                 finally { main.HideBusy(); main.SetStatus(null); }
 
                 PublishTexts.NoteAnswer(result);
-                if (result != null) main.Toast(PublishTexts.Summary(result), result.IsPublished ? "ok" : result.Status == "cancelled" ? "warn" : "error");
-                else if (ct.IsCancellationRequested) main.Toast(T("Publish_InAppCancelled"), "warn");
+                var (text, kind) = PublishTexts.Outcome(result, ct.IsCancellationRequested);
+                main.Toast(text, kind);
                 await RefreshAsync();
                 main.Home?.Refresh();
                 return;

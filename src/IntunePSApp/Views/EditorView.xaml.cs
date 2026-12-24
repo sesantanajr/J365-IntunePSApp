@@ -1781,7 +1781,14 @@ namespace J365.IntunePSApp.Views
             _publishResult = result;
             NoteIntuneAnswer(result);
             RefreshPublishStatus();
-            if (result != null) MainWindow.Current.Toast(Brief(PublishSummary(result)), result.IsPublished ? "ok" : result.Status == "cancelled" ? "warn" : "error");
+            // The window was closed before the script wrote anything: the user did it, there is nothing to say.
+            if (result != null) ShowPublishOutcome(result, cancelled: false);
+        }
+
+        private static void ShowPublishOutcome(PublishResult r, bool cancelled)
+        {
+            var (text, kind) = PublishTexts.Outcome(r, cancelled);
+            MainWindow.Current.Toast(Brief(text), kind);
         }
 
         /// <summary>A publication that went through, or that Intune refused, says how Intune answers this connection.</summary>
@@ -1850,8 +1857,7 @@ namespace J365.IntunePSApp.Views
             _publishResult = result;
             NoteIntuneAnswer(result);
             RefreshPublishStatus();
-            if (result != null) MainWindow.Current.Toast(Brief(PublishSummary(result)), result.IsPublished ? "ok" : result.Status == "cancelled" ? "warn" : "error");
-            else if (ct.IsCancellationRequested) MainWindow.Current.Toast(T("Publish_InAppCancelled"), "warn");
+            ShowPublishOutcome(result, ct.IsCancellationRequested);
         }
 
         private void ShowPublishLine(string line)
@@ -1878,8 +1884,8 @@ namespace J365.IntunePSApp.Views
         private void ShowLastPublishResult(string intuneFolder)
         {
             if (string.IsNullOrEmpty(intuneFolder)) return;
-            var result = IntunePublisher.ReadResult(intuneFolder);
-            if (result == null || !result.IsPublished) return;
+            var result = IntunePublisher.LastPublished(intuneFolder);
+            if (result == null) return;
             _publishFolder = intuneFolder;
             _publishResult = result;
             RefreshPublishStatus();
@@ -1902,9 +1908,10 @@ namespace J365.IntunePSApp.Views
             if (!show) return;
             var r = _publishResult;
             bool ok = r != null && r.IsPublished;
-            bool failed = r != null && !ok && r.Status != "cancelled";
-            PublishStatus.SetResourceReference(Border.BackgroundProperty, ok ? "SuccessSoft" : failed ? "DangerSoft" : "BrandSoft");
-            PublishStatusIcon.SetResourceReference(TextBlock.ForegroundProperty, ok ? "Success" : failed ? "Danger" : "Brand");
+            string kind = r == null ? "" : PublishTexts.Outcome(r, false).Kind;
+            bool cancelledClean = r?.Status == "cancelled" && !r.LeftApp;
+            PublishStatus.SetResourceReference(Border.BackgroundProperty, kind == "ok" ? "SuccessSoft" : kind == "error" ? "DangerSoft" : kind == "warn" && !cancelledClean ? "WarningSoft" : "BrandSoft");
+            PublishStatusIcon.SetResourceReference(TextBlock.ForegroundProperty, kind == "ok" ? "Success" : kind == "error" ? "Danger" : kind == "warn" && !cancelledClean ? "Warning" : "Brand");
             string text = r == null ? T(_publishInApp ? "Ed_PublishRunningInApp" : "Ed_PublishRunning") : PublishSummary(r);
             // Intune refused the caller: why (certain when the subscriptions of the tenant are known), what Intune said when
             // it says more, and what identifies the request for support.
@@ -1913,7 +1920,7 @@ namespace J365.IntunePSApp.Views
             PublishStatusText.Text = text;
             // The button of the card: the app in Intune, or what to do about a refusal (activate Intune, or check whether
             // the tenant has it: an earlier answer of Intune does not prove that a trial is still running).
-            string action = ok && !string.IsNullOrWhiteSpace(r.PortalUrl) ? "open"
+            string action = (ok || r?.LeftApp == true) && !string.IsNullOrWhiteSpace(r.PortalUrl) ? "open"
                 : refused && IntuneSubscription.Blocks ? "purchase"
                 : refused ? "plan" : "";
             BtnPublishOpen.Tag = action;

@@ -283,6 +283,13 @@ namespace J365.IntunePSApp.Core
         public bool IsPublished => string.Equals(Status, "published", StringComparison.OrdinalIgnoreCase);
         public bool Supersedes => !string.IsNullOrWhiteSpace(SupersededAppId);
         public bool SupersedenceFailed => Supersedes && (Supersedence ?? "").StartsWith("failed", StringComparison.OrdinalIgnoreCase);
+        /// <summary>In the result of a publication that did not go through: the last one of this package that did.</summary>
+        public PublishResult Published { get; set; }
+        public bool AssignmentFailed => (Assignment ?? "").StartsWith("failed", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Published, but not everything that was asked for was done.</summary>
+        public bool IsPartial => IsPublished && (SupersedenceFailed || AssignmentFailed);
+        /// <summary>The app this publication created is still in Intune without its content (its removal failed, or the process was ended).</summary>
+        public bool LeftApp => !IsPublished && Action == "created" && !string.IsNullOrWhiteSpace(AppId);
     }
 
     /// <summary>What a publication says, in the language of the interface (the script itself writes English).</summary>
@@ -324,6 +331,19 @@ namespace J365.IntunePSApp.Core
             else if (IsRefused(r)) IntuneConnection.NoteIntune(refused: true);
         }
 
+        /// <summary>
+        /// What the end of a publication shows: the outcome in one sentence and how it is told (ok | warn | error). Without a
+        /// result the script ended before it wrote one: said too, never silent.
+        /// </summary>
+        public static (string Text, string Kind) Outcome(PublishResult r, bool cancelled)
+        {
+            if (r == null) return cancelled ? (T("Publish_InAppCancelled"), "warn") : (T("Batch_PublishNoResult"), "error");
+            string kind = r.IsPublished ? (r.IsPartial ? "warn" : "ok") : r.Status == "cancelled" && !r.LeftApp ? "warn" : "error";
+            return (Summary(r), kind);
+        }
+
+        private static string Reason(string failed) => failed.Substring("failed".Length).TrimStart(':', ' ');
+
         /// <summary>The outcome of a publication in one sentence.</summary>
         public static string Summary(PublishResult r)
         {
@@ -334,17 +354,19 @@ namespace J365.IntunePSApp.Core
                 if (r.Supersedes)
                 {
                     string earlier = AppLabel(r.SupersededName, r.SupersededVersion);
-                    text += " " + (r.SupersedenceFailed ? T("Ed_PublishSupersedeFailed", earlier, r.Supersedence.Substring("failed:".Length).Trim())
+                    text += " " + (r.SupersedenceFailed ? T("Ed_PublishSupersedeFailed", earlier, Reason(r.Supersedence))
                         : string.Equals(r.SupersedenceType, "replace", StringComparison.OrdinalIgnoreCase) ? T("Ed_PublishSupersedesReplace", earlier)
                         : T("Ed_PublishSupersedesUpdate", earlier));
                 }
-                if (!string.IsNullOrWhiteSpace(r.Assignment)) text += " " + T("Ed_PublishAssigned", r.Assignment);
+                if (r.AssignmentFailed) text += " " + T("Ed_PublishAssignFailed", Reason(r.Assignment));
+                else if (!string.IsNullOrWhiteSpace(r.Assignment)) text += " " + T("Ed_PublishAssigned", r.Assignment);
                 return text;
             }
-            if (r.Status == "cancelled") return T("Ed_PublishCancelled");
+            string left = r.LeftApp ? T("Ed_PublishLeftApp", r.AppId) : "";
+            if (r.Status == "cancelled") return left.Length > 0 ? left : T("Ed_PublishCancelled");
             // Intune refused: said in the language of the interface (the answer of the script is in English).
-            if (IsRefused(r) && IntuneDiagnosis.ParseScriptError(r.Error) is { } p) return T("Ed_PublishRefused", p.Status);
-            return T("Ed_PublishFailed", r.Error);
+            string failure = IsRefused(r) && IntuneDiagnosis.ParseScriptError(r.Error) is { } p ? T("Ed_PublishRefused", p.Status) : T("Ed_PublishFailed", r.Error);
+            return left.Length > 0 ? failure + " " + left : failure;
         }
     }
 
@@ -438,22 +460,22 @@ namespace J365.IntunePSApp.Core
             return Process.Start(psi);
         }
 
+        /// <summary>The file whose creation asks a running in-app publication to stop (the script then cleans up).</summary>
+        public static string CancelFile(string publishScript) => Path.Combine(Path.GetDirectoryName(publishScript) ?? "", "publish-cancel.flag");
+
         /// <summary>
         /// Publishes inside the application: the script runs without a window, signs in with the session the user opened
         /// in the application (its refresh token goes in an environment variable of that process only, never on the
         /// command line), answers no question (<c>-Force</c>, so <paramref name="o"/> must say what to do with an app of
         /// the same name) and reports every line it prints. The caller waits for the process and reads the result file.
         /// </summary>
-        /// <summary>The file whose creation asks a running in-app publication to stop (the script then cleans up).</summary>
-        public static string CancelFile(string publishScript) => Path.Combine(Path.GetDirectoryName(publishScript) ?? "", "publish-cancel.flag");
-
         public static Process LaunchInApp(string publishScript, PublishOptions o, string refreshToken, Action<string> output)
         {
             if (Check(o) != null || o.IfExists is not ("Update" or "CreateNew" or "Fail" or "Supersede")) throw new ArgumentException("Invalid publishing options.");
             string cancel = CancelFile(publishScript);
             try { if (File.Exists(cancel)) File.Delete(cancel); } catch { }
             // Windows PowerShell 5.1, present on every Windows and the one the tests run the script with (3.0.8 switched to
-            // PowerShell 7 when it was found, a path no test covered). Run by hand with pwsh, the script uploads 4 blocks at a time.
+            // PowerShell 7 when it was found, a path no test covered).
             var psi = ToolsService.PowerShellStartInfo(Arguments(publishScript, o) + " -Force -CancelFile \"" + cancel + "\"");
             psi.WorkingDirectory = Path.GetDirectoryName(publishScript);
             psi.StandardOutputEncoding = Encoding.UTF8;
@@ -498,6 +520,13 @@ namespace J365.IntunePSApp.Core
                 return JsonSerializer.Deserialize<PublishResult>(File.ReadAllText(file, Encoding.UTF8), Json.Options);
             }
             catch { return null; }
+        }
+
+        /// <summary>The last publication of a package that went through, also when a later one failed or was cancelled; null when there is none.</summary>
+        public static PublishResult LastPublished(string intuneFolder)
+        {
+            var r = ReadResult(intuneFolder);
+            return r is { IsPublished: true } ? r : r?.Published is { IsPublished: true } earlier ? earlier : null;
         }
 
         /// <summary>
