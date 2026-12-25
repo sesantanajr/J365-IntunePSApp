@@ -159,6 +159,50 @@ public class Release320UpdateTests
         Assert.Equal(new[] { T("PkgUpdate_OtherSwitches", "/S /AllUsers", "/S /NOICONS") }, Notes("/S /AllUsers"));
     });
 
+    // "Contoso App V1.0*", left by the application until 3.1, never finds version 2.0: the name follows the new version. It is a
+    // wider name, so the person is told, and it is not taken when it also reaches another application.
+    [Fact]
+    public void A_name_that_follows_the_new_version_is_told_and_does_not_reach_other_applications() => Lang.With("en", () =>
+    {
+        using var tmp = new TempFolder();
+        var earlier = Package(tmp, s => { s.UninstallPattern = s.DetectionNamePattern = "Contoso App V1.0*"; s.RemovePreviousVersions = true; });
+        var info = Analysed();
+        var s = PackageUpdater.Settings(earlier, info, new AppConfig { OutputFolder = tmp.Path });
+        Assert.Equal(("Contoso App*", "Contoso App*"), (s.UninstallPattern, s.DetectionNamePattern));
+        string told = T("Analysis_PatternReplaced", "Contoso App V1.0*", "Contoso App*");
+        Assert.Contains(told, info.Notes);      // in the editor
+        using (TestCatalog.With(App(Setup())))
+        {
+            Assert.Empty(PackageUpdater.Blockers(earlier, s, null, info, Setup()));
+            Assert.Contains(told, PackageUpdater.Notes(new BatchItem(App(Setup()), Setup(), earlier), s, null, info));
+        }
+        var viewer = new CatalogApp { Id = "Contoso.Viewer", Name = "Contoso App Viewer", NameLower = "contoso app viewer", Version = "1.0", Installers = new List<CatalogInstaller>() };
+        using (TestCatalog.With(App(Setup()), viewer))
+        {
+            Assert.Equal(new[] { T("Batch_OthersMatch", "Contoso App*", "Contoso App Viewer") }, PackageUpdater.Blockers(earlier, s, null, info, Setup()));
+            // The name the package already had was accepted when it was made.
+            var same = Analysed();
+            var before = Package(tmp, x => x.RemovePreviousVersions = true, "Same_1.0");
+            Assert.Empty(PackageUpdater.Blockers(before, PackageUpdater.Settings(before, same, new AppConfig { OutputFolder = tmp.Path }), null, same, Setup()));
+        }
+    });
+
+    // Someone wrote "Contoso App 1.0*" to keep the versions side by side: whether 2.0 replaces 1.0 is not decided here.
+    [Fact]
+    public void A_name_with_the_number_of_the_earlier_version_waits_for_a_decision() => Lang.With("en", () =>
+    {
+        using var tmp = new TempFolder();
+        foreach (string registers in new[] { "Contoso App 2.0", null })     // known from the manifest, or not
+        {
+            var earlier = Package(tmp, s => s.UninstallPattern = s.DetectionNamePattern = "Contoso App 1.0*");
+            var info = Analysed();
+            var s = PackageUpdater.Settings(earlier, info, new AppConfig { OutputFolder = tmp.Path });
+            Assert.Equal(("Contoso App 1.0*", "Contoso App 1.0*"), (s.UninstallPattern, s.DetectionNamePattern));
+            Assert.Contains(T("Analysis_PatternOfOld", "Contoso App 1.0*", "1.0"), info.Notes);
+            Assert.Equal(new[] { T("PkgUpdate_OldName", "Contoso App 1.0*") }, PackageUpdater.Blockers(earlier, s, null, info, Setup(registers: registers)));
+        }
+    });
+
     [Fact]
     public async Task What_is_skipped_opens_in_the_editor_and_a_shared_installer_is_downloaded_once()
     {

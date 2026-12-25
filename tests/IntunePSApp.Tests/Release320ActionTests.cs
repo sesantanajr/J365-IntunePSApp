@@ -16,7 +16,7 @@ public class Release320ActionTests
     /// What the actions use of PSAppDeployToolkit, with its behaviour: the exit code of a process becomes the one of the
     /// session before a failure is thrown, and Copy-ADTFile reads -Path as a wildcard and says nothing when it finds no file.
     /// </summary>
-    private const string Toolkit = """
+    internal const string Toolkit = """
 $ErrorActionPreference = 'Stop'
 $script:exitCode = 0
 $script:codes = @{}
@@ -120,9 +120,25 @@ $script:copies = @()
 """ + setup + "\r\n" + script.Substring(start, end - start) + "\r\ntry { Install-ADTDeployment; " + after + " } catch { \"failed $($script:exitCode): $($_.Exception.Message)\" }");
     }
 
-    private static PackageSettings Plain()
+    /// <summary>The uninstallation of a package with one copy installed for each code, which its removal leaves in the session.</summary>
+    private static string Uninstall(PackageSettings s, string removals, string setup = "")
     {
-        var s = Fakes.Settings();
+        string script = ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe");
+        int start = script.IndexOf("function Uninstall-ADTDeployment", StringComparison.Ordinal);
+        int end = script.IndexOf("function Repair-ADTDeployment", start, StringComparison.Ordinal);
+        return Ps.Run(Toolkit + $$"""
+function Test-J365InstallerBusy { param($SetupName) $false }
+function Get-J365InstalledCopies { {{removals}} }
+function Remove-J365InstalledCopy { param($Application) $script:exitCode = $Application }
+function Wait-J365CopiesRemoved { }
+function Invoke-J365UserCleanup { }
+
+""" + setup + "\r\n" + script.Substring(start, end - start) + "\r\ntry { Uninstall-ADTDeployment; \"$($script:exitCode)\" } catch { \"failed $($script:exitCode): $($_.Exception.Message)\" }");
+    }
+
+    private static PackageSettings Plain(string type = "EXE")
+    {
+        var s = Fakes.Settings(type);
         s.ProcessesToClose.Clear();
         s.KeepNewerVersion = false;
         s.DetectionRequireMark = false;
@@ -158,11 +174,117 @@ $script:copies = @()
         dep.Phase = "PreInstall";
         s.Actions.Add(dep);
         Assert.StartsWith("failed 1603", Install(s, "$script:codes = @{ 'vc.exe' = 3010; 'setup.exe' = 1603 }"));
-        // Nothing is added to a package whose pre-install actions start no process.
-        Assert.DoesNotContain("j365RestartNeeded", ScriptGenerator.DeployScript(Fakes.Template, Plain(), "setup.exe"));
+        // Nothing is added to the installation of a package whose pre-install actions start no process.
+        string plain = ScriptGenerator.DeployScript(Fakes.Template, Plain(), "setup.exe");
+        Assert.DoesNotContain("j365RestartNeeded", plain.Substring(0, plain.IndexOf("function Uninstall-ADTDeployment", StringComparison.Ordinal)));
+    }
+
+    // The next copy, or the application itself, replaced the restart that the removal before it had asked for.
+    [Theory]
+    [InlineData("3010, 0", 0, "3010")]
+    [InlineData("0, 3010", 0, "3010")]
+    [InlineData("1641, 0", 0, "3010")]
+    [InlineData("0, 1641", 0, "1641")]
+    [InlineData("0", 3010, "3010")]      // an action before the removal
+    [InlineData("", 3010, "3010")]
+    [InlineData("0, 0", 0, "0")]
+    public void A_restart_asked_for_while_uninstalling_is_reported(string removals, int before, string expected)
+    {
+        var s = Plain();
+        var tool = Action("RunProgram", true, ("Source", "Package"), ("FilePath", "tool.exe"), ("IgnoreExitCode", "false"));
+        tool.Phase = "PreUninstall";
+        s.Actions.Add(tool);
+        Assert.Equal(expected, Uninstall(s, removals, $"$script:codes = @{{ 'tool.exe' = {before} }}"));
+    }
+
+    // The toolkit keeps the code of the uninstallers it starts for an MSI, and not of an .exe (a WiX bundle that needs a restart).
+    [Theory]
+    [InlineData("/S", 3010, "3010")]
+    [InlineData("/S", 1641, "3010")]
+    [InlineData("/S", 0, "0")]
+    [InlineData("", 3010, "3010")]
+    [InlineData("", 0, "0")]
+    public void The_restart_an_exe_uninstaller_asks_for_is_reported(string switches, int code, string expected)
+    {
+        var s = Plain();
+        s.UninstallExeArgs = switches;
+        string script = ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe");
+        int start = script.IndexOf("function Get-J365InstalledCopies", StringComparison.Ordinal);
+        int end = script.IndexOf("function Install-ADTDeployment", StringComparison.Ordinal);
+        Assert.Equal(expected, Ps.Run(Toolkit + script.Substring(start, end - start) + $$"""
+
+function Uninstall-ADTApplication { param($InstalledApplication, $ArgumentList, [switch]$WaitForChildProcesses, [switch]$PassThru) if ($PassThru) { [pscustomobject]@{ ExitCode = {{code}} } } }
+Remove-J365InstalledCopy -Application ([pscustomobject]@{ DisplayName = 'Contoso'; DisplayVersion = '1.0'; WindowsInstaller = $false; UninstallString = 'C:\x\u.exe'; QuietUninstallString = 'C:\x\u.exe /quiet'; PSChildName = 'Contoso' })
+"$($script:exitCode)"
+"""));
+    }
+
+    // ------------------------------------------------------------------ Windows Installer busy with another installation
+
+    /// <summary>What PSAppDeployToolkit 4.1.8 throws when its wait for Windows Installer is over: an exception without an exit code.</summary>
+    private const string Busy = """
+function Start-ADTProcess { param($FilePath, $ArgumentList, $SuccessExitCodes, [switch]$WaitForMsiExec, [switch]$WaitForChildProcesses) throw (New-Object System.Threading.SynchronizationLockException 'Another MSI installation is already in progress') }
+function Start-ADTMsiProcess { param($Action, $FilePath, $AdditionalArgumentList, $SuccessExitCodes) Start-ADTProcess -FilePath $FilePath }
+function Exit-J365Deployment { param($ExitCode, $Message) $script:exitCode = $ExitCode; throw $Message }
+
+""";
+
+    // The package ended with 60001 (a failure, tried again hours later) when nothing had been started.
+    [Theory]
+    [InlineData("MSI")]
+    [InlineData("EXE")]
+    public void An_installation_that_only_waited_for_Windows_Installer_is_tried_again(string type)
+    {
+        Assert.StartsWith("failed 1618", Install(Plain(type), Busy));
+        // A minor update of the MSI (same product code) is another command.
+        if (type == "MSI")
+        {
+            var s = Plain(type);
+            s.MsiProductCode = "{11111111-2222-3333-4444-555555555555}";
+            foreach (string installed in new[] { "1.0", "9.0" })
+                Assert.StartsWith("failed 1618", Install(s, Busy + $"function Get-ADTApplication {{ [pscustomobject]@{{ DisplayName = 'Contoso'; DisplayVersion = '{installed}'; ProductCode = 'x' }} }}"));
+        }
+        // What the installer answered is still the answer.
+        Assert.StartsWith("failed 1603", Install(Plain(type), "$script:codes = @{ 'setup.exe' = 1603 }"));
+        Assert.Equal("3010", Install(Plain(type), "$script:codes = @{ 'setup.exe' = 3010 }"));
+    }
+
+    [Theory]
+    [InlineData("vc.exe")]
+    [InlineData("runtime.msi")]
+    public void A_dependency_that_only_waited_for_Windows_Installer_is_tried_again(string file)
+    {
+        var s = Plain();
+        var dep = Action("InstallDependency", false, ("Source", file));
+        dep.Phase = "PreInstall";
+        s.Actions.Add(dep);
+        Assert.StartsWith("failed 1618", Install(s, Busy));
+        // It may be missing: the installation goes on, and its own wait decides.
+        dep.ContinueOnError = true;
+        Assert.StartsWith("failed 1618", Install(s, Busy));
     }
 
     // ------------------------------------------------------------------ scripts of the user
+
+    // Outside a loop, "break" looks for one in whoever called it: it ended the installation there, with the code 0 and no mark.
+    [Theory]
+    [InlineData("break")]
+    [InlineData("continue")]
+    [InlineData("if ($true) { break }\n$null = $script:seen.Add('not reached')")]
+    [InlineData("foreach ($n in 1..3) { if ($n -eq 2) { break } }\nbreak")]
+    public void Break_ends_the_script_of_the_action_and_not_the_installation(string code)
+    {
+        foreach (bool goOn in new[] { true, false })
+        {
+            var s = Plain();
+            var first = Script(code);
+            first.ContinueOnError = goOn;
+            s.Actions.Add(first);
+            s.Actions.Add(Script("$null = $script:seen.Add('next')"));
+            Assert.Equal("next, 3010", Install(s, "$script:codes = @{ 'setup.exe' = 3010 }", "\"$($script:seen -join '|'), $($script:exitCode)\""));
+        }
+    }
+
 
     [Fact]
     public void Return_ends_the_script_of_the_action_and_not_the_installation()

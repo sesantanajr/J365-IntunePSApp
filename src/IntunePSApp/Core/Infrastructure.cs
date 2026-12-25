@@ -609,6 +609,16 @@ namespace J365.IntunePSApp.Core
             return before.Length > 0 && before != after && Regex.IsMatch(pattern ?? "", @"(?<![\d.])" + Regex.Escape(before) + @"(?!\d)");
         }
 
+        /// <summary>
+        /// True when the number of the version was written by someone, after a space ("QGIS 3.44*"): the application takes the
+        /// version away there and never left one. It keeps apart versions that live side by side.
+        /// </summary>
+        public static bool PatternVersionIsWritten(string pattern, string version)
+        {
+            string number = Regex.Match(version ?? "", @"\d+\.\d+").Value;
+            return number.Length > 0 && Regex.IsMatch(pattern ?? "", @"\s" + Regex.Escape(number) + @"(?!\d)");
+        }
+
         /// <summary>The characters of a pattern that say which application it is (no wildcard, no set, no space).</summary>
         public static int PatternLetters(string pattern) => Regex.Replace(pattern ?? "", @"(?<!`)\[[^\]]*\]|[\*\?\s`]", "").Length;
 

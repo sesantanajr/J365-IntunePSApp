@@ -502,10 +502,11 @@ namespace J365.IntunePSApp.Core
                 case "RunPowerShell":
                     // Written exactly as typed (see below): indenting it would break here-strings and change multi-line strings.
                     // In a script block of its own, dot-sourced: "return" ends this script and not the whole installation, and
-                    // what it defines is still there for the next actions.
-                    body.Add(". {");
+                    // what it defines is still there for the next actions. The loop that runs once is for "break" and "continue":
+                    // outside a loop they look for one in whoever called, and ended the installation there with the code 0.
+                    body.Add("do { . {");
                     body.AddRange(a.P("Code").Replace("\r\n", "\n").Split('\n'));
-                    body.Add("}");
+                    body.Add("} } while ($false)");
                     break;
                 case "ShowMessage":
                     // Waiting for OK: an unanswered prompt must not end the deployment when it times out (-NoExitOnTimeout).
@@ -610,6 +611,17 @@ namespace J365.IntunePSApp.Core
                 Add($"        Write-ADTLogEntry -Message ({L("Action failed [" + label + "]: ")} + $_.Exception.Message) -Severity 2");
                 Add("        $adtSession.SetExitCode($j365ExitCode)");
                 Add("    }");
+            }
+            else if (a.Type == "InstallDependency")
+            {
+                // Windows Installer busy with another installation is not a failure of the dependency.
+                Add(saveCode);
+                Add("    try");
+                Add("    {");
+                AddBody("        ");
+                Add("    }");
+                foreach (string line in ScriptGenerator.BusyLines(4)) Add(line);
+                Add("    " + restoreCode);
             }
             else
             {

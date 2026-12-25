@@ -199,6 +199,77 @@ public class Release320RequirementTests
         Assert.Equal(new[] { "NotInstalled#0", "Installed#0" }, Answers(s, $"[System.IO.File]::WriteAllText({Q(s.DetectionFilePath)}, 'x')"));
     }
 
+    /// <summary>
+    /// The functions of the generated script, with stand-ins of the toolkit: an uninstaller takes the entry of the tests away and
+    /// the setup puts it back, or ends with the code in $script:setup.
+    /// </summary>
+    private static string Functions(PackageSettings s, TempFolder tmp)
+    {
+        string file = Path.Combine(tmp.Path, "deploy.ps1");
+        File.WriteAllText(file, ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe"), new UTF8Encoding(true));
+        return Release320ActionTests.Toolkit + $$"""
+$ast = [System.Management.Automation.Language.Parser]::ParseFile({{Q(file)}}, [ref]$null, [ref]$null)
+foreach ($f in $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] }) { . ([scriptblock]::Create($f.Extent.Text)) }
+$script:j365NotStarted = @()
+$script:setup = 0
+function Start-ADTProcess
+{
+    $script:exitCode = $script:setup
+    if ($script:setup -ne 0) { throw "the setup returned $($script:setup)" }
+    {{Entry("J365 Requirement", "2.0")}}
+}
+function Get-ADTApplication
+{
+    if (-not (Test-Path -Path {{Q(Uninstall)}})) { return }
+    $entry = Get-ItemProperty -Path {{Q(Uninstall)}}
+    New-Object psobject -Property @{ DisplayName = $entry.DisplayName; DisplayVersion = $entry.DisplayVersion; WindowsInstaller = $false; ProductCode = $null; UninstallString = 'C:\x\unins.exe'; QuietUninstallString = 'C:\x\unins.exe /S'; UninstallStringFilePath = 'C:\x\unins.exe'; PSChildName = 'J365RequirementTest'; PSPath = $entry.PSPath }
+}
+function Uninstall-ADTApplication { Remove-Item -Path {{Q(Uninstall)}} -Recurse -Force }
+function Test-ADTMutexAvailability { $true }
+function Close-ADTSession { param($ExitCode) $script:exitCode = $ExitCode; throw "ended with $ExitCode" }
+function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null = Install-ADTDeployment; 'updated' } catch { 'failed' } }
+""";
+    }
+
+    /// <summary>
+    /// The old version is removed before the new one is installed. A setup that fails in between leaves the device without the
+    /// application: Intune must not take it for one that never had it, or the application is gone for good.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_device_left_without_the_application_by_a_failed_update_is_tried_again(bool mark)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        var s = OfUser();
+        s.AppName = "J365 Requirement " + Guid.NewGuid().ToString("N");
+        s.AppVersion = s.DetectionVersion = "2.0";
+        s.DetectionRequireMark = mark;
+        string old = Entry("J365 Requirement", "1.0");
+        try
+        {
+            Assert.Equal(new[]
+            {
+                "NotInstalled#0",
+                "Installed#0",
+                "failed", "Installed#0",         // 1603 after the old version was removed: tried again
+                "failed", "Installed#0",         // and again
+                "updated", "Installed#0",
+                "NotInstalled#0",                // the person removed the application: it does not come back
+                "Installed#0",
+                "failed", "Installed#0",
+                "NotInstalled#0"                 // uninstalled from Intune while the update was pending
+            }, Answers(s, Functions(s, tmp) + "\r\n" + old, "Update-Application 1603", "Update-Application 1603", "Update-Application 0", Clean, old, "Update-Application 1603", "$null = Uninstall-ADTDeployment"));
+        }
+        finally
+        {
+            using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\J365\IntunePSApp", true);
+            user?.OpenSubKey("Apps", true)?.DeleteSubKeyTree(ScriptGenerator.MarkId(s), false);
+            user?.OpenSubKey("PendingUpdates", true)?.DeleteValue(ScriptGenerator.MarkId(s), false);
+        }
+    }
+
     [Fact]
     public void A_package_that_moves_the_copies_of_the_users_counts_them()
     {
@@ -212,6 +283,45 @@ public class Release320RequirementTests
         script = ScriptGenerator.RequirementScript(s);
         Assert.DoesNotContain("[Microsoft.Win32.Registry]::Users", script);
         Ps.AssertParses(script);
+        // Installed over the old version, without removing anything: a copy of one user would stay beside the new one.
+        s = Fakes.Settings();
+        s.UpdateOnly = true;
+        s.RemovePreviousVersions = false;
+        script = ScriptGenerator.RequirementScript(s);
+        Assert.DoesNotContain("[Microsoft.Win32.Registry]::Users", script);
+        Ps.AssertParses(script);
+    }
+
+    /// <summary>A program this computer has for everyone and not for the user who runs the tests; null when there is none.</summary>
+    private static string InstalledForTheComputer()
+    {
+        static List<string> NamesIn(Microsoft.Win32.RegistryHive hive)
+        {
+            using var root = Microsoft.Win32.RegistryKey.OpenBaseKey(hive, Microsoft.Win32.RegistryView.Registry64);
+            using var list = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+            var names = new List<string>();
+            foreach (string sub in list?.GetSubKeyNames() ?? Array.Empty<string>())
+                using (var entry = list.OpenSubKey(sub))
+                    if (entry?.GetValue("DisplayName") is string name) names.Add(name);
+            return names;
+        }
+        var ofUser = NamesIn(Microsoft.Win32.RegistryHive.CurrentUser);
+        return NamesIn(Microsoft.Win32.RegistryHive.LocalMachine).FirstOrDefault(n => System.Text.RegularExpressions.Regex.IsMatch(n, @"^[A-Za-z][A-Za-z0-9 .\-]{4,}$") && !ofUser.Contains(n, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// A package that runs as the user cannot replace the copy of the computer (it leaves it alone): where that is the only one,
+    /// "update" would put a second copy beside it.
+    /// </summary>
+    [Fact]
+    public void A_package_of_the_user_does_not_count_the_copy_of_the_computer()
+    {
+        if (!OperatingSystem.IsWindows() || InstalledForTheComputer() is not string name) return;
+        var s = OfUser();
+        s.UninstallPattern = s.DetectionNamePattern = name;
+        Assert.Equal(new[] { "NotInstalled#0" }, Answers(s));
+        s.InstallBehavior = "System";
+        Assert.Equal(new[] { "Installed#0" }, Answers(s));
     }
 
     // ------------------------------------------------------------------ the publication

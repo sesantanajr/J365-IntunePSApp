@@ -87,6 +87,11 @@ namespace J365.IntunePSApp.Tests
         [InlineData("Python 3.12*", "3.12.4", "3.12.5", "Python*", "Python 3.12*")]
         [InlineData("PyPy3.11*", "7.3.17", "7.3.18", "PyPy3.11*", "PyPy3.11*")]
         [InlineData("ELAN_7.1*", "7.1", "8.0", "", "ELAN_7.1*")]
+        // No version of the application ever left a number after a space (none of the 17,162 names of the database gave one):
+        // someone wrote it, to keep the versions side by side. "QGIS*" would remove the other one from every device.
+        [InlineData("QGIS 3.44*", "3.44.14", "4.2.3", "QGIS*", "QGIS 3.44*")]
+        [InlineData("Python 3.12*", "3.12.5", "3.13.1", "Python*", "Python 3.12*")]
+        [InlineData("MySQL Server 8.0*", "8.0.40", "8.4.9", "MySQL Server*", "MySQL Server 8.0*")]
         public void A_new_version_replaces_a_pattern_that_only_finds_the_old_one(string pattern, string oldVersion, string newVersion, string suggested, string expected)
         {
             var s = new PackageSettings { AppVersion = oldVersion, UninstallPattern = pattern, DetectionNamePattern = pattern, InstallerType = "EXE" };

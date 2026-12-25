@@ -484,6 +484,8 @@ namespace J365.IntunePSApp.Core
         public string Homepage { get; set; }
         public string PrivacyUrl { get; set; }
         public List<string> Notes { get; set; } = new List<string>();
+        /// <summary>The name a project looked for until this version replaced it (<see cref="InstallerAnalyzer.ApplyNewVersion"/>); null when it stayed.</summary>
+        [JsonIgnore] public string ReplacedPattern { get; set; }
 
         [JsonIgnore] public bool IsCatalogExact => CatalogMatch is "hash" or "productcode" or "download";
     }

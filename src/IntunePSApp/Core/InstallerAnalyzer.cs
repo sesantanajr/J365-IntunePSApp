@@ -809,12 +809,9 @@ namespace J365.IntunePSApp.Core
             s.MsiMajorUpgrade = info.MsiMajorUpgrade;
             if (info.IsCatalogExact) { s.CatalogId = info.CatalogId ?? s.CatalogId; s.CatalogVersion = info.CatalogVersion ?? ""; }
             else s.CatalogVersion = "";
-            // The packages made until 3.1 may look for the old version by name: they would never find the new one.
-            if (!string.IsNullOrWhiteSpace(info.UninstallPattern))
-            {
-                if (Names.PatternIsOfVersion(s.UninstallPattern, s.AppVersion, info.AppVersion)) s.UninstallPattern = info.UninstallPattern;
-                if (Names.PatternIsOfVersion(s.DetectionNamePattern, s.AppVersion, info.AppVersion)) s.DetectionNamePattern = info.UninstallPattern;
-            }
+            string before = s.AppVersion;
+            s.UninstallPattern = NameOfNewVersion(s.UninstallPattern, before, info);
+            s.DetectionNamePattern = NameOfNewVersion(s.DetectionNamePattern, before, info);
             s.AppVersion = info.AppVersion ?? s.AppVersion;
             if (!string.IsNullOrEmpty(info.AppArch)) s.AppArch = info.AppArch;
             if (!string.IsNullOrEmpty(info.ProductCode)) s.MsiProductCode = info.ProductCode;
@@ -823,6 +820,22 @@ namespace J365.IntunePSApp.Core
             if (string.IsNullOrWhiteSpace(s.DetectionFilePath) && !string.IsNullOrWhiteSpace(info.DetectionFilePath)) s.DetectionFilePath = info.DetectionFilePath;
             if (!string.IsNullOrWhiteSpace(info.SuccessCodes)) s.ExtraSuccessCodes = info.SuccessCodes;
             s.DetectionVersion = string.IsNullOrEmpty(info.DetectionVersion) ? info.AppVersion : info.DetectionVersion;
+        }
+
+        /// <summary>
+        /// The packages made until 3.1 may look for the old version by name ("HeavyLoad V4.0*") and would never find the new one:
+        /// the name follows it. A number somebody wrote ("QGIS 3.44*") stays, because the wider name would also remove the
+        /// versions that live side by side. Either way the person is told.
+        /// </summary>
+        private static string NameOfNewVersion(string pattern, string oldVersion, InstallerInfo info)
+        {
+            if (!Names.PatternIsOfVersion(pattern, oldVersion, info.AppVersion)) return pattern;
+            bool stays = Names.PatternVersionIsWritten(pattern, oldVersion) || string.IsNullOrWhiteSpace(info.UninstallPattern);
+            string told = stays ? T("Analysis_PatternOfOld", pattern.Trim(), oldVersion) : T("Analysis_PatternReplaced", pattern.Trim(), info.UninstallPattern);
+            if (!info.Notes.Contains(told)) info.Notes.Insert(0, told);
+            if (stays) return pattern;
+            info.ReplacedPattern = pattern.Trim();
+            return info.UninstallPattern;
         }
     }
 }

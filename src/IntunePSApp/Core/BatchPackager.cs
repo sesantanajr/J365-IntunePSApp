@@ -325,13 +325,20 @@ namespace J365.IntunePSApp.Core
         {
             var list = new List<string>(v?.Errors ?? new List<string>());
             if (s.InstallerType == "EXE" && string.IsNullOrWhiteSpace(s.InstallArgs)) list.Add(T("Batch_NoSilentArgs"));
-            bool curatedPattern = !string.IsNullOrWhiteSpace(app?.Extra?.NamePattern);
-            if ((s.RemovePreviousVersions || s.UpdateOnly) && !curatedPattern && CatalogService.Instance.IsLoaded)
-            {
-                var others = CatalogService.Instance.OthersMatching(s.UninstallPattern, s.CatalogId);
-                if (others.Count > 0) list.Add(T(s.RemovePreviousVersions ? "Batch_OthersMatch" : "Batch_OthersMatchUpdate", s.UninstallPattern, string.Join(", ", others)));
-            }
+            if (SharedName(s, app) is string shared) list.Add(shared);
             return list;
+        }
+
+        /// <summary>
+        /// Why the name of a package reaches too far: the other applications of the database it also matches. Null when there is
+        /// none, or when the name comes from the curated data.
+        /// </summary>
+        internal static string SharedName(PackageSettings s, CatalogApp app)
+        {
+            bool curatedPattern = !string.IsNullOrWhiteSpace(app?.Extra?.NamePattern);
+            if (!(s.RemovePreviousVersions || s.UpdateOnly) || curatedPattern || !CatalogService.Instance.IsLoaded) return null;
+            var others = CatalogService.Instance.OthersMatching(s.UninstallPattern, s.CatalogId);
+            return others.Count == 0 ? null : T(s.RemovePreviousVersions ? "Batch_OthersMatch" : "Batch_OthersMatchUpdate", s.UninstallPattern, string.Join(", ", others));
         }
 
         /// <summary>Notes about a package that was built, for the person who publishes it.</summary>

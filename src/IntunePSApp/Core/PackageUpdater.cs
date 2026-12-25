@@ -80,8 +80,12 @@ namespace J365.IntunePSApp.Core
             var names = (installer?.Arp ?? new List<ArpEntry>()).Select(e => e.DisplayName).Append(info.Type == "MSI" ? info.MsiProductName : null)
                 .Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
             string pattern = s.DetectionMethod is "Registry" or "RegistryAndFile" ? s.DetectionNamePattern : null;
-            if (names.Count > 0 && !string.IsNullOrWhiteSpace(pattern) && !names.Any(InstallerAnalyzer.WildcardToRegex(pattern.Trim()).IsMatch))
+            // Someone wrote the number of the earlier version ("QGIS 3.44*"): only they know whether the new one replaces it.
+            if (new[] { s.UninstallPattern, pattern }.FirstOrDefault(p => Names.PatternIsOfVersion(p, earlier.AppVersion, s.AppVersion)) is string old) list.Add(T("PkgUpdate_OldName", old.Trim()));
+            else if (names.Count > 0 && !string.IsNullOrWhiteSpace(pattern) && !names.Any(InstallerAnalyzer.WildcardToRegex(pattern.Trim()).IsMatch))
                 list.Add(T("PkgUpdate_OtherName", names[0], pattern.Trim()));
+            // A name that had to follow the new version is wider than the one that was accepted.
+            if (info.ReplacedPattern != null && BatchPackager.SharedName(s, CatalogService.Instance.ById(s.CatalogId)) is string shared) list.Add(shared);
             return list;
         }
 
@@ -89,6 +93,7 @@ namespace J365.IntunePSApp.Core
         public static List<string> Notes(BatchItem item, PackageSettings s, ValidationResult v, InstallerInfo info)
         {
             var notes = (v?.Warnings ?? new List<string>()).ToList();
+            if (info.ReplacedPattern != null) notes.Add(T("Analysis_PatternReplaced", info.ReplacedPattern, info.UninstallPattern));
             var kept = Words(s.InstallArgs);
             if (info.Type == "EXE" && Words(info.InstallArgs).Any(w => !kept.Contains(w, StringComparer.OrdinalIgnoreCase)))
                 notes.Add(T("PkgUpdate_OtherSwitches", info.InstallArgs.Trim(), (s.InstallArgs ?? "").Trim()));
