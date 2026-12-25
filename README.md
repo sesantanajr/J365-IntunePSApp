@@ -129,7 +129,7 @@ Actual **3.2.0** workflow captures with a demonstration company (Contoso) and th
 
 ### 01 · Find any application
 
-Search more than 17,500 applications from winget by name, publisher, or ID — with quick filter pills (**All**, **Curated**, **MSI**, **EXE**), every installer architecture, exact silent switches, daily link verification, and **338 enterprise applications curated by Jornada 365** — plus live Microsoft Store search by name or product ID. **Download and package** goes on from where an interrupted download stopped, verifies the SHA-256 hash and opens the installer directly in the editor with every field pre-filled.
+Search more than 17,500 applications from winget by name, publisher, or ID — with quick filter pills (**All**, **Curated by Jornada 365**, **MSI**, **EXE**), every installer architecture, exact silent switches, daily link verification, and **338 enterprise applications curated by Jornada 365** — plus live Microsoft Store search by name or product ID. **Download and package** goes on from where an interrupted download stopped, verifies the SHA-256 hash and opens the installer directly in the editor with every field pre-filled.
 
 <a href="docs/screenshots/en/catalog.png"><img src="docs/screenshots/en/catalog.png" alt="Catalog search with installers, silent switches and curation" width="100%"></a>
 

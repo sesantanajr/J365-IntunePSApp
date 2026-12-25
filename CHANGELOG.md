@@ -53,6 +53,7 @@ The largest update of the application so far. Half of it is about trust: the ord
 - Texts that were cut are read whole: who receives the application and what happens to the existing one, in the batch window, and the titles and labels of the table of installers. PowerShell code can be read in the dark theme; the CSV reports open in columns with the separator of the country, and a device or user name is never run as a formula.
 - An update of the application replaces only the files that came with it (it replaced any `README`, `LICENSE` or `CHANGELOG` beside the executable), and a renamed copy still checks the publisher.
 - With 7-Zip installed, an encrypted installer made it wait for a password, and the package waited with it, without a limit.
+- **The daily database** ended with "exit code 134" when GitHub answered `429 Too Many Requests` (three runs of December), and everyone kept the one of the day before. The builder now waits for as long as the server asks and tries again, up to five times.
 - **Security:** YamlDotNet 18.1.2 (CVE-2026-142212), used by the database builder. A *delete* action that names a drive, Windows, Program Files, a profile or a key such as `HKLM\SOFTWARE` is refused.
 
 ### Changed
@@ -60,7 +61,7 @@ The largest update of the application so far. Half of it is about trust: the ord
 - The project keeps the schema 4. The new settings are written only when they are used, so packages of 3.1.0 are not taken for outdated.
 - In a PowerShell pipeline, `J365.IntunePSApp.exe` needs `| Out-Host` to be waited for: it is a program with a window. The help, the README and the wiki say so.
 - `Publish-ToIntune.ps1`: `-GroupId` alone means *a group*; new parameters `-AvailableTime`, `-DeadlineTime`, `-UtcTime`, `-FilterId`, `-FilterMode` and `-AutoUpdate`; `-AppId` says when the app is not in Intune any more.
-- The daily database tries again after a network failure and is not published when it could not be compared with the one in use.
+- The daily database is built again when the connection falls in the middle of the source, and is not published when it could not be compared with the one in use.
 - The tests open the real screens on a desktop nobody sees, and run the publishing script against more answers of a simulated Microsoft Graph.
 
 ## 3.1.0 - 2026-12-14

@@ -23,7 +23,7 @@ public class Release320MaintenanceTests
     {
         using var tmp = new TempFolder();
         string zip = Path.Combine(tmp.Path, "release.zip");
-        string root = RepoRoot();
+        string root = Repo.Root;
         var names = new[] { "README.md", "README.pt-BR.md", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md", "CHANGELOG.md", "SECURITY.md", "CODE_SIGNING_POLICY.md" };
         using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
             foreach (var n in names)
@@ -46,13 +46,6 @@ public class Release320MaintenanceTests
         foreach (var n in names) File.Copy(Path.Combine(root, n), Path.Combine(portable, n));
         AppUpdater.RefreshCompanionFiles(zip, portable);
         Assert.All(names, n => Assert.Equal("new " + n, File.ReadAllText(Path.Combine(portable, n))));
-    }
-
-    private static string RepoRoot()
-    {
-        for (var d = new DirectoryInfo(Environment.GetEnvironmentVariable("J365_REPO_ROOT") is { Length: > 0 } r ? r : AppContext.BaseDirectory); d != null; d = d.Parent)
-            if (File.Exists(Path.Combine(d.FullName, "THIRD-PARTY-NOTICES.md"))) return d.FullName;
-        throw new DirectoryNotFoundException("The root of the repository was not found.");
     }
 
     [Fact]

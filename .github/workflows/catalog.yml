@@ -39,7 +39,8 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build the database
-        # Twice at most: the source is one long download, and a connection that drops ends it.
+        # The builder waits when GitHub asks it to (429). Twice at most: the source is one long download, and a connection
+        # that drops in the middle ends it.
         run: |
           build() { dotnet run --project tools/CatalogBuilder -c Release -- --out out --curated catalog/curated.json; }
           build || { echo "Second attempt in one minute."; sleep 60; build; }

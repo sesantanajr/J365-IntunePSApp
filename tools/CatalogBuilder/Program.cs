@@ -37,6 +37,13 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
+        try { return await BuildAsync(args); }
+        // The line GitHub shows in the summary of the run and in its e-mail, instead of "exit code 134".
+        catch (Exception ex) when (ex is HttpRequestException or IOException) { Console.WriteLine("::error::The database was not built. " + ex.Message); return 1; }
+    }
+
+    private static async Task<int> BuildAsync(string[] args)
+    {
         string outDir = Arg(args, "--out") ?? "out";
         string source = Arg(args, "--source") ?? DefaultSource;
         string curatedPath = Arg(args, "--curated");
@@ -53,7 +60,7 @@ public static class Program
         {
             http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.2.0");
             Stream input = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                ? await http.GetStreamAsync(source)
+                ? await SourceDownload.OpenAsync(http, source, Console.WriteLine)
                 : File.OpenRead(source);
             using var gz = new GZipStream(input, CompressionMode.Decompress);
             using var tar = new TarReader(gz, leaveOpen: false);

@@ -129,7 +129,7 @@ Capturas reais do fluxo da **3.2.0** com uma empresa demonstrativa (Contoso) e o
 
 ### 01 · Encontre qualquer aplicativo
 
-Pesquise mais de 17.500 aplicativos do winget pelo nome, fabricante ou ID — com filtros rápidos (**Todos**, **Curados**, **MSI**, **EXE**), arquiteturas disponíveis, parâmetros silenciosos exatos, verificação diária de links e **338 aplicativos corporativos curados pelo Jornada 365** — além de busca ao vivo na Microsoft Store pelo nome ou ID do produto. **Baixar e empacotar** continua de onde um download interrompido parou, valida o hash SHA-256 e já abre o instalador preenchido no editor.
+Pesquise mais de 17.500 aplicativos do winget pelo nome, fabricante ou ID — com filtros rápidos (**Todos**, **Curadoria Jornada 365**, **MSI**, **EXE**), arquiteturas disponíveis, parâmetros silenciosos exatos, verificação diária de links e **338 aplicativos corporativos curados pelo Jornada 365** — além de busca ao vivo na Microsoft Store pelo nome ou ID do produto. **Baixar e empacotar** continua de onde um download interrompido parou, valida o hash SHA-256 e já abre o instalador preenchido no editor.
 
 <a href="docs/screenshots/pt-BR/catalog.png"><img src="docs/screenshots/pt-BR/catalog.png" alt="Busca no catálogo com instaladores, parâmetros silenciosos e curadoria" width="100%"></a>
 

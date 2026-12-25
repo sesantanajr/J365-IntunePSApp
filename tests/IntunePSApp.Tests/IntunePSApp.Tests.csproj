@@ -23,4 +23,9 @@
     <ProjectReference Include="..\..\src\IntunePSApp\IntunePSApp.csproj" />
   </ItemGroup>
 
+  <!-- One file of the database builder: the tool itself cannot be referenced, it compiles a file of the application too. -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\CatalogBuilder\SourceDownload.cs" Link="SourceDownload.cs" />
+  </ItemGroup>
+
 </Project>
