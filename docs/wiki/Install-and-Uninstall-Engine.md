@@ -65,7 +65,7 @@ PSAppDeployToolkit gives the package the exit code of the last program it starte
 ### 3. A Package That Only Updates (`UpdateOnly`)
 The requirement rule of the package finds the installed versions with what the removal uses: the names, the product code, the upgrade family of the MSI and, when *Copies installed for one user only* are removed, the copies of whoever is signed in. See [chapter 5](Detection-Rules-and-Package-Mark.md).
 
-The old version is removed before the new one is installed, so an installer that fails in between leaves the device without the application, and the rule would then answer *Not applicable* for good. The package writes a note when it starts (one value under `SOFTWARE\J365\IntunePSApp\PendingUpdates`) and removes it when the new version is in: while the note is there, Intune goes on trying.
+The old version is removed before the new one is installed, so an installer that fails in between leaves the device without the application, and the rule would then answer *Not applicable* for good. The package writes a note when it starts (one value under `SOFTWARE\J365\IntunePSApp\PendingUpdates`) and removes it when the new version is in, or when it stops with a version still installed: while the note is there, Intune goes on trying.
 
 ---
 

@@ -44,7 +44,7 @@ namespace J365.IntunePSApp.Core
         /// Throws when a package does not fit while it is made: a copy of its content and the .intunewin go to the folder of the
         /// packages, the zip of that copy and its encrypted copy to the temporary folder. <paramref name="content"/> is only
         /// what hardly gets smaller (<see cref="IntuneWinBuilder.DenseBytes"/>), and a compressed copy counts for nine tenths
-        /// of it: a package that would fit is not refused.
+        /// of it. The one package that would fit and is refused has an installer that gets much smaller, on a disk almost full.
         /// </summary>
         internal static void RequireForPackage(string temporary, string output, long content)
         {

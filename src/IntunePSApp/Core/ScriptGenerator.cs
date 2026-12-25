@@ -213,19 +213,23 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public const string PendingRoot = @"SOFTWARE\J365\IntunePSApp\PendingUpdates";
 
+        /// <summary>What the note says where the application had no package mark (it was installed some other way).</summary>
+        private const string NoMark = "no mark";
+
         /// <summary>
         /// The old version is removed before the new one is installed. A setup that fails in between leaves the device without the
         /// application, and a requirement that only looked for it would answer "not installed" from then on: no new attempt, and
-        /// "Not applicable" in the reports. This note answers for the application until the new version is in. A package of an
-        /// earlier version of this application may finish after it and leave the note behind: its mark has another time.
+        /// "Not applicable" in the reports. This note answers for the application until the new version is in. Another package of
+        /// this application, which knows nothing of the note, may install or uninstall it afterwards and leave the note behind:
+        /// the mark has another time, or is gone.
         /// </summary>
         private static List<string> WriteNoteLines(PackageSettings s) => new List<string>
         {
             "    ## This package only updates: Intune runs it where the application is installed. From here on the old version may be gone",
             "    ## before the new one is in. The requirement rule reads this note, so an update that fails is tried again. It repeats",
-            "    ## the time of the package mark: the note counts until some package finishes and gives the mark another one.",
+            "    ## the time of the package mark: the note counts until some package gives the mark another one, or takes it away.",
             $"    $noteRoot = {MarkHive(s)}",
-            "    $noteTime = 'no mark'",
+            $"    $noteTime = {Lit(NoMark)}",
             $"    $noteMark = $noteRoot.OpenSubKey({Lit(MarkKey(s))})",
             "    if ($noteMark) { $noteTime = [System.String]$noteMark.GetValue('InstalledUtc'); $noteMark.Close() }",
             $"    $noteKey = $noteRoot.CreateSubKey({Lit(PendingRoot)})",
@@ -244,6 +248,45 @@ namespace J365.IntunePSApp.Core
             "    $noteRoot.Close()",
             ""
         };
+
+        /// <summary>
+        /// Clear-J365UpdateNote: a package that only updates and stops with a version still installed (the removal failed, the
+        /// setup gave up before it changed anything) leaves nothing pending. With the note left behind, the application would come
+        /// back to whoever removes it later. It looks for what the requirement rule looks for (<see cref="RequirementScript"/>).
+        /// </summary>
+        private static List<string> NoteHelpers(PackageSettings s)
+        {
+            string file = InstalledCopies(s).File;
+            bool userCopies = s.RemovePreviousVersions && RemovesUserCopies(s);
+            var L = new List<string>();
+            if (userCopies) L.AddRange(new[] { "", "## True from the moment this package gets to the copies installed for one user.", "$script:j365UsersServed = $false" });
+            L.AddRange(new[]
+            {
+                "",
+                "function Clear-J365UpdateNote",
+                "{",
+                "    ## This package only updates, and it stops here. Where a version is still installed nothing is pending: the",
+                "    ## application answers for itself, and it does not come back when somebody removes it later.",
+                "    try",
+                "    {",
+                "        $there = @(Get-J365InstalledCopies).Count -gt 0"
+            });
+            if (file.Length > 0) L.Add($"        if (-not $there) {{ $there = Test-Path -LiteralPath ([System.Environment]::ExpandEnvironmentVariables({Lit(file)})) -PathType Leaf }}");
+            if (userCopies)
+            {
+                L.Add("        ## Once the package got to them, the copy that is left may be of another user: who lost theirs gets the new version.");
+                L.Add("        if (-not $there -and -not $script:j365UsersServed) { $there = @(Get-J365UserCopies).Count -gt 0 }");
+            }
+            L.Add("        if (-not $there) { return }");
+            L.AddRange(RemoveNoteLines(s, "A version is still installed: the note goes.").Where(x => x.Length > 0).Select(x => "    " + x));
+            L.AddRange(new[]
+            {
+                "    }",
+                "    catch { Write-ADTLogEntry -Message \"The note of this update stays: $($_.Exception.Message)\" -Severity 2 }",
+                "}"
+            });
+            return L;
+        }
 
         // ------------------------------------------------------------------ Invoke-AppDeployToolkit.ps1
 
@@ -392,7 +435,14 @@ namespace J365.IntunePSApp.Core
             L.Add("    ## Progress dialog.");
             L.Add(string.IsNullOrWhiteSpace(s.ProgressMessage) ? "    Show-ADTInstallationProgress" : $"    Show-ADTInstallationProgress -StatusMessage {Lit(s.ProgressMessage)}");
             L.Add("");
-            if (s.UpdateOnly) L.AddRange(WriteNoteLines(s));
+            if (s.UpdateOnly)
+            {
+                L.AddRange(WriteNoteLines(s));
+                // Not indented: the code of an action is written as it was typed (a here-string ends at the first column).
+                L.Add("    ## Whatever stops the update from here on goes through the end of this block (its lines keep their margin).");
+                L.Add("    try");
+                L.Add("    {");
+            }
             // Pre-install actions prepare the device (stop a service, install a dependency): they run before the
             // removal of the versions already installed, so they can help it.
             AddActions(L, s, "PreInstall");
@@ -408,6 +458,7 @@ namespace J365.IntunePSApp.Core
             if (s.RemovePreviousVersions && RemovesUserCopies(s))
             {
                 L.Add("    ## Copies installed for one user are not seen by the removal above, which runs as SYSTEM: they are removed as that user.");
+                if (s.UpdateOnly) L.Add("    $script:j365UsersServed = $true");
                 L.Add("    Invoke-J365UserCleanup");
                 L.Add("");
             }
@@ -417,7 +468,11 @@ namespace J365.IntunePSApp.Core
             L.Add(InstallCommand(s, installerRel, "Install"));
             if (remembersRestart) L.Add("    if ($j365RestartNeeded -and ($adtSession.GetExitCode() -ne 1641)) { $adtSession.SetExitCode(3010) }");
             L.Add("");
-            if (s.UpdateOnly) L.AddRange(RemoveNoteLines(s, "The new version is in: the application answers for itself again."));
+            if (s.UpdateOnly)
+            {
+                L.AddRange(new[] { "    }", "    catch", "    {", "        Clear-J365UpdateNote", "        throw", "    }" });
+                L.AddRange(RemoveNoteLines(s, "The new version is in: the application answers for itself again."));
+            }
             L.Add("");
             Mark(L, "Post-Install", "\"Post-$($adtSession.DeploymentType)\"");
             AddActions(L, s, "PostInstall");
@@ -1121,10 +1176,11 @@ namespace J365.IntunePSApp.Core
                 "    ## Ends the deployment with an exit code of this package (PSAppDeployToolkit keeps 60000-68999 for itself and",
                 "    ## 60001 for any error): Intune shows the code, and the log says why.",
                 "    param ([System.Int32]$ExitCode, [System.String]$Message)",
-                "    Write-ADTLogEntry -Message ($Message + ' (exit code ' + $ExitCode + ')') -Severity 3",
-                "    Close-ADTSession -ExitCode $ExitCode",
-                "}"
+                "    Write-ADTLogEntry -Message ($Message + ' (exit code ' + $ExitCode + ')') -Severity 3"
             });
+            if (s.UpdateOnly) L.Add("    Clear-J365UpdateNote");
+            L.AddRange(new[] { "    Close-ADTSession -ExitCode $ExitCode", "}" });
+            if (s.UpdateOnly) L.AddRange(NoteHelpers(s));
             if (s.SmartRemoval) L.AddRange(RecoveryHelpers());
             if (RemovesUserCopies(s)) L.AddRange(UserCopyHelpers(s));
             return L;
@@ -2382,10 +2438,11 @@ function Test-Family($Base, [string]$Path)
 
 function Test-PendingUpdate
 {
-    # The package notes that it started and takes the note away once the new version is in: a device that has the note lost the
-    # old version to an update that failed. The note repeats the time the package mark had then. Where some package finished
-    # after it, the mark has another time and the note says nothing. Which time is later does not matter: the clock of the device
-    # may have been wrong.
+    # The package notes that it started and takes the note away once the new version is in, or when it stops with a version still
+    # installed: a device that has the note lost the old version to an update that failed. The note repeats the time the package
+    # mark had then. Where some package finished after it, the mark has another time; where some package uninstalled the
+    # application, the mark is gone: the note says nothing there. Which time is later does not matter: the clock of the device may
+    # have been wrong.
     $base = " + MarkHive(s) + @"
     try
     {
@@ -2394,7 +2451,7 @@ function Test-PendingUpdate
         try { $noted = $notes.GetValue($NoteName) } finally { $notes.Close() }
         if ($null -eq $noted) { return $false }
         $mark = $base.OpenSubKey($MarkPath)
-        if (-not $mark) { return $true }
+        if (-not $mark) { return ([string]$noted -ceq " + Lit(NoMark) + @") }
         try { return ([string]$mark.GetValue('InstalledUtc') -ceq [string]$noted) } finally { $mark.Close() }
     }
     finally { $base.Close() }

@@ -138,6 +138,9 @@ public class Release320RequirementTests
 
     private static string Q(string s) => "'" + s.Replace("'", "''") + "'";
 
+    /// <summary>The marks and the notes of a package that runs as SYSTEM, in the registry of the user who runs the tests.</summary>
+    private static string HereInstead(string script) => script.Replace("[Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64", "[Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Default");
+
     /// <summary>What the requirement of a package answers, in the registry of the user who runs the tests, after each step.</summary>
     private static string[] Answers(PackageSettings s, params string[] steps)
     {
@@ -146,7 +149,7 @@ public class Release320RequirementTests
         Ps.AssertParses(script);
         Assert.True(Ps.IsAscii(script));
         string file = Path.Combine(tmp.Path, "requirement.ps1");
-        File.WriteAllText(file, script, Encoding.ASCII);
+        File.WriteAllText(file, HereInstead(script), Encoding.ASCII);
         string ask = $"$out = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {Q(file)} 2>$null; \"$out#$LASTEXITCODE\"";
         return Ps.Run("$ErrorActionPreference = 'Stop'\r\ntry\r\n{\r\n" + ask + "\r\n" + string.Join("\r\n", steps.Select(x => x + "\r\n" + ask)) + "\r\n}\r\nfinally { " + Clean + " }")
             .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -206,11 +209,12 @@ public class Release320RequirementTests
     private static string Functions(PackageSettings s, TempFolder tmp)
     {
         string file = Path.Combine(tmp.Path, "deploy.ps1");
-        File.WriteAllText(file, ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe"), new UTF8Encoding(true));
+        File.WriteAllText(file, HereInstead(ScriptGenerator.DeployScript(Fakes.Template, s, "setup.exe")), new UTF8Encoding(true));
         return Release320ActionTests.Toolkit + $$"""
 $ast = [System.Management.Automation.Language.Parser]::ParseFile({{Q(file)}}, [ref]$null, [ref]$null)
 foreach ($f in $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] }) { . ([scriptblock]::Create($f.Extent.Text)) }
 $script:j365NotStarted = @()
+$script:j365UsersServed = $false
 $script:setup = 0
 function Start-ADTProcess
 {
@@ -292,6 +296,124 @@ function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null =
                 "Installed#0",                   // a package that knows nothing of the note installs the application
                 "NotInstalled#0"                 // the person removed it: it does not come back
             }, Answers(s, Functions(s, tmp) + "\r\n" + old, "Update-Application 0", Finished(60), "Update-Application 1603", old + "; " + Finished(0), Clean));
+        }
+        finally { Forget(s); }
+    }
+
+    /// <summary>
+    /// An update that stops with the earlier version still installed leaves nothing pending: the application answers for itself,
+    /// and it does not come back when the person removes it later.
+    /// </summary>
+    [Theory]
+    [InlineData("action")]
+    [InlineData("removal")]
+    [InlineData("busy")]
+    [InlineData("setup")]
+    public void An_update_that_stops_with_the_earlier_version_installed_leaves_nothing_pending(string stopsAt)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        var s = OfUser();
+        s.AppName = "J365 Requirement " + Guid.NewGuid().ToString("N");
+        s.AppVersion = s.DetectionVersion = "2.0";
+        const string stuck = "function Uninstall-ADTApplication { throw 'the uninstaller returned 5' }; function Wait-J365CopiesRemoved { Get-J365InstalledCopies }; ";
+        string update = stopsAt switch
+        {
+            "removal" => stuck + "Update-Application 0",
+            "busy" => stuck + "function Test-ADTMutexAvailability { $false }; Update-Application 0",
+            "setup" => "Update-Application 1603",
+            _ => "Update-Application 0"
+        };
+        // Installed over the earlier version, which is still there when the setup gives up.
+        if (stopsAt == "setup") s.RemovePreviousVersions = false;
+        if (stopsAt == "action") s.Actions.Add(new PackageAction { Type = "RunPowerShell", Phase = "PreInstall", ContinueOnError = false, Params = { ["Code"] = "throw 'not today'" } });
+        try
+        {
+            Assert.Equal(new[] { "NotInstalled#0", "Installed#0", "failed", "Installed#0", "NotInstalled#0" },
+                Answers(s, Functions(s, tmp) + "\r\n" + Entry("J365 Requirement", "1.0"), update, Clean));
+        }
+        finally { Forget(s); }
+    }
+
+    /// <summary>The requirement also counts the file of the detection, for an application that is in no list of programs.</summary>
+    [Fact]
+    public void An_update_that_stops_with_the_file_of_the_application_there_leaves_nothing_pending()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        var s = OfUser();
+        s.AppName = "J365 Requirement " + Guid.NewGuid().ToString("N");
+        s.AppVersion = s.DetectionVersion = "2.0";
+        s.RemovePreviousVersions = false;
+        s.DetectionMethod = "File";
+        s.DetectionFilePath = Path.Combine(tmp.Path, "Contábil.exe");
+        try
+        {
+            Assert.Equal(new[] { "NotInstalled#0", "Installed#0", "failed", "Installed#0", "NotInstalled#0" }, Answers(s,
+                Functions(s, tmp) + $"\r\n[System.IO.File]::WriteAllText({Q(s.DetectionFilePath)}, 'x')", "Update-Application 1603", $"[System.IO.File]::Delete({Q(s.DetectionFilePath)})"));
+        }
+        finally { Forget(s); }
+    }
+
+    /// <summary>
+    /// It also counts the copies of the users, which a package that runs as SYSTEM replaces. Until the package gets to them they
+    /// answer for the application. From then on the copy that is left may be of somebody else: who lost theirs still gets the new
+    /// version.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "NotInstalled#0")]
+    [InlineData(true, "Installed#0")]
+    public void The_copies_of_the_users_answer_for_the_application_until_the_package_gets_to_them(bool gotToThem, string whenTheLastOneIsGone)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        var s = OfUser();
+        s.InstallBehavior = "System";
+        s.AppName = "J365 Requirement " + Guid.NewGuid().ToString("N");
+        s.AppVersion = s.DetectionVersion = "2.0";
+        if (!gotToThem) s.Actions.Add(new PackageAction { Type = "RunPowerShell", Phase = "PreInstall", ContinueOnError = false, Params = { ["Code"] = "throw 'not today'" } });
+        Assert.True(ScriptGenerator.RemovesUserCopies(s));
+        // What runs as SYSTEM does not see the entry of the user, and the one who is signed in now has no copy of their own.
+        const string standIns = "\r\nfunction Get-ADTApplication { }\r\nfunction Get-ADTEnvironmentTable { @{ RunAsActiveUser = $null } }\r\n";
+        try
+        {
+            Assert.Equal(new[] { "NotInstalled#0", "Installed#0", "failed", "Installed#0", whenTheLastOneIsGone },
+                Answers(s, Functions(s, tmp) + standIns + Entry("J365 Requirement", "1.0"), "Update-Application 1603", Clean));
+        }
+        finally { Forget(s); }
+    }
+
+    /// <summary>
+    /// A computer turned off in the middle of an update keeps the note, and the earlier version when it was not removed yet. When
+    /// the package of that version uninstalls it (one of 3.1, or one for every device: it takes its mark away and knows nothing of
+    /// the note), the application was asked to leave and does not come back.
+    /// </summary>
+    [Fact]
+    public void An_application_that_its_earlier_package_uninstalled_does_not_come_back()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        using var tmpBefore = new TempFolder();
+        var s = OfUser();
+        s.AppName = "J365 Requirement " + Guid.NewGuid().ToString("N");
+        s.AppVersion = s.DetectionVersion = "2.0";
+        s.DetectionRequireMark = true;
+        var before = s.Clone();
+        before.UpdateOnly = false;
+        string notes = Q(@"HKCU:\" + ScriptGenerator.PendingRoot), mark = Q(@"HKCU:\" + ScriptGenerator.MarkKey(s));
+        string turnedOff = $"if (-not (Test-Path -Path {notes})) {{ $null = New-Item -Path {notes} }}; Set-ItemProperty -Path {notes} -Name {Q(ScriptGenerator.MarkId(s))} -Value (Get-ItemProperty -Path {mark}).InstalledUtc";
+        try
+        {
+            Assert.Equal(new[]
+            {
+                "NotInstalled#0",
+                "installed", "Installed#0",      // the earlier package installs and leaves its mark
+                "Installed#0",                   // the update started, and the computer was turned off
+                "NotInstalled#0"                 // the earlier package uninstalls
+            }, Answers(s, Functions(before, tmpBefore) + "\r\n$null = Install-ADTDeployment; 'installed'", turnedOff, "$null = Uninstall-ADTDeployment"));
+            // The same, turned off when the earlier version was already gone: nobody asked it to leave, and the update is tried again.
+            Assert.Equal(new[] { "NotInstalled#0", "installed", "Installed#0", "Installed#0", "Installed#0" },
+                Answers(s, Functions(before, tmp) + "\r\n$null = Install-ADTDeployment; 'installed'", turnedOff, Clean));
         }
         finally { Forget(s); }
     }
@@ -410,6 +532,24 @@ function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null =
         Assert.Equal(text, Decoded(rule));
     }
 
+    /// <summary>
+    /// With Replace, Intune uninstalls the earlier version before the package starts. Interrupted there, the device has no version
+    /// left and no longer meets the requirement: who publishes such a package is told, and nobody else is.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "Replace", true)]
+    [InlineData(true, "Update", false)]
+    [InlineData(false, "Replace", false)]
+    public void Intune_should_not_remove_the_version_a_package_only_updates(bool updateOnly, string type, bool told)
+    {
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock();
+        var (exit, output, _) = Release28Tests.Publish(Package(tmp, null, updateOnly ? Requirement() : null), mock, $"-IfExists Supersede -SupersedenceType {type} -ValidateOnly");
+        Assert.True(exit == 0, output);
+        Assert.Contains("(" + type.ToLowerInvariant() + ")", output);
+        Assert.Equal(told, output.Contains("This package only updates", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void An_app_without_requirements_sends_none()
     {
@@ -445,16 +585,18 @@ function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null =
         using var tmp = new TempFolder();
         using var mock = new IntuneGraphMock();
         var app = IntuneGraphMock.Win32App(Old, "Contoso Tool", "1.9.0", "2026-01-10T10:00:00Z");
-        app["requirementRules"] = new JsonArray(Registry(), Ours(Requirement().Replace("Contoso App", "Contoso Old")));
+        // Written once: the script says the minute it was generated.
+        string requirement = Requirement();
+        app["requirementRules"] = new JsonArray(Registry(), Ours(requirement.Replace("Contoso App", "Contoso Old")));
         app["minimumFreeDiskSpaceInMB"] = 500;
         app["installExperience"] = new JsonObject { ["maxRunTimeInMinutes"] = 240 };
         mock.Existing.Add(app);
-        var body = Updated(tmp, mock, Package(tmp, null, Requirement()), out string output);
+        var body = Updated(tmp, mock, Package(tmp, null, requirement), out string output);
 
         var rules = body["requirementRules"]!.AsArray();
         Assert.Equal(2, rules.Count);
         Assert.Equal(@"HKLM\SOFTWARE\Contoso", (string)rules[0]!["keyPath"]);
-        Assert.Equal(Requirement(), Decoded(rules[1]));
+        Assert.Equal(requirement, Decoded(rules[1]));
         // What the package does not ask for stays as the administrator left it, and it is said.
         Assert.False(body.ContainsKey("minimumFreeDiskSpaceInMB"));
         Assert.Contains("500 MB", output);

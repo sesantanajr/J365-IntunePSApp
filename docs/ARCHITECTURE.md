@@ -89,7 +89,7 @@ Exit codes (3.0.6). PSAppDeployToolkit keeps 60000-68999 for itself and ends any
 
 `PackageSettings.UpdateOnly` adds `Requirement_<App>_<Version>.ps1`, a requirement rule of Intune: `ScriptGenerator.RequirementScript` answers `Installed` when any version of the application is found, by the names of the removal and of the detection, the product code, the upgrade family of the MSI or the file. Intune runs it before anything else and shows *Not applicable* where it answers `NotInstalled`. It is refused when nothing tells the installed versions apart, and in a batch when the name also matches other applications of the database.
 
-The earlier version is removed before the new one is installed, so an installer that fails in between leaves the device without the application, and the rule alone would then answer `NotInstalled` for good. The package therefore writes a note when it starts (`ScriptGenerator.PendingRoot`, one value per application in the hive of the mark) and removes it when the installation ends well or the application is uninstalled: while the note is there the rule answers `Installed`, and Intune tries the update again.
+The earlier version is removed before the new one is installed, so an installer that fails in between leaves the device without the application, and the rule alone would then answer `NotInstalled` for good. The package therefore writes a note when it starts (`ScriptGenerator.PendingRoot`, one value per application in the hive of the mark) and removes it when the installation ends well, when it stops with a version still installed (`Clear-J365UpdateNote` looks for what the rule looks for) or when the application is uninstalled: while the note is there the rule answers `Installed`, and Intune tries the update again. The note repeats the time of the package mark, so it says nothing once a package that does not know it, of an earlier version, gives the mark another time or takes it away: an application that was uninstalled does not come back because of it.
 
 ### One order of versions (3.2)
 
@@ -186,7 +186,7 @@ A build is one bar (`BuildProgress`): each step weighs the seconds it should tak
 
 ### Disk space (3.2)
 
-A package needs room for a copy of its content, for two compressed copies in the temporary folder (the zip and its encryption) and then for the `.intunewin`. `PackageBuilder.RequireSpace` compares that with the free space before anything is copied. `DiskSpace.RequireForPackage` counts only what no packager makes much smaller (`IntuneWinBuilder.DenseBytes`: installers and archives over 8 MB), and a compressed copy for nine tenths of it, so a package that would fit is not refused; when both folders report the same free space, they are on one disk and the needs add up.
+A package needs room for a copy of its content, for two compressed copies in the temporary folder (the zip and its encryption) and then for the `.intunewin`. `PackageBuilder.RequireSpace` compares that with the free space before anything is copied. `DiskSpace.RequireForPackage` counts only what no packager makes much smaller (`IntuneWinBuilder.DenseBytes`: installers and archives over 8 MB), and a compressed copy for nine tenths of it, so a package that would fit is only refused when its installer is one of the few that get much smaller and the disk is almost full; when both folders report the same free space, they are on one disk and the needs add up.
 
 ## Application database
 

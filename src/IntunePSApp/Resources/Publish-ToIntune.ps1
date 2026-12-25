@@ -66,7 +66,7 @@
 .PARAMETER SupersedenceType
     With -IfExists Supersede, and only with it: Update (default; Intune installs the new app over the earlier one, and the
     package removes earlier versions itself) or Replace (Intune uninstalls the earlier app first, even where
-    it is not assigned). Either way the new app acts only where it is assigned.
+    it is not assigned). Either way the new app acts only where it is assigned. For a package that only updates, keep Update.
 
 .PARAMETER AssignIntent
     none (default), available, required or uninstall. Only applied to an app created by this run.
@@ -1228,6 +1228,13 @@ try
     if ($IfExists -eq 'Supersede') { Write-Host ('  Supersedes      : the earlier version (' + $SupersedenceType.ToLower() + ')') }
     if ($AssignIntent -ne 'none') { Write-Host ('  Notifications   : ' + $notifications) }
     Write-Host ('  Device restart  : ' + $restart)
+    if ($requirement -and $IfExists -eq 'Supersede' -and $SupersedenceType -eq 'Replace')
+    {
+        # The package notes that an update is pending when it starts. Here the earlier version is gone before that.
+        Write-Note 'This package only updates. With Replace, Intune uninstalls the earlier version before the package starts: a device that'
+        Write-Note 'is interrupted there has no version left and is no longer offered the new one. -SupersedenceType Update is safer: the'
+        Write-Note 'package removes the earlier version itself, and Intune tries again when it fails.'
+    }
     Write-Host ''
 
     if ($ValidateOnly)

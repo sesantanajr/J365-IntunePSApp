@@ -65,7 +65,7 @@ O PSAppDeployToolkit dá ao pacote o código de saída do último programa que i
 ### 3. Um Pacote que Apenas Atualiza (`UpdateOnly`)
 A regra de requisito do pacote encontra as versões instaladas com o que a remoção usa: os nomes, o código do produto, a família de upgrade do MSI e, quando as *Cópias instaladas só para um usuário* são removidas, as cópias de quem está conectado. Veja o [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md).
 
-A versão antiga é removida antes de a nova ser instalada; por isso, um instalador que falha no meio deixa o dispositivo sem o aplicativo, e a regra responderia *Não aplicável* para sempre. O pacote grava uma anotação quando começa (um valor em `SOFTWARE\J365\IntunePSApp\PendingUpdates`) e a remove quando a versão nova está instalada: enquanto a anotação existir, o Intune continua tentando.
+A versão antiga é removida antes de a nova ser instalada; por isso, um instalador que falha no meio deixa o dispositivo sem o aplicativo, e a regra responderia *Não aplicável* para sempre. O pacote grava uma anotação quando começa (um valor em `SOFTWARE\J365\IntunePSApp\PendingUpdates`) e a remove quando a versão nova está instalada, ou quando para com alguma versão ainda instalada: enquanto a anotação existir, o Intune continua tentando.
 
 ---
 
