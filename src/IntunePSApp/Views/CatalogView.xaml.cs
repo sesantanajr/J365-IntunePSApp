@@ -300,7 +300,7 @@ namespace J365.IntunePSApp.Views
             else if (e.Key == Key.Space && app.CanDeploy) { app.IsQueued = !app.IsQueued; e.Handled = true; }
         }
 
-        private void CopyId_Click(object sender, MouseButtonEventArgs e)
+        private void CopyId_Click(object sender, RoutedEventArgs e)
         {
             if (_current == null || string.IsNullOrEmpty(_current.Id)) return;
             Ui.CopyText(_current.Id);

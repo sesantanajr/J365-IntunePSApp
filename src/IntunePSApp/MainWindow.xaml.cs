@@ -42,6 +42,7 @@ namespace J365.IntunePSApp
 
         public MainWindow()
         {
+            AccessibleNames.Enable();
             Current = this;
             InitializeComponent();
             Home = new HomeView();
@@ -267,6 +268,7 @@ namespace J365.IntunePSApp
             string snap = App.Arg("--snapshot");
             if (!string.IsNullOrEmpty(snap)) { await SnapshotRunner.RunAsync(this, snap); return; }
 
+            if (ConfigStore.LoadProblem is string unread) Toast(T("Main_SettingsNotRead", Path.GetFileName(AppPaths.ConfigFile), unread), "error");
             if (App.HasArg("--installed")) Toast(T("Install_Done"), "ok");
             if (App.Arg("--updated") is string from) Toast(T("Update_Done", AppInfo.Name, AppInfo.Version, from), "ok");
             if (SetupService.NeedsSetup && !App.HasArg("--no-setup")) await ShowSetupAsync(refresh: false);
@@ -496,6 +498,9 @@ namespace J365.IntunePSApp
             grid.Children.Add(message);
             border.Child = grid;
             ToastHost.Children.Add(border);
+            // Read aloud without taking the focus: a notice goes away by itself.
+            System.Windows.Automation.AutomationProperties.SetLiveSetting(message, kind is "error" or "warn" ? System.Windows.Automation.AutomationLiveSetting.Assertive : System.Windows.Automation.AutomationLiveSetting.Polite);
+            System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(message)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
             border.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(kind == "error" ? 9 : kind == "warn" ? 7 : 5) };
             void Dismiss()

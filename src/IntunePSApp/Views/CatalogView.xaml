@@ -144,7 +144,7 @@
               </Grid>
               <WrapPanel Margin="0,14,0,0">
                 <Border Style="{StaticResource Chip}"><TextBlock x:Name="DVersion" Foreground="{DynamicResource Brand}" FontSize="12" FontWeight="SemiBold"/></Border>
-                <Border Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}" Cursor="Hand" ToolTip="{l:T Catalog_CopyIdTip}" MouseLeftButtonUp="CopyId_Click"><TextBlock x:Name="DId" Foreground="{DynamicResource Ink2}" FontSize="12" FontFamily="{StaticResource MonoFont}"/></Border>
+                <Button Style="{StaticResource BareButton}" ToolTip="{l:T Catalog_CopyIdTip}" Click="CopyId_Click"><Border Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}"><TextBlock x:Name="DId" Foreground="{DynamicResource Ink2}" FontSize="12" FontFamily="{StaticResource MonoFont}"/></Border></Button>
                 <Border x:Name="DLicenseChip" Style="{StaticResource Chip}" Background="{DynamicResource Subtle2}"><TextBlock x:Name="DLicense" Foreground="{DynamicResource Ink2}" FontSize="12"/></Border>
                 <Border x:Name="DCuratedChip" Style="{StaticResource Chip}" Background="{DynamicResource SuccessSoft}"><TextBlock Text="{l:T Catalog_Curated}" Foreground="{DynamicResource Success}" FontSize="12" FontWeight="SemiBold"/></Border>
                 <Border x:Name="DStoreChip" Style="{StaticResource Chip}" Background="{DynamicResource BrandSoft}" Visibility="Collapsed"><TextBlock Text="{l:T Type_Store}" Foreground="{DynamicResource BrandText}" FontSize="12" FontWeight="SemiBold"/></Border>

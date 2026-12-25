@@ -325,20 +325,7 @@ namespace J365.IntunePSApp.Views
 
         // ------------------------------------------------------------------ branding preview
 
-        private void BuildSwatches()
-        {
-            SwatchPanel.Children.Clear();
-            foreach (var (hex, key) in EditorView.AccentPalette)
-            {
-                var b = new Border
-                {
-                    Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand,
-                    Background = Ui.Hex(hex), ToolTip = $"{T(key)} ({hex})", Tag = hex
-                };
-                b.MouseLeftButtonUp += (s, e) => TxtAccent.Text = (string)((Border)s).Tag;
-                SwatchPanel.Children.Add(b);
-            }
-        }
+        private void BuildSwatches() => Ui.FillSwatches(SwatchPanel, 22, hex => TxtAccent.Text = hex);
 
         /// <summary>The preview sits beside the fields; on narrow windows it goes below them.</summary>
         private void UpdateCompanyLayout()
@@ -363,7 +350,7 @@ namespace J365.IntunePSApp.Views
             accent ??= (Brush)FindResource("Brand");
             AccentSwatch.Background = accent;
             string company = string.IsNullOrWhiteSpace(TxtCompany.Text) ? AppInfo.PsadtName : TxtCompany.Text.Trim();
-            var logo = (ImageSource)MainWindow.LoadBitmap(TxtLogo.Text.Trim().Trim('"')) ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app-256.png"));
+            var logo = LogoThumb.Source ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app-256.png"));
             // A sample application open on the computer: the dialog the packages show with this branding and these defaults.
             var input = new WelcomePreviewInput
             {
@@ -505,7 +492,7 @@ namespace J365.IntunePSApp.Views
                 : T("Main_NotDownloaded");
             PortableInfo.Text = AppPaths.IsInstalledCopy ? T("Settings_DataInstalled") : AppPaths.IsPortable ? T("Settings_DataPortable") : T("Settings_DataReadOnly");
             AboutTitle.Text = $"{AppInfo.Name} {AppInfo.Version}";
-            LogoThumb.Source = MainWindow.LoadBitmap(TxtLogo.Text);
+            ShowLogo();
             if (!_working) SetupService.Inspect(_dependencies);
 
             // A check that could not read the latest version says so (it is not "up to date"), with the page of the releases.
@@ -599,11 +586,9 @@ namespace J365.IntunePSApp.Views
 
         // ------------------------------------------------------------------ company and defaults
 
-        private void Logo_Changed(object sender, TextChangedEventArgs e)
-        {
-            LogoThumb.Source = MainWindow.LoadBitmap(TxtLogo.Text);
-            UpdateBrandPreview();
-        }
+        private PictureBox _logo;
+        private void ShowLogo() => (_logo ??= new PictureBox(picture => { LogoThumb.Source = picture; UpdateBrandPreview(); })).Load(TxtLogo.Text);
+        private void Logo_Changed(object sender, TextChangedEventArgs e) => ShowLogo();
 
         private void Logo_Click(object sender, RoutedEventArgs e)
         {

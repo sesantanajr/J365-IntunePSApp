@@ -65,6 +65,9 @@ namespace J365.IntunePSApp.Core
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool ShutdownBlockReasonCreate(IntPtr window, string reason);
         [DllImport("user32.dll", SetLastError = true)] public static extern bool ShutdownBlockReasonDestroy(IntPtr window);
         [DllImport("kernel32.dll")] public static extern bool AttachConsole(int dwProcessId);
+        /// <summary>A regional setting of the user (null: the user's own), with the changes made in Control Panel. Returns the length with the final zero.</summary>
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetLocaleInfoEx(string locale, uint type, StringBuilder data, int length);
+        public const uint LOCALE_SLIST = 0x0000000C;
 
         // ---------------- crypt32.dll (DPAPI: data readable only by the same Windows user)
         [StructLayout(LayoutKind.Sequential)] public struct DATA_BLOB { public int cbData; public IntPtr pbData; }

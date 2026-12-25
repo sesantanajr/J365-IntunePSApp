@@ -68,6 +68,31 @@ namespace J365.IntunePSApp.Views
             return done.Task;
         }
 
+        /// <summary>The accent colours offered next to a colour field: small round buttons.</summary>
+        internal static void FillSwatches(Panel panel, double size, Action<string> choose)
+        {
+            panel.Children.Clear();
+            foreach (var (hex, key) in EditorView.AccentPalette)
+            {
+                var swatch = new Button
+                {
+                    Style = Style("BareButton"), Margin = new Thickness(0, 0, 6, 0), ToolTip = $"{T(key)} ({hex})",
+                    Content = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = Hex(hex) }
+                };
+                swatch.Click += (s, e) => choose(hex);
+                panel.Children.Add(swatch);
+            }
+        }
+
+        /// <summary>A path of another computer: a share by its name, or a drive letter connected to one.</summary>
+        internal static bool IsRemote(string path)
+        {
+            if (path.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+            if (path.Length < 2 || path[1] != ':') return false;
+            try { return new DriveInfo(path.Substring(0, 2)).DriveType == DriveType.Network; }
+            catch (ArgumentException) { return false; }
+        }
+
         /// <summary>
         /// A folder of a disk of this computer goes to the Recycle Bin. Windows has none on the network nor on a removable
         /// drive: there it deletes for good, without a word.
@@ -199,6 +224,7 @@ namespace J365.IntunePSApp.Views
     {
         public DialogWindow()
         {
+            AccessibleNames.Enable();
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             // Title bar drawn in the application theme (light or dark), with the close button of the theme.
             Style = Ui.Style("DialogWindowStyle");

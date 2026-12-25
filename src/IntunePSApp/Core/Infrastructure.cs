@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -52,14 +53,19 @@ namespace J365.IntunePSApp.Core
             AllowTrailingCommas = true
         };
 
-        public static TValue Load<TValue>(string path) where TValue : new()
+        public static TValue Load<TValue>(string path) where TValue : new() => Load<TValue>(path, out _);
+
+        /// <summary>The same, with why the file could not be read (null when it was read, or does not exist yet).</summary>
+        internal static TValue Load<TValue>(string path, out Exception problem) where TValue : new()
         {
+            problem = null;
             try
             {
                 if (File.Exists(path)) return JsonSerializer.Deserialize<TValue>(ReadShared(path), Options) ?? new TValue();
             }
             catch (Exception ex)
             {
+                problem = ex;
                 // The defaults are used, and the next save replaces the file: the damaged one is kept aside first, so the
                 // settings it held (the Intune connection, branding...) can still be recovered by hand.
                 Log.Error(T("Log_FileReadFailed", Path.GetFileName(path), ex.Message));
@@ -67,6 +73,9 @@ namespace J365.IntunePSApp.Core
             }
             return new TValue();
         }
+
+        /// <summary>A file that could not be read was read after all: its next save keeps no copy of it.</summary>
+        internal static void WasRead(string path) { lock (NotRead) NotRead.Remove(Path.GetFullPath(path)); }
 
         /// <summary>The text of a file that another program may be writing or scanning at this moment.</summary>
         internal static string ReadShared(string path)
@@ -282,9 +291,40 @@ namespace J365.IntunePSApp.Core
         private static AppConfig _current;
         public static AppConfig Current => _current ??= Load();
 
+        /// <summary>Why the settings of this session are the defaults: the file could not be read. Null when it was read.</summary>
+        public static string LoadProblem { get; private set; }
+
+        /// <summary>The settings this session started with because another program held the file; null when it was read.</summary>
+        private static string _insteadOfFile;
+
         private static AppConfig Load()
         {
-            var c = Json.Load<AppConfig>(AppPaths.ConfigFile);
+            var c = Read(out var problem);
+            LoadProblem = problem?.Message;
+            _insteadOfFile = problem is IOException or UnauthorizedAccessException ? JsonSerializer.Serialize(c, Json.Options) : null;
+            return c;
+        }
+
+        /// <summary>
+        /// The file could be read after all: what was changed in this session goes over what it holds, and not over the
+        /// defaults the session started with (the connection to Intune, the branding... were replaced by them).
+        /// </summary>
+        private static void TakeFromFile()
+        {
+            var settings = JsonNode.Parse(Json.ReadShared(AppPaths.ConfigFile)).AsObject();
+            var start = JsonNode.Parse(_insteadOfFile).AsObject();
+            foreach (var (name, value) in JsonSerializer.SerializeToNode(Current, Json.Options).AsObject())
+                if (!JsonNode.DeepEquals(value, start[name])) settings[name] = value?.DeepClone();
+            var merged = settings.Deserialize<AppConfig>(Json.Options);
+            // The same object: whoever is changing the settings now goes on with them.
+            foreach (var p in typeof(AppConfig).GetProperties().Where(p => p.CanWrite)) p.SetValue(Current, p.GetValue(merged));
+            _insteadOfFile = null;
+            Json.WasRead(AppPaths.ConfigFile);
+        }
+
+        private static AppConfig Read(out Exception problem)
+        {
+            var c = Json.Load<AppConfig>(AppPaths.ConfigFile, out problem);
             if (string.IsNullOrWhiteSpace(c.OutputFolder)) c.OutputFolder = DefaultOutputFolder();
             if (string.IsNullOrWhiteSpace(c.CatalogUrl)) c.CatalogUrl = AppInfo.DefaultCatalogUrl;
             if (c.CatalogUpdateDays < 1) c.CatalogUpdateDays = 1;
@@ -305,7 +345,13 @@ namespace J365.IntunePSApp.Core
         public static bool Save(out string problem)
         {
             problem = null;
-            try { Json.Save(AppPaths.ConfigFile, Current); return true; }
+            try
+            {
+                var settings = Current;
+                if (_insteadOfFile != null && File.Exists(AppPaths.ConfigFile)) TakeFromFile();
+                Json.Save(AppPaths.ConfigFile, settings);
+                return true;
+            }
             catch (Exception ex)
             {
                 problem = ex.Message;
@@ -461,6 +507,20 @@ namespace J365.IntunePSApp.Core
         public static void Write(string path, string text, bool bom) => File.WriteAllText(path, text, bom ? Utf8Bom : Utf8NoBom);
 
         /// <summary>
+        /// What Excel expects between the columns of a .csv it opens: the list separator of Windows (a semicolon in Brazil
+        /// and most of Europe, where a file with commas opened with everything in the first column). Asked to Windows
+        /// because the culture of the application follows the language of its interface.
+        /// </summary>
+        public static string ListSeparator
+        {
+            get
+            {
+                var text = new StringBuilder(8);
+                return NativeMethods.GetLocaleInfoEx(null, NativeMethods.LOCALE_SLIST, text, text.Capacity) == 2 && text[0] is ',' or ';' or '\t' or '|' ? text.ToString() : ",";
+            }
+        }
+
+        /// <summary>
         /// A value as one field of a CSV file (RFC 4180, one line). A value that a spreadsheet would run as a formula
         /// (= + - @ at the start: the name of a device or of a user can be anything) gets an apostrophe before it.
         /// </summary>
@@ -468,7 +528,7 @@ namespace J365.IntunePSApp.Core
         {
             string s = Regex.Replace(value ?? "", @"[\r\n]+", " ").Trim();
             if (s.Length > 1 && s[0] is '=' or '+' or '-' or '@') s = "'" + s;
-            return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+            return s.IndexOfAny(new[] { ',', '"', ';', '\t', '|' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
         }
     }
 

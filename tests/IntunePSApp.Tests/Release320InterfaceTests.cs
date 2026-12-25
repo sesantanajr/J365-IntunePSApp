@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using ICSharpCode.AvalonEdit;
+using J365.IntunePSApp.Core;
+using J365.IntunePSApp.Views;
+using Xunit;
+using static J365.IntunePSApp.Localization.Loc;
+
+namespace J365.IntunePSApp.Tests;
+
+/// <summary>3.2.0: the window answers while files are slow, is read by a screen reader, works from the keyboard and can be read in both themes.</summary>
+[Collection("Environment")]
+public class Release320InterfaceTests
+{
+    // ------------------------------------------------------------------ names and keyboard
+
+    private static IEnumerable<DependencyObject> Tree(DependencyObject d)
+    {
+        yield return d;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++) foreach (var x in Tree(VisualTreeHelper.GetChild(d, i))) yield return x;
+    }
+
+    private static string NameOf(UIElement e) => new string((UIElementAutomationPeer.CreatePeerForElement(e)?.GetName() ?? "").Where(c => c is not (>= '\uE000' and <= '\uF8FF')).ToArray()).Trim();
+
+    /// <summary>The controls on screen that a screen reader would announce without saying what they are.</summary>
+    private static IEnumerable<string> Nameless(string place, DependencyObject root)
+        => Tree(root).OfType<FrameworkElement>()
+            .Where(x => x.IsVisible && x.TemplatedParent == null && x is ButtonBase or TextBoxBase or ComboBox or PasswordBox)
+            .Where(x => NameOf(x) is { Length: 0 } or ['S', 'y', 's', 't', 'e', 'm', '.', ..])
+            .Select(x => $"{place}: {x.GetType().Name} {x.Name} {x.ToolTip as string}".Trim());
+
+    [Fact]
+    public void Every_control_says_its_name_to_a_screen_reader() => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        var nameless = new List<string>();
+        var main = new MainWindow { Width = 1400, Height = 900 };
+        main.Show();
+        await Screen.Idle(400);
+        await main.Editor.AnalyzeFileAsync(SampleInstallers.Contoso1);
+        foreach (string page in new[] { "home", "catalog", "packages", "settings", "editor" })
+        {
+            main.Navigate(page);
+            await Screen.Idle(250);
+            nameless.AddRange(Nameless(page, main));
+        }
+        for (int step = 0; step < 8; step++)
+        {
+            main.Editor.GoStep(step);
+            await Screen.Idle(150);
+            nameless.AddRange(Nameless("editor step " + (step + 1), main));
+        }
+        var app = new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0" };
+        foreach (var (place, window) in new (string, Window)[]
+        {
+            ("publication", new PublishDialog(tmp.File(@"Intune\Publish-ToIntune.ps1", "# not run"), "Contoso App 2.0", "Contoso App", "Contoso App", "2.0")),
+            ("batch", new BatchWindow(new[] { app })),
+            ("script", new TextViewerWindow("Script", Script)),
+            ("status", new AppStatusWindow("app", "Contoso App", null, Status(3)))
+        })
+        {
+            window.Show();
+            await Screen.Idle(250);
+            nameless.AddRange(Nameless(place, window));
+            window.Close();
+        }
+        Assert.True(nameless.Count == 0, nameless.Count + " controls without a name:\n" + string.Join("\n", nameless.Distinct()));
+    });
+
+    /// <summary>The button of the keyboard and of the screen reader around an element.</summary>
+    private static Button ButtonAround(DependencyObject e)
+    {
+        while (e != null && e is not Button) e = VisualTreeHelper.GetParent(e);
+        return e as Button;
+    }
+
+    private static void Invoke(Button b) => ((IInvokeProvider)UIElementAutomationPeer.CreatePeerForElement(b).GetPattern(PatternInterface.Invoke)).Invoke();
+
+    [Fact]
+    public void The_cards_of_home_are_buttons() => Screen.Run(async () =>
+    {
+        var main = new MainWindow { Width = 1400, Height = 900 };
+        main.Show();
+        await Screen.Idle(400);
+        var home = Tree(main).OfType<HomeView>().Single();
+        foreach (var value in new[] { home.StatApps, home.StatPackages, home.StatPsadt, home.StatIntune })
+        {
+            var button = ButtonAround(value);
+            Assert.True(button != null && button.Focusable, value.Name + " cannot be reached from the keyboard.");
+        }
+        Invoke(ButtonAround(home.StatPackages));
+        await Screen.Idle(250);
+        Assert.NotEmpty(Tree(main).OfType<PackagesView>());
+    });
+
+    // ------------------------------------------------------------------ colours
+
+    private const string Script = "# Installs the application\nfunction Install-ADTDeployment {\n    [CmdletBinding()]\n    param([string]$Name = \"Contoso App\", [int]$Count = 42)\n    if ($Name -eq 'x') { return }\n    Start-ADTProcess -FilePath \"$PSScriptRoot\\setup.exe\" -ArgumentList '/S'\n}\n";
+
+    private static double Luminance(Color c)
+    {
+        static double Part(byte b) { double v = b / 255.0; return v <= 0.03928 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4); }
+        return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
+    }
+
+    private static double Contrast(Color a, Color b)
+    {
+        double x = Luminance(a), y = Luminance(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    [Theory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public void A_script_can_be_read_in_both_themes(string theme) => Screen.Run(async () =>
+    {
+        try
+        {
+            ThemeManager.Initialize(theme);
+            var window = new TextViewerWindow("Script", Script);
+            window.Show();
+            await Screen.Idle(250);
+            var editor = Tree(window).OfType<TextEditor>().Single();
+            // What is really behind the text: a pixel of the empty part of the editor.
+            var picture = new RenderTargetBitmap((int)editor.ActualWidth, (int)editor.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            picture.Render(editor);
+            var pixel = new byte[4];
+            picture.CopyPixels(new Int32Rect((int)editor.ActualWidth - 60, (int)editor.ActualHeight - 60, 1, 1), pixel, 4, 0);
+            Assert.True(pixel[3] == 255, "The editor has no background of its own.");
+            var background = Color.FromRgb(pixel[2], pixel[1], pixel[0]);
+            Assert.True(theme == "Dark" ? Luminance(background) < 0.1 : Luminance(background) > 0.8, $"The background of the script is {background} in the {theme} theme.");
+            var unreadable = editor.SyntaxHighlighting.NamedHighlightingColors
+                .Select(c => (c.Name, Colour: (c.Foreground?.GetBrush(null) as SolidColorBrush)?.Color ?? ((SolidColorBrush)editor.Foreground).Color))
+                .Append((Name: "text", Colour: ((SolidColorBrush)editor.Foreground).Color))
+                .Where(c => Contrast(c.Colour, background) < 4.5).Select(c => $"{c.Name} {c.Colour} {Contrast(c.Colour, background):0.0}:1").ToList();
+            Assert.True(unreadable.Count == 0, "Hard to read: " + string.Join(", ", unreadable));
+        }
+        finally { ThemeManager.Initialize("Light"); }
+    });
+
+    // ------------------------------------------------------------------ slow files
+
+    /// <summary>The longest time the window did not answer while something ran.</summary>
+    private static async Task<TimeSpan> Silence(Func<Task> work)
+    {
+        var worst = TimeSpan.Zero;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var beat = new DispatcherTimer(TimeSpan.FromMilliseconds(20), DispatcherPriority.Normal, (s, e) => { if (watch.Elapsed > worst) worst = watch.Elapsed; watch.Restart(); }, Dispatcher.CurrentDispatcher);
+        beat.Start();
+        try { await work(); await Task.Delay(100); }
+        finally { beat.Stop(); }
+        return worst;
+    }
+
+    [Fact]
+    public void A_server_that_does_not_answer_does_not_stop_the_window() => Screen.Run(async () =>
+    {
+        // An address of the range kept for examples: Windows takes about 20 seconds to give up on it.
+        const string Gone = @"\\192.0.2.1\share\";
+        var main = new MainWindow();
+        var editor = main.Editor;
+        editor.LoadSettings(new PackageSettings { AppName = "Contoso App", AppVersion = "1.0", InstallerPath = Gone + "setup.exe", InstallerType = "EXE", InstallArgs = "/S" });
+        var worst = await Silence(async () =>
+        {
+            editor.TxtLogo.Text = Gone + "logo.png";
+            await Task.Delay(100);
+            editor.GoStep(7);
+            await Task.Delay(500);
+            Screen.Press(editor, "Generate_Click");
+            await Task.Delay(700);
+            // Waiting for the server can be given up.
+            if (main.BusyOverlay.IsVisible || main.BusyOverlay.Visibility == Visibility.Visible) Screen.Click(main.BusyCancel);
+            await Task.Delay(100);
+        });
+        Assert.True(worst < TimeSpan.FromSeconds(3), $"The window did not answer for {worst.TotalSeconds:0.0} s.");
+        Assert.False(editor.IsBuilding);
+        Assert.Equal(Visibility.Collapsed, main.BusyOverlay.Visibility);
+    });
+
+    // ------------------------------------------------------------------ settings
+
+    [Fact]
+    public void New_defaults_of_signing_and_of_the_folder_reach_the_open_package() => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        var main = new MainWindow();
+        await main.Editor.AnalyzeFileAsync(SampleInstallers.Contoso1);
+        Assert.False(main.Editor.ChkSignScripts.IsChecked);
+        main.Navigate("settings");
+        main.Settings.ChkAutoSign.IsChecked = true;
+        main.Settings.TxtOutput.Text = tmp.Path;
+        Screen.Press(main.Settings, "Save_Click");
+        Assert.True(main.Editor.ChkSignScripts.IsChecked);
+        Assert.Contains(tmp.Path, main.Editor.FooterInfo.Text);
+    });
+
+    [Fact]
+    public void Settings_that_could_not_be_read_are_said_on_the_screen() => Screen.Run(async () =>
+    {
+        Json.Save(AppPaths.ConfigFile, new AppConfig { CompanyName = "Contoso" });
+        MainWindow main;
+        // Held by another program (a backup, an antivirus) when the application starts.
+        using (new FileStream(AppPaths.ConfigFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            typeof(ConfigStore).GetField("_current", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).SetValue(null, null);
+            main = new MainWindow();
+            main.Show();
+            await Screen.Until(() => Screen.Toasts(main).Any(t => t.Contains("config.json")), "the notice");
+        }
+        var session = ConfigStore.Current;
+        Assert.NotEqual("Contoso", session.CompanyName);
+        // The first save writes what was changed in this session over what the file holds, not over the defaults.
+        session.WelcomeMessage = "Hello";
+        Assert.True(ConfigStore.Save());
+        var saved = Json.Load<AppConfig>(AppPaths.ConfigFile);
+        Assert.Equal(("Contoso", "Hello"), (saved.CompanyName, saved.WelcomeMessage));
+        Assert.Equal(("Contoso", "Hello"), (session.CompanyName, session.WelcomeMessage));
+        Assert.Empty(Directory.GetFiles(AppPaths.Data, "config.json.bad-*"));
+    });
+
+    // ------------------------------------------------------------------ the status of an app
+
+    private static AppDeployment Status(int devices)
+    {
+        var d = new AppDeployment { AppId = "app", Name = "Contoso App", Version = "1.0", ReportRead = true, AssignmentsRead = true, Total = devices };
+        for (int i = 0; i < devices; i++)
+            d.Devices.Add(new DeviceInstallStatus { Device = $"PC-{i:0000}", User = $"user{i}@contoso.com", Outcome = i % 7 == 0 ? InstallOutcome.Failed : InstallOutcome.Installed, ErrorCode = i % 7 == 0 ? "0x87D1041C" : "", Changed = DateTime.Now.AddMinutes(-i) });
+        return d;
+    }
+
+    [Fact]
+    public void The_list_of_devices_waits_for_the_end_of_the_typing() => Screen.Run(async () =>
+    {
+        var window = new AppStatusWindow("app", "Contoso App", null, Status(2000));
+        window.Show();
+        await Screen.Idle(300);
+        var host = Screen.Field<StackPanel>(window, "_deviceHost");
+        var search = Tree(window).OfType<TextBox>().Single();
+        var before = host.Children[0];
+        foreach (char c in "PC-0123") { search.Text += c; await Task.Delay(20); }
+        Assert.Same(before, host.Children[0]);
+        await Screen.Until(() => !ReferenceEquals(before, host.Children[0]), "the filtered list", 5);
+        Assert.Contains("PC-0123", Screen.All<TextBlock>(host).Select(t => t.Text));
+        Assert.DoesNotContain("PC-0001", Screen.All<TextBlock>(host).Select(t => t.Text));
+        window.Close();
+    });
+
+    [Fact]
+    public void A_report_opens_in_columns_in_the_Excel_of_the_country()
+    {
+        // Excel splits the columns of a .csv by the list separator of Windows: a semicolon in Brazil and most of Europe.
+        var item = new BatchItem(new CatalogApp { Id = "Contoso.App", Name = "Contoso; App", Version = "1.0" }, null);
+        string[] lines = BatchPackager.CsvReport(new[] { item }, ";").Split("\r\n");
+        Assert.StartsWith("\"Contoso; App\";1.0;", lines[1]);
+        Assert.Equal(4, lines[0].Count(c => c == ';'));
+        Assert.StartsWith("PC-0000;user0@contoso.com;Failed;", IntuneAppStatus.FormatCsv(Status(1), o => o.ToString(), ";").Split("\r\n")[1]);
+        Assert.Contains(TextFiles.ListSeparator, new[] { ",", ";", "\t", "|" });
+        // The reports read by programs keep the comma.
+        Assert.StartsWith("\"Contoso; App\",1.0,", BatchPackager.CsvReport(new[] { item }).Split("\r\n")[1]);
+    }
+}

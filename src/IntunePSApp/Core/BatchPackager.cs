@@ -539,15 +539,14 @@ namespace J365.IntunePSApp.Core
             return sb.ToString();
         }
 
-        /// <summary>The batch as RFC 4180 CSV text (ready for Excel or tickets).</summary>
-        public static string CsvReport(IEnumerable<BatchItem> items)
+        /// <summary>The batch as RFC 4180 CSV text; for Excel, with the list separator of Windows (<see cref="TextFiles.ListSeparator"/>).</summary>
+        public static string CsvReport(IEnumerable<BatchItem> items, string separator = ",")
         {
             static string Csv(string text) => TextFiles.CsvField(text);
             var sb = new StringBuilder();
-            sb.AppendLine(string.Join(",", (T("Batch_ReportHeader") ?? "").Split('\t').Select(Csv)));
-            foreach (var i in items ?? Enumerable.Empty<BatchItem>())
-                sb.Append(Csv(i.App?.Name)).Append(',').Append(Csv(i.App?.Version)).Append(',').Append(Csv(i.StateLabel)).Append(',')
-                  .Append(Csv(i.PackageFolder)).Append(',').Append(Csv(i.Message)).Append("\r\n");
+            void Line(IEnumerable<string> fields) => sb.Append(string.Join(separator, fields.Select(Csv))).Append("\r\n");
+            Line((T("Batch_ReportHeader") ?? "").Split('\t'));
+            foreach (var i in items ?? Enumerable.Empty<BatchItem>()) Line(new[] { i.App?.Name, i.App?.Version, i.StateLabel, i.PackageFolder, i.Message });
             return sb.ToString();
         }
 

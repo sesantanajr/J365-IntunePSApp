@@ -505,23 +505,22 @@ namespace J365.IntunePSApp.Core
             return "";
         }
 
-        /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
-        public static string FormatCsv(AppDeployment deployment, Func<InstallOutcome, string> outcomeLabel = null)
-            => FormatCsv(deployment?.Devices, d => outcomeLabel != null ? outcomeLabel(d.Outcome) : d.Outcome.ToString());
+        /// <summary>RFC 4180 CSV report of the devices, to attach to a ticket; for Excel, with the list separator of Windows (<see cref="TextFiles.ListSeparator"/>).</summary>
+        public static string FormatCsv(AppDeployment deployment, Func<InstallOutcome, string> outcomeLabel = null, string separator = ",")
+            => FormatCsv(deployment?.Devices, d => outcomeLabel != null ? outcomeLabel(d.Outcome) : d.Outcome.ToString(), separator);
 
-        /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
-        public static string FormatCsv(IEnumerable<DeviceInstallStatus> devices, Func<DeviceInstallStatus, string> outcomeLabel)
+        public static string FormatCsv(IEnumerable<DeviceInstallStatus> devices, Func<DeviceInstallStatus, string> outcomeLabel, string separator = ",")
         {
             static string Csv(string v) => TextFiles.CsvField(v);
             var sb = new StringBuilder();
             var headers = new[] { T("AppStatus_ColDevice"), T("AppStatus_ColUser"), T("AppStatus_ColState"), T("Ed_Version"), T("AppStatus_ColError"), T("AppStatus_ColDetail"), T("AppStatus_ColChanged") };
-            sb.Append(string.Join(",", headers.Select(Csv))).Append("\r\n");
+            void Line(IEnumerable<string> fields) => sb.Append(string.Join(separator, fields.Select(Csv))).Append("\r\n");
+            Line(headers);
             foreach (var d in devices ?? Enumerable.Empty<DeviceInstallStatus>())
             {
                 string changed = d.Changed?.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) ?? "";
                 string detail = string.Join(" - ", new[] { d.Detail, ErrorHint(d.ErrorCode) }.Where(x => !string.IsNullOrWhiteSpace(x)));
-                sb.Append(Csv(d.Device)).Append(',').Append(Csv(d.User)).Append(',').Append(Csv(outcomeLabel != null ? outcomeLabel(d) : d.State))
-                  .Append(',').Append(Csv(d.AppVersion)).Append(',').Append(Csv(d.ErrorCode)).Append(',').Append(Csv(detail)).Append(',').Append(Csv(changed)).Append("\r\n");
+                Line(new[] { d.Device, d.User, outcomeLabel != null ? outcomeLabel(d) : d.State, d.AppVersion, d.ErrorCode, detail, changed });
             }
             return sb.ToString();
         }

@@ -292,7 +292,7 @@
                 <TextBlock Text="{l:T Ed_Restart}" Style="{StaticResource H2}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                   <CheckBox x:Name="ChkRestart" Style="{StaticResource Switch}" Content="{l:T Ed_RestartPrompt}" Margin="0,4,0,0"/>
-                  <TextBox x:Name="TxtRestart" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center"/>
+                  <TextBox x:Name="TxtRestart" AutomationProperties.Name="{l:T Ed_RestartPrompt}" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center"/>
                   <TextBlock Text="{l:T Ed_Seconds}" VerticalAlignment="Center"/>
                 </StackPanel>
               </StackPanel>
@@ -494,7 +494,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                   <CheckBox x:Name="ChkDetVersion" Style="{StaticResource Switch}" Content="{l:T Ed_DetVersion}" Margin="0,4,0,0" Checked="Det_Changed" Unchecked="Det_Changed"/>
-                  <TextBox x:Name="TxtDetVersion" Width="180" Margin="10,0,0,0"/>
+                  <TextBox x:Name="TxtDetVersion" AutomationProperties.Name="{l:T Ed_DetVersion}" Width="180" Margin="10,0,0,0"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_DetVersionFollows}"/>
                 <CheckBox x:Name="ChkDetMark" Style="{StaticResource Switch}" Content="{l:T Ed_DetMark}" Margin="0,16,0,0" Checked="Det_Changed" Unchecked="Det_Changed"/>

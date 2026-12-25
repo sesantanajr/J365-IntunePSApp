@@ -867,7 +867,7 @@ namespace J365.IntunePSApp.Views
             HeaderIcon.Source = MainWindow.LoadBitmap(_installerIcon);
             HeaderInitials.Visibility = HeaderIcon.Source == null ? Visibility.Visible : Visibility.Collapsed;
             HeaderAvatar.SetResourceReference(Border.BackgroundProperty, HeaderIcon.Source == null ? "Avatar" : "Subtle");
-            FooterInfo.Text = string.IsNullOrEmpty(file) ? T("Ed_FooterStart") : T("Ed_FooterOutput", string.IsNullOrWhiteSpace(_s.OutputRoot) ? ConfigStore.Current.OutputFolder : _s.OutputRoot);
+            FooterInfo.Text = string.IsNullOrEmpty(file) ? T("Ed_FooterStart") : T("Ed_FooterOutput", ConfigStore.Current.OutputFolder);
             SetBuildButton(IsBuilding);
         }
 
@@ -1067,9 +1067,11 @@ namespace J365.IntunePSApp.Views
             return (Brush)FindResource("Brand");
         }
 
-        private void UpdateLogo()
+        private PictureBox _logo;
+        private void UpdateLogo() => (_logo ??= new PictureBox(ShowLogo)).Load(TxtLogo.Text);
+
+        private void ShowLogo(System.Windows.Media.Imaging.BitmapImage img)
         {
-            var img = MainWindow.LoadBitmap(TxtLogo.Text.Trim().Trim('"'));
             LogoThumb.Source = img;
             // No company logo: the dialogs show the application's own icon (a generated tile is not used there).
             if (img == null && _appIconKind != null && _appIconKind != ImageTools.IconGenerated) img = MainWindow.LoadBitmap(_installerIcon);
@@ -1141,6 +1143,8 @@ namespace J365.IntunePSApp.Views
                 Flag(s => s.InstallIfRemovalFails, v => ChkInstallOver.IsChecked = v);
                 Text(s => s.WelcomeMessage, v => TxtWelcome.Text = v);
                 Text(s => s.CompletionMessage, v => TxtCompletion.Text = v);
+                Flag(s => s.SignScripts, v => ChkSignScripts.IsChecked = v);
+
             }
             finally { _loading = false; }
             if (n > 0)
@@ -1154,20 +1158,7 @@ namespace J365.IntunePSApp.Views
             return n;
         }
 
-        private void BuildSwatches()
-        {
-            Swatches.Children.Clear();
-            foreach (var (hex, key) in AccentPalette)
-            {
-                var b = new Border
-                {
-                    Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 7, 0), Cursor = System.Windows.Input.Cursors.Hand,
-                    Background = Ui.Hex(hex), ToolTip = $"{T(key)} ({hex})", Tag = hex
-                };
-                b.MouseLeftButtonUp += (s, e) => TxtAccent.Text = (string)((Border)s).Tag;
-                Swatches.Children.Add(b);
-            }
-        }
+        private void BuildSwatches() => Ui.FillSwatches(Swatches, 24, hex => TxtAccent.Text = hex);
 
         private void SaveCompany_Click(object sender, RoutedEventArgs e)
         {
@@ -1499,7 +1490,20 @@ namespace J365.IntunePSApp.Views
                 Tuple.Create(T("Rev_Branding"), $"{(string.IsNullOrEmpty(s.CompanyName) ? T("Rev_V_NoCompany") : s.CompanyName)} · {s.DialogStyle} · {s.AccentColor}"),
                 Tuple.Create(T("Sum_F_InstallCmd"), cmds.Install),
             };
-            var v = PackageBuilder.Validate(s);
+            ShowValidation(s);
+        }
+
+        private int _validation;
+
+        /// <summary>The checks of the package look at its files: aside, because a server that does not answer takes about 20 seconds to fail.</summary>
+        private async void ShowValidation(PackageSettings s)
+        {
+            int request = ++_validation;
+            var checking = Task.Run(() => PackageBuilder.Validate(s));
+            if (await Task.WhenAny(checking, Task.Delay(300)) != checking && request == _validation)
+                ValidationList.ItemsSource = new[] { Tuple.Create("warn", "…  " + T("Ed_CheckingFiles"), "") };
+            var v = await checking;
+            if (request != _validation) return;   // the package changed meanwhile: a newer check is on its way
             v.Errors.AddRange(NumericInputErrors());
             // Item1 is the kind (error, warn, ok): the template picks the theme colors for it.
             var items = v.Errors.Select(x => Tuple.Create("error", "✖  " + x, ""))
@@ -1508,11 +1512,35 @@ namespace J365.IntunePSApp.Views
             ValidationList.ItemsSource = items;
         }
 
+        /// <summary>
+        /// Reads files away from the window. When that takes a moment the window says what it waits for, and it can be given
+        /// up (OperationCanceledException): a server that does not answer takes about 20 seconds to fail.
+        /// </summary>
+        private static async Task<TResult> AsideAsync<TResult>(Func<TResult> read, string title, string text)
+        {
+            var reading = Task.Run(read);
+            if (await Task.WhenAny(reading, Task.Delay(300)) != reading)
+            {
+                var main = MainWindow.Current;
+                var ct = main.ShowBusy(title, text);
+                try { await reading.WaitAsync(ct); }
+                finally { main.HideBusy(); }
+            }
+            return await reading;
+        }
+
+        private bool _checking;
+
         private async void Generate_Click(object sender, RoutedEventArgs e)
         {
-            if (IsBuilding) return;
+            if (IsBuilding || _checking) return;
             var s = Collect();
-            var v = PackageBuilder.Validate(s);
+            Core.ValidationResult v;
+            _checking = true;
+            try { v = await AsideAsync(() => PackageBuilder.Validate(s), T("Ed_CheckingTitle"), T("Ed_CheckingFiles")); }
+            catch (OperationCanceledException) { return; }
+            finally { _checking = false; }
+            if (IsBuilding) return;
             v.Errors.AddRange(NumericInputErrors());
             if (!v.IsValid)
             {
@@ -2100,22 +2128,13 @@ namespace J365.IntunePSApp.Views
             _opening = true;
             try
             {
-                var reading = Task.Run(() =>
+                var (s, rebuild, last, noInstaller) = await AsideAsync(() =>
                 {
                     var project = PackageBuilder.LoadProject(path);
                     if (draft != null) path = File.Exists(draft.Project) ? draft.Project : null;
                     return (Settings: project, Rebuild: path != null && !PackageRevision.Matches(Path.GetDirectoryName(path), project), Last: draft != null ? null : PackageBuilder.TryLoadResult(path, project),
                         NoInstaller: !string.IsNullOrEmpty(project.InstallerPath) && !File.Exists(project.InstallerPath));
-                });
-                // Said only when it takes a moment: a package of this computer opens at once.
-                if (await Task.WhenAny(reading, Task.Delay(300)) != reading)
-                {
-                    var ct = main.ShowBusy(T("Ed_OpeningTitle"), path);
-                    try { await reading.WaitAsync(ct); }
-                    catch (OperationCanceledException) { return false; }
-                    finally { main.HideBusy(); }
-                }
-                var (s, rebuild, last, noInstaller) = await reading;
+                }, T("Ed_OpeningTitle"), path);
                 _info = null;
                 TryDelete(_installerIcon);
                 _installerIcon = null;
@@ -2139,6 +2158,7 @@ namespace J365.IntunePSApp.Views
                 else if (!quiet) main.Toast(T("Ed_ProjectLoaded", $"{s.AppName} {s.AppVersion}".Trim()), "ok");
                 return true;
             }
+            catch (OperationCanceledException) { return false; }
             catch (Exception ex)
             {
                 Ui.Warn(T("Ed_ProjectInvalid", ex.Message));

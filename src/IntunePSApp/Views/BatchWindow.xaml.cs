@@ -376,7 +376,7 @@ namespace J365.IntunePSApp.Views
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                System.IO.File.WriteAllText(dlg.FileName, BatchPackager.CsvReport(_items), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                System.IO.File.WriteAllText(dlg.FileName, BatchPackager.CsvReport(_items, TextFiles.ListSeparator), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
                 Ui.FlashButtonText(BtnExportCsv, T("Common_Saved"));
             }
             catch (Exception ex) { Ui.Error(ex.Message); }
