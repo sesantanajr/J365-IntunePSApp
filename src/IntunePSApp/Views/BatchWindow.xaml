@@ -6,6 +6,12 @@
                 Title="J365 IntunePSApp" Width="1120" Height="780" MinWidth="760" MinHeight="520">
   <v:DialogWindow.Resources>
     <BooleanToVisibilityConverter x:Key="Visible"/>
+    <!-- A choice longer than its box goes on in a second line: it is read whole on a small screen and with larger text. -->
+    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+      <Setter Property="ContentTemplate">
+        <Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="StateText" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="FontWeight" Value="SemiBold"/>

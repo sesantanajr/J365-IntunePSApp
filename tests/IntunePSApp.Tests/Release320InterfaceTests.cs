@@ -185,16 +185,25 @@ public class Release320InterfaceTests
     /// <summary>The choices that do not fit the box that shows them, when no tooltip says the rest.</summary>
     private static IEnumerable<string> CutChoices(string place, DependencyObject root)
     {
-        foreach (var box in Tree(root).OfType<ComboBox>().Where(x => x.IsVisible && x.TemplatedParent == null && !x.IsEditable && x.ToolTip == null).ToList())
+        foreach (var box in Tree(root).OfType<ComboBox>().Where(x => x.IsVisible && x.TemplatedParent == null && !x.IsEditable).ToList())
         {
             var shown = Tree(box).OfType<ContentPresenter>().First(p => p.TemplatedParent == box);
-            double room = LayoutInformation.GetLayoutSlot(shown).Width - shown.Margin.Left - shown.Margin.Right;
-            foreach (string choice in box.Items.Cast<object>().Select(i => (i as ContentControl)?.Content as string ?? i as string).Where(t => t != null))
+            // A text that goes on in a second line is as wide as its box: what counts is the height the box gives it.
+            bool wraps = Tree(shown).OfType<TextBlock>().FirstOrDefault()?.TextWrapping == TextWrapping.Wrap;
+            int chosen = box.SelectedIndex;
+            for (int i = 0; i < box.Items.Count; i++)
             {
-                var whole = new TextBlock { Text = choice, FontFamily = box.FontFamily, FontSize = box.FontSize, FontWeight = box.FontWeight };
-                whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                if (whole.DesiredSize.Width > room + 0.5) yield return $"{place}: {box.Name} \"{choice}\" needs {whole.DesiredSize.Width:0} and has {room:0}";
+                if (((box.Items[i] as ContentControl)?.Content as string ?? box.Items[i] as string) is not string choice) continue;
+                if (wraps) { box.SelectedIndex = i; box.UpdateLayout(); }
+                var slot = LayoutInformation.GetLayoutSlot(shown);
+                double room = slot.Width - shown.Margin.Left - shown.Margin.Right, height = slot.Height - shown.Margin.Top - shown.Margin.Bottom;
+                var whole = new TextBlock { Text = choice, FontFamily = box.FontFamily, FontSize = box.FontSize, FontWeight = box.FontWeight, TextWrapping = wraps ? TextWrapping.Wrap : TextWrapping.NoWrap };
+                whole.Measure(new Size(wraps ? room : double.PositiveInfinity, double.PositiveInfinity));
+                // The box rounds its height to whole pixels; a line that does not show would be 17 or more.
+                if (whole.DesiredSize.Width > room + 0.5 || (wraps && whole.DesiredSize.Height > height + 2))
+                    yield return $"{place}: {box.Name} \"{choice}\" needs {whole.DesiredSize.Width:0} x {whole.DesiredSize.Height:0} and has {room:0} x {height:0}";
             }
+            if (wraps) box.SelectedIndex = chosen;
         }
     }
 
