@@ -111,11 +111,7 @@ public class Release320StoreTests
     public async Task The_Store_that_did_not_answer_is_asked_again()
     {
         // An id searched while the Store was unreachable stayed "not found" until the application was closed.
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0)) { probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); }
-        using var store = new HttpListener();
-        store.Prefixes.Add($"http://127.0.0.1:{port}/");
-        store.Start();
+        using var store = EntraAuth.Listen("127.0.0.1", out string address);
         bool down = true;
         _ = Task.Run(async () =>
         {
@@ -132,7 +128,7 @@ public class Release320StoreTests
             }
         });
         string before = Environment.GetEnvironmentVariable("J365_STORE_API");
-        Environment.SetEnvironmentVariable("J365_STORE_API", $"http://127.0.0.1:{port}");
+        Environment.SetEnvironmentVariable("J365_STORE_API", address);
         try
         {
             await Assert.ThrowsAnyAsync<IOException>(() => StoreCatalog.SearchAsync("9TESTRETRY01", 10, CancellationToken.None));

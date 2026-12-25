@@ -28,7 +28,7 @@
   <img alt="PSAppDeployToolkit 4" src="https://img.shields.io/badge/PSADT-v4-D99B26?style=flat-square">
 </p>
 
-<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.2.0: 17.500+ Apps, 338 Apps Curados, 23 Ações, 1.292 Testes, ~70 MB Portátil" width="100%"></p>
+<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.2.0: 17.500+ Apps, 338 Apps Curados, 23 Ações, 1.293 Testes, ~70 MB Portátil" width="100%"></p>
 
 ---
 
@@ -324,7 +324,7 @@ Mais no [capítulo 4 da Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wi
 
 ## Evolução com qualidade
 
-Cada release passa por **1.292 testes automatizados** no Windows: os scripts gerados rodam no Windows PowerShell 5.1 (instalação, remoção, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, regra de requisito, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas), uma só ordem de versões vale para o aplicativo, o pacote e o banco de dados, downloads são interrompidos de propósito, o `Publish-ToIntune.ps1` roda de ponta a ponta contra um Microsoft Graph simulado, as telas de verdade são abertas em uma área de trabalho que ninguém vê, e são conferidos o lote, os kits `.j365batch.json`, as 338 entradas curadas, os dois idiomas e os links desta documentação. O **CodeQL** analisa cada pull request, e todas as telas são renderizadas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
+Cada release passa por **1.293 testes automatizados** no Windows: os scripts gerados rodam no Windows PowerShell 5.1 (instalação, remoção, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, regra de requisito, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas), uma só ordem de versões vale para o aplicativo, o pacote e o banco de dados, downloads são interrompidos de propósito, o `Publish-ToIntune.ps1` roda de ponta a ponta contra um Microsoft Graph simulado, as telas de verdade são abertas em uma área de trabalho que ninguém vê, e são conferidos o lote, os kits `.j365batch.json`, as 338 entradas curadas, os dois idiomas e os links desta documentação. O **CodeQL** analisa cada pull request, e todas as telas são renderizadas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
 
 Projetos antigos continuam legíveis. Atualizar o editor não altera automaticamente aplicativos já publicados no tenant. **Compatibilidade:** editor WPF/.NET 10 para Windows x64. Parâmetros silenciosos, detecção e reinício dependem do instalador — valide sempre com um grupo piloto antes da distribuição ampla.
 

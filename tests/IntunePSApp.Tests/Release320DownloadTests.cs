@@ -17,7 +17,7 @@ namespace J365.IntunePSApp.Tests
     /// <summary>A local web server for one file, whose answers each test decides.</summary>
     internal sealed class ScriptedServer : IDisposable
     {
-        private readonly HttpListener _listener = new HttpListener();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private int _count;
 
@@ -27,13 +27,8 @@ namespace J365.IntunePSApp.Tests
         /// <param name="answer">Receives the request and its number (from 1).</param>
         public ScriptedServer(Func<HttpListenerContext, int, Task> answer)
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Base = $"http://localhost:{port}/";
-            _listener.Prefixes.Add(Base);
-            _listener.Start();
+            _listener = EntraAuth.Listen("localhost", out string address);
+            Base = address + "/";
             _ = Task.Run(async () =>
             {
                 while (!_stop.IsCancellationRequested)

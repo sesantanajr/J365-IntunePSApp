@@ -356,9 +356,9 @@ function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null =
     }
 
     /// <summary>
-    /// It also counts the copies of the users, which a package that runs as SYSTEM replaces. Until the package gets to them they
-    /// answer for the application. From then on the copy that is left may be of somebody else: who lost theirs still gets the new
-    /// version.
+    /// The requirement also counts the copies of the users, which a package that runs as SYSTEM replaces. Until the package gets to
+    /// them they answer for the application. From then on the copy that is left may be of somebody else: who lost theirs still gets
+    /// the new version.
     /// </summary>
     [Theory]
     [InlineData(false, "NotInstalled#0")]

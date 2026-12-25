@@ -86,12 +86,8 @@ namespace J365.IntunePSApp.Core
         {
             string verifier = RandomUrlToken(32), state = RandomUrlToken(16);
             string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-            int port = FreePort();
             // Registered as "http://localhost": Entra ID accepts any port on the loopback address.
-            string redirect = $"http://localhost:{port}";
-            using var listener = new HttpListener();
-            listener.Prefixes.Add(redirect + "/");
-            listener.Start();
+            using var listener = Listen("localhost", out string redirect);
             var query = new Dictionary<string, string>
             {
                 ["client_id"] = clientId, ["response_type"] = "code", ["redirect_uri"] = redirect, ["response_mode"] = "query",
@@ -311,11 +307,28 @@ namespace J365.IntunePSApp.Core
 
         private static int FreePort()
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
             probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            return port;
+            return ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        /// <summary>
+        /// Listens on a free port of this computer, for the page of the sign-in to answer to (the tests start their simulated servers
+        /// with it). Any program may take the port between the moment it is found and the moment it is opened, even for a connection
+        /// of its own: another one is tried then.
+        /// </summary>
+        /// <param name="address">Where it listens, such as "http://localhost:50123".</param>
+        /// <param name="freePort">Finds a port; the tests give one that is taken.</param>
+        internal static HttpListener Listen(string host, out string address, Func<int> freePort = null)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                address = $"http://{host}:{(freePort ?? FreePort)()}";
+                var listener = new HttpListener();
+                listener.Prefixes.Add(address + "/");
+                try { listener.Start(); return listener; }
+                catch (HttpListenerException) when (attempt < 10) { listener.Close(); }
+            }
         }
 
         private static string RandomUrlToken(int bytes) => Base64Url(RandomNumberGenerator.GetBytes(bytes));

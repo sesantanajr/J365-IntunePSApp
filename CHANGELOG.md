@@ -45,6 +45,7 @@ The largest update of the application so far. Half of it is about trust: the ord
 - Large packages travel four blocks at a time in Windows PowerShell 5.1 too (it was one).
 - A chain of supersedence that already has the 10 apps Intune accepts is told before anything is created.
 - **Roles activated with Privileged Identity Management after the sign-in** count from the next request (they were refused for up to an hour), and *Disconnect* during the renewal of the session no longer writes the new session back to the disk.
+- The sign-in in the browser could stop with a message about a file in use: another program had just taken the port the answer comes to. Another port is tried.
 - The size of an upload is written as the language of the window writes it (`48,2 MB` in Portuguese).
 
 **Application**

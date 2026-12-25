@@ -25,7 +25,7 @@ namespace J365.IntunePSApp.Tests
     /// </summary>
     internal sealed class EntraMock : IDisposable
     {
-        private readonly HttpListener _listener = new HttpListener();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private string _challenge = "";
         private int _spPosts;
@@ -89,13 +89,8 @@ namespace J365.IntunePSApp.Tests
 
         public EntraMock()
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Base = $"http://localhost:{port}";
-            _listener.Prefixes.Add(Base + "/");
-            _listener.Start();
+            _listener = EntraAuth.Listen("localhost", out string address);
+            Base = address;
             // A certificate that another tool added to the registration: the setup must send it back unchanged.
             using (var rsa = RSA.Create(2048))
             {
@@ -548,15 +543,44 @@ namespace J365.IntunePSApp.Tests
             Assert.Equal("", IntuneConnection.Problem);
         });
 
+        /// <summary>
+        /// The port the sign-in page answers to is found first and opened a moment later. Any program may take it meanwhile, even for a
+        /// connection of its own (a browser opens many): the sign-in stopped with "the file is being used by another process".
+        /// </summary>
+        [Fact]
+        public void A_port_that_was_taken_meanwhile_does_not_stop_the_sign_in()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            using var server = new TcpListener(IPAddress.Loopback, 0);
+            server.Start();
+            using var other = new TcpClient();
+            other.Connect(IPAddress.Loopback, ((IPEndPoint)server.LocalEndpoint).Port);
+            var taken = new Queue<int>(new[] { ((IPEndPoint)server.LocalEndpoint).Port, ((IPEndPoint)other.Client.LocalEndPoint).Port });
+
+            using (var listener = EntraAuth.Listen("localhost", out string address, () => taken.Count > 0 ? taken.Dequeue() : FreePort()))
+            {
+                Assert.True(listener.IsListening);
+                Assert.Empty(taken);
+                Assert.Equal(address + "/", Assert.Single(listener.Prefixes));
+            }
+            // Something else is wrong when no port serves: it is told, and not tried for ever.
+            int busy = ((IPEndPoint)server.LocalEndpoint).Port, asked = 0;
+            Assert.Throws<HttpListenerException>(() => EntraAuth.Listen("localhost", out _, () => { asked++; return busy; }));
+            Assert.Equal(10, asked);
+        }
+
+        private static int FreePort()
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            return ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
         [Fact]
         public async Task A_sign_in_server_that_does_not_answer_is_a_network_failure()
         {
             // A port where nothing listens: the request fails before any answer.
-            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            listener.Start();
-            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            Environment.SetEnvironmentVariable("J365_LOGIN_URL", $"http://127.0.0.1:{port}");
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", $"http://127.0.0.1:{FreePort()}");
             try
             {
                 var ex = await Assert.ThrowsAsync<AuthException>(() => EntraAuth.RefreshAsync("contoso.onmicrosoft.com", "11111111-2222-3333-4444-555555555555", "x", "openid", CancellationToken.None));

@@ -22,7 +22,7 @@ namespace J365.IntunePSApp.Tests;
 /// </summary>
 internal sealed class IntuneGraphMock : IDisposable
 {
-    private readonly HttpListener _listener = new HttpListener();
+    private readonly HttpListener _listener;
     private bool _committed;
     private int _exportPolls;
     private int _uploading;
@@ -73,11 +73,8 @@ internal sealed class IntuneGraphMock : IDisposable
 
     public IntuneGraphMock()
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0)) { probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); }
-        Base = $"http://127.0.0.1:{port}";
-        _listener.Prefixes.Add(Base + "/");
-        _listener.Start();
+        _listener = EntraAuth.Listen("127.0.0.1", out string address);
+        Base = address;
         // Threads of its own: where there are few processors the other tests keep the pool busy, and requests sent together would be answered one by one.
         static void Aside(ThreadStart work) => new Thread(work) { IsBackground = true, Name = "Intune (simulated)" }.Start();
         Aside(() =>
