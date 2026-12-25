@@ -31,6 +31,10 @@
     A data folder of the application that already has catalog\catalog.json.gz and tools\ (for example
     %LOCALAPPDATA%\J365\IntunePSApp). Without it the application downloads them (--setup).
 
+.PARAMETER Size
+    Size of the window at 100 %. The captures are drawn at that scale whatever the one of this screen; Windows keeps a
+    window within the screen, so a screen that is lower than the window makes captures that are lower too.
+
 .NOTES
     Needs PowerShell 7 (pwsh): Windows PowerShell 5.1 writes dates in JSON as "\/Date(...)\/", which the application
     does not read, so the demonstration settings would be ignored.
@@ -125,6 +129,8 @@ $env:J365_INTUNEPSAPP_DATA = $data
 # Nothing reaches Microsoft: sign-in and Graph go to a closed local port.
 $env:J365_LOGIN_URL = 'http://127.0.0.1:9'
 $env:J365_GRAPH_URL = 'http://127.0.0.1:9'
+# A screen at 125 or 150 % would make captures of another size: Windows answers 100 % to the programs started from here.
+$env:__COMPAT_LAYER = 'DPIUNAWARE'
 
 if ($CopyFrom) {
     New-Item -ItemType Directory -Force (Join-Path $data 'catalog'), (Join-Path $data 'tools') | Out-Null
