@@ -23,8 +23,11 @@ namespace J365.IntunePSApp.Views
         public Visibility LinkVisibility => string.IsNullOrEmpty(LinkText) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    public partial class HomeView : UserControl, IRefreshable, ILocalized
+    public partial class HomeView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => (FrameworkElement)Content;
+        public FrameworkElement TabsPane => null;
+
         public HomeView()
         {
             InitializeComponent();

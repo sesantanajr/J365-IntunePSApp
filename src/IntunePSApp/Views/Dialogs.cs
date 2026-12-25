@@ -170,7 +170,7 @@ namespace J365.IntunePSApp.Views
             ShowInTaskbar = false;
             ResizeMode = ResizeMode.CanResize;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-            try { Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app.ico")); } catch { }
+            try { Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/J365.IntunePSApp;component/Assets/app.ico")); } catch { }
             // Dialogs designed for large screens never grow past the work area of a small one (notebooks at 125-150 % scaling).
             var area = SystemParameters.WorkArea;
             MaxWidth = Math.Max(360, area.Width - 32);
@@ -263,6 +263,7 @@ namespace J365.IntunePSApp.Views
                 VerticalContentAlignment = VerticalAlignment.Center, FocusVisualStyle = S("KeyboardFocusVisual")
             };
             body.SetResourceReference(Control.ForegroundProperty, "Ink");
+            System.Windows.Automation.AutomationProperties.SetName(body, Title);
             root.Children.Add(body);
             Content = root;
             PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) DialogResult = false; };
@@ -333,6 +334,7 @@ namespace J365.IntunePSApp.Views
                 DialogResult = true;
             }));
             _list = new ListBox { SelectionMode = SelectionMode.Multiple };
+            System.Windows.Automation.AutomationProperties.SetName(_list, T("Proc_Title"));
             var procs = Process.GetProcesses()
                 .Select(p => { string t = ""; try { t = p.MainWindowTitle; } catch { } return (Name: p.ProcessName, Title: t); })
                 .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
@@ -343,7 +345,9 @@ namespace J365.IntunePSApp.Views
                 var sp = new StackPanel { Orientation = Orientation.Horizontal };
                 sp.Children.Add(new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, Width = 200 });
                 sp.Children.Add(new TextBlock { Text = p.Title, Foreground = Ui.Brush("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Width = 300 });
-                _list.Items.Add(new ListBoxItem { Content = sp, Tag = p.Name });
+                var item = new ListBoxItem { Content = sp, Tag = p.Name };
+                System.Windows.Automation.AutomationProperties.SetName(item, A11y.Join(p.Name, p.Title));
+                _list.Items.Add(item);
             }
             dock.Children.Add(head);
             dock.Children.Add(bar);
@@ -402,6 +406,7 @@ namespace J365.IntunePSApp.Views
 
             _types = new ListBox { BorderThickness = new Thickness(0), Background = Brushes.Transparent, ItemContainerStyle = S("AppListItem") };
             ScrollViewer.SetHorizontalScrollBarVisibility(_types, ScrollBarVisibility.Disabled);
+            System.Windows.Automation.AutomationProperties.SetName(_types, T("ActionDlg_SearchHint"));
             foreach (var d in ActionCatalog.All)
             {
                 var g = new Grid();
@@ -1012,8 +1017,9 @@ namespace J365.IntunePSApp.Views
             _matches.Children.Clear();
             RadioButton Choice(string tag, string text, bool chosen)
             {
-                var radio = new RadioButton { GroupName = "intuneApp", Tag = tag, Margin = new Thickness(0, 4, 0, 0), IsChecked = chosen, Content = text };
+                var radio = new ShortcutRadioButton { GroupName = "intuneApp", Tag = tag, Margin = new Thickness(0, 4, 0, 0), IsChecked = chosen, Content = text };
                 radio.Checked += (s, e) => UpdateCommand();
+                if (_matches.Children.Count < 9) RadioShortcut.SetKeys(radio, "Alt+" + (_matches.Children.Count + 1));
                 return radio;
             }
             // Only an app with exactly this name is chosen for the user (the list starts with it); otherwise "create a new

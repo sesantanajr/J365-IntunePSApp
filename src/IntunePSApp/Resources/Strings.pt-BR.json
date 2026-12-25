@@ -426,6 +426,7 @@
   "Main_ToastDismiss": "Clique para fechar",
   "Main_Minimize": "Minimizar",
   "Main_Maximize": "Maximizar",
+  "Main_Restore": "Restaurar",
   "Main_Version": "Versão {0} · Código aberto (MIT)",
   "Main_AppsCount": "{0} apps",
   "Main_DataFrom": "Dados de {0}",

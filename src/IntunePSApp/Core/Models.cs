@@ -578,6 +578,8 @@ namespace J365.IntunePSApp.Core
         [JsonIgnore] public string SourceLabel => IsStore ? T("Type_Store") : LinksGone ? T("Catalog_LinkGoneLabel") : TypesLabel;
         [JsonIgnore] public string VersionLabel => string.IsNullOrEmpty(Version) ? "" : "v" + Version;
         [JsonIgnore] public string AvatarColor => Names.AvatarColor(Id);
+        /// <summary>The row of the list for screen readers, and what typing its first letters looks for.</summary>
+        public override string ToString() => string.Join(", ", new[] { Name, Publisher, Version, SourceLabel }.Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
     public class CatalogInstaller
@@ -639,6 +641,8 @@ namespace J365.IntunePSApp.Core
                 return string.IsNullOrEmpty(s) ? T("Silent_Unknown") : s;
             }
         }
+        /// <summary>The row of the list for screen readers.</summary>
+        public override string ToString() => string.Join(", ", TypeLabel, Arch, ScopeLabel, LocaleLabel, SilentLabel);
     }
 
     public class ArpEntry
@@ -698,6 +702,8 @@ namespace J365.IntunePSApp.Core
         public string SilentLabel => !string.IsNullOrEmpty(SilentMethod) ? $"{T("Common_Yes")} ({SilentMethod})"
             : Type == "MSI" || QuietUninstall ? T("Common_Yes")
             : T("Installed_NeedsParameter");
+        /// <summary>The row of the list for screen readers.</summary>
+        public override string ToString() => string.Join(", ", new[] { Name, Version, Type, Scope }.Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
     public class PackageHistoryItem
@@ -727,6 +733,8 @@ namespace J365.IntunePSApp.Core
         public string Initials => Names.Initials(AppName);
         public bool HasUpdate => !string.IsNullOrEmpty(LatestVersion);
         public string UpdateLabel => HasUpdate ? T("Packages_UpdateTo", LatestVersion) : "";
+        /// <summary>The row of the list for screen readers.</summary>
+        public override string ToString() => string.Join(", ", new[] { Title, UpdateLabel, Vendor, DateLabel }.Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
     /// <summary>A package dependency declared by the winget manifest of an application.</summary>

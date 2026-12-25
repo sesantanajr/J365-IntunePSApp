@@ -127,7 +127,14 @@ Transforme qualquer instalador `.msi` ou `.exe` — ou qualquer aplicativo dos *
 
 ### Navegação pelo teclado
 
-Use **Ctrl+1** a **Ctrl+5** para alternar entre Início, Catálogo, Editor, Pacotes e Configurações, e **Ctrl+K** para pesquisar no catálogo. No editor, **Ctrl+N**, **Ctrl+O**, **Ctrl+S** e **Ctrl+Shift+S** criam, abrem, salvam e salvam um projeto com outro nome. Use o botão de procurar em vez de arrastar um instalador e os botões de mover ações para reordená-las. Nos resultados do catálogo, **Enter** empacota o aplicativo selecionado e **Espaço** altera sua seleção para o lote.
+Use **Ctrl+1** a **Ctrl+5** para alternar entre Início, Catálogo, Editor, Pacotes e Configurações, e **Ctrl+K** para pesquisar no catálogo (**Esc** volta para onde você estava). No editor, **Ctrl+N**, **Ctrl+O**, **Ctrl+S** e **Ctrl+Shift+S** criam, abrem, salvam e salvam um projeto com outro nome. Use o botão de procurar em vez de arrastar um instalador e os botões de mover ações para reordená-las. Nos resultados do catálogo, **Enter** empacota o aplicativo selecionado e **Espaço** altera sua seleção para o lote.
+
+- **F6** vai da barra lateral, da barra de título ou das etapas para a parte principal da página, e dali volta para a barra lateral. **Shift+F6** faz o caminho inverso e para nas etapas, seções ou filtros da página.
+- **Alt+1**, **Alt+2** e assim por diante escolhem as etapas do editor (1 a 8), as seções das Configurações (1 a 7), os filtros do catálogo (1 a 4), o método de conexão e o aplicativo correspondente ao publicar.
+- **Ctrl+Shift+1**, **Ctrl+Shift+2** e assim por diante escolhem as opções dentro de uma página: modo de implantação (1 e 2) e momento da prévia (3 e 4) na etapa Experiência, método de detecção (1 a 4) e tema (1 a 3).
+- **Ctrl+Shift+E** e **Ctrl+Shift+P** mudam a interface para inglês ou português.
+
+Um atalho leva o foco até o botão e o escolhe, para que o leitor de tela anuncie o resultado.
 
 A acessibilidade com leitores de tela e alto contraste ainda está sendo aprimorada; a aplicação não foi avaliada quanto à conformidade com as WCAG.
 

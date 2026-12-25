@@ -35,31 +35,31 @@
     <!-- Sections -->
     <Border Grid.Row="1" Style="{StaticResource SegmentTrack}" Margin="32,18,32,16" HorizontalAlignment="Left">
       <WrapPanel x:Name="SectionBar">
-        <RadioButton x:Name="SecGeneral" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="general" Checked="Section_Checked">
+        <v:ShortcutRadioButton x:Name="SecGeneral" v:RadioShortcut.Keys="Alt+1" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="general" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_SecGeneral}"/></StackPanel>
-        </RadioButton>
-        <RadioButton x:Name="SecAppearance" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="appearance" Checked="Section_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="SecAppearance" v:RadioShortcut.Keys="Alt+2" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="appearance" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE790;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_SecAppearance}"/></StackPanel>
-        </RadioButton>
-        <RadioButton x:Name="SecCompany" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="company" Checked="Section_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="SecCompany" v:RadioShortcut.Keys="Alt+3" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="company" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE731;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_SecCompany}"/></StackPanel>
-        </RadioButton>
-        <RadioButton x:Name="SecDefaults" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="defaults" Checked="Section_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="SecDefaults" v:RadioShortcut.Keys="Alt+4" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="defaults" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B8;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_SecDefaults}"/></StackPanel>
-        </RadioButton>
-        <RadioButton x:Name="SecIntune" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="intune" Checked="Section_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="SecIntune" v:RadioShortcut.Keys="Alt+5" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="intune" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE753;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="Microsoft Intune"/></StackPanel>
-        </RadioButton>
-        <RadioButton x:Name="SecTools" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="tools" Checked="Section_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="SecTools" v:RadioShortcut.Keys="Alt+6" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="tools" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE90F;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_SecTools}"/></StackPanel>
-        </RadioButton>
-        <RadioButton x:Name="SecAbout" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="about" Checked="Section_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="SecAbout" v:RadioShortcut.Keys="Alt+7" Style="{StaticResource SegmentItem}" GroupName="settingsSection" Tag="about" Checked="Section_Checked">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE946;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_SecAbout}"/></StackPanel>
-        </RadioButton>
+        </v:ShortcutRadioButton>
       </WrapPanel>
     </Border>
 
-    <ScrollViewer x:Name="PageScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="PageScroll" Focusable="False" Grid.Row="2" VerticalScrollBarVisibility="Auto">
       <Grid Margin="32,0,32,32" MaxWidth="1100" HorizontalAlignment="Stretch">
 
         <!-- ===================== General ===================== -->
@@ -138,7 +138,7 @@
               <TextBlock Text="{l:T Settings_Appearance}" Style="{StaticResource H2}"/>
               <TextBlock Text="{l:T Settings_AppearanceHint}" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
               <UniformGrid x:Name="ThemeCards" Columns="3" Margin="-7,18,-7,0">
-                <RadioButton x:Name="ThemeSystem" Style="{StaticResource ChoiceCard}" GroupName="appTheme" Tag="System" Margin="7" Checked="Theme_Checked">
+                <v:ShortcutRadioButton x:Name="ThemeSystem" v:RadioShortcut.Keys="Ctrl+Shift+1" AutomationProperties.Name="{l:T Settings_ThemeSystem}" AutomationProperties.HelpText="{l:T Settings_ThemeSystemHint}" Style="{StaticResource ChoiceCard}" GroupName="appTheme" Tag="System" Margin="7" Checked="Theme_Checked">
                   <StackPanel>
                     <Border Height="92" CornerRadius="10" BorderBrush="{DynamicResource Line}" BorderThickness="1" ClipToBounds="True">
                       <Grid>
@@ -164,8 +164,8 @@
                     <TextBlock Text="{l:T Settings_ThemeSystem}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,12,0,0"/>
                     <TextBlock Text="{l:T Settings_ThemeSystemHint}" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
                   </StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="ThemeLight" Style="{StaticResource ChoiceCard}" GroupName="appTheme" Tag="Light" Margin="7" Checked="Theme_Checked">
+                </v:ShortcutRadioButton>
+                <v:ShortcutRadioButton x:Name="ThemeLight" v:RadioShortcut.Keys="Ctrl+Shift+2" AutomationProperties.Name="{l:T Settings_ThemeLight}" AutomationProperties.HelpText="{l:T Settings_ThemeLightHint}" Style="{StaticResource ChoiceCard}" GroupName="appTheme" Tag="Light" Margin="7" Checked="Theme_Checked">
                   <StackPanel>
                     <Border Height="92" CornerRadius="10" BorderBrush="{DynamicResource Line}" BorderThickness="1" ClipToBounds="True">
                       <Grid Background="#F4F6FB">
@@ -181,8 +181,8 @@
                     <TextBlock Text="{l:T Settings_ThemeLight}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,12,0,0"/>
                     <TextBlock Text="{l:T Settings_ThemeLightHint}" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
                   </StackPanel>
-                </RadioButton>
-                <RadioButton x:Name="ThemeDark" Style="{StaticResource ChoiceCard}" GroupName="appTheme" Tag="Dark" Margin="7" Checked="Theme_Checked">
+                </v:ShortcutRadioButton>
+                <v:ShortcutRadioButton x:Name="ThemeDark" v:RadioShortcut.Keys="Ctrl+Shift+3" AutomationProperties.Name="{l:T Settings_ThemeDark}" AutomationProperties.HelpText="{l:T Settings_ThemeDarkHint}" Style="{StaticResource ChoiceCard}" GroupName="appTheme" Tag="Dark" Margin="7" Checked="Theme_Checked">
                   <StackPanel>
                     <Border Height="92" CornerRadius="10" BorderBrush="{DynamicResource Line}" BorderThickness="1" ClipToBounds="True">
                       <Grid Background="#0B0F18">
@@ -198,7 +198,7 @@
                     <TextBlock Text="{l:T Settings_ThemeDark}" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Margin="0,12,0,0"/>
                     <TextBlock Text="{l:T Settings_ThemeDarkHint}" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
                   </StackPanel>
-                </RadioButton>
+                </v:ShortcutRadioButton>
               </UniformGrid>
               <TextBlock Text="{l:T Settings_ThemeNote}" Style="{StaticResource Hint}" Margin="0,12,0,0"/>
             </StackPanel>
@@ -453,7 +453,7 @@
               <Button Style="{StaticResource AvatarButton}" Width="116" Height="116" Margin="0,2,28,0" VerticalAlignment="Top" Click="LinkedIn_Click" ToolTip="{l:T Credits_LinkedInTip}">
                 <Ellipse Width="108" Height="108">
                   <Ellipse.Fill>
-                    <ImageBrush ImageSource="/Assets/author.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <ImageBrush ImageSource="/J365.IntunePSApp;component/Assets/author.jpg" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
                   </Ellipse.Fill>
                 </Ellipse>
               </Button>

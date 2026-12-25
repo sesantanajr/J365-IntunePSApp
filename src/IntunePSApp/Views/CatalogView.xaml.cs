@@ -16,8 +16,11 @@ using static J365.IntunePSApp.Localization.Loc;
 
 namespace J365.IntunePSApp.Views
 {
-    public partial class CatalogView : UserControl, IRefreshable, ILocalized
+    public partial class CatalogView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => EmptyState.IsVisible ? EmptyState : TypeFilterBar.IsKeyboardFocusWithin && Results.HasItems ? Results : Search;
+        public FrameworkElement TabsPane => TypeFilterBar;
+
         private const int MaxResults = 400;
         private readonly DispatcherTimer _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         private CatalogApp _current;

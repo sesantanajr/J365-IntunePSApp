@@ -77,14 +77,14 @@
     <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="22" Padding="5" Margin="0,16,0,14" HorizontalAlignment="Left" Effect="{DynamicResource SoftShadow}">
       <!-- WrapPanel: on narrow windows the steps continue on a second line instead of being cut off. -->
       <WrapPanel x:Name="Stepper" Orientation="Horizontal">
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="0" Content="{l:T Step_1}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="1" Content="{l:T Step_2}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="2" Content="{l:T Step_3}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="3" Content="{l:T Step_4}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="4" Content="{l:T Step_5}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="5" Content="{l:T Step_6}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="6" Content="{l:T Step_7}" Checked="Step_Checked"/>
-        <RadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="7" Content="{l:T Step_8}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="0" v:RadioShortcut.Keys="Alt+1" Content="{l:T Step_1}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="1" v:RadioShortcut.Keys="Alt+2" Content="{l:T Step_2}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="2" v:RadioShortcut.Keys="Alt+3" Content="{l:T Step_3}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="3" v:RadioShortcut.Keys="Alt+4" Content="{l:T Step_4}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="4" v:RadioShortcut.Keys="Alt+5" Content="{l:T Step_5}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="5" v:RadioShortcut.Keys="Alt+6" Content="{l:T Step_6}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="6" v:RadioShortcut.Keys="Alt+7" Content="{l:T Step_7}" Checked="Step_Checked"/>
+        <v:ShortcutRadioButton Style="{StaticResource StepItem}" GroupName="step" Tag="7" v:RadioShortcut.Keys="Alt+8" Content="{l:T Step_8}" Checked="Step_Checked"/>
       </WrapPanel>
     </Border>
     </StackPanel>
@@ -95,7 +95,7 @@
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <ScrollViewer x:Name="BodyScroll" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
+      <ScrollViewer x:Name="BodyScroll" Focusable="False" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0">
         <Grid MaxWidth="920" HorizontalAlignment="Left" Margin="0,0,0,16">
 
           <!-- 1. Installer -->
@@ -141,7 +141,7 @@
                 </StackPanel>
                 <TextBlock x:Name="AnalysisFile" Style="{StaticResource MutedText}" Margin="38,2,0,0" TextTrimming="CharacterEllipsis"/>
                 <WrapPanel x:Name="AnalysisChips" Margin="0,14,0,4"/>
-                <ItemsControl x:Name="AnalysisNotes" Margin="0,6,0,0">
+                <ItemsControl x:Name="AnalysisNotes" Focusable="False" Margin="0,6,0,0">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Grid Margin="0,4">
@@ -256,9 +256,9 @@
               <StackPanel>
                 <TextBlock Text="{l:T Settings_Mode}" Style="{StaticResource H2}"/>
                 <!-- Two ways, nothing else to combine: the windows of the package and the toasts of Intune follow the choice. -->
-                <RadioButton x:Name="RbModeNotify" GroupName="deployMode" Tag="Notify" Content="{l:T Opt_ModeNotifyLong}" FontWeight="SemiBold" Margin="0,14,0,0" Checked="Mode_Changed"/>
+                <v:ShortcutRadioButton x:Name="RbModeNotify" v:RadioShortcut.Keys="Ctrl+Shift+1" GroupName="deployMode" Tag="Notify" Content="{l:T Opt_ModeNotifyLong}" FontWeight="SemiBold" Margin="0,14,0,0" Checked="Mode_Changed"/>
                 <TextBlock Text="{l:T Ed_ModeHintNotify}" Style="{StaticResource Hint}" Margin="28,4,0,0"/>
-                <RadioButton x:Name="RbModeSilent" GroupName="deployMode" Tag="Silent" Content="{l:T Opt_ModeSilentLong}" FontWeight="SemiBold" Margin="0,14,0,0" Checked="Mode_Changed"/>
+                <v:ShortcutRadioButton x:Name="RbModeSilent" v:RadioShortcut.Keys="Ctrl+Shift+2" GroupName="deployMode" Tag="Silent" Content="{l:T Opt_ModeSilentLong}" FontWeight="SemiBold" Margin="0,14,0,0" Checked="Mode_Changed"/>
                 <TextBlock Text="{l:T Ed_ModeHintSilent}" Style="{StaticResource Hint}" Margin="28,4,0,0"/>
               </StackPanel>
             </Border>
@@ -310,7 +310,7 @@
                     <DataTemplate>
                       <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
                         <DockPanel>
-                          <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="12,6" VerticalAlignment="Center" Margin="12,0,0,0" Tag="{Binding}" Click="IncludeDependency_Click"
+                          <Button DockPanel.Dock="Right" Style="{StaticResource SecondaryButton}" Padding="12,6" VerticalAlignment="Center" Margin="12,0,0,0" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="IncludeDependency_Click"
                                   Content="{l:T Ed_IncludeDependency}" Visibility="{Binding CanInclude, Converter={StaticResource BoolToVis}}"/>
                           <TextBlock DockPanel.Dock="Right" Text="{Binding StatusLabel}" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                           <Border DockPanel.Dock="Left" Width="36" Height="36" CornerRadius="9" Background="{DynamicResource BrandSoft}" Margin="0,0,12,0">
@@ -341,7 +341,7 @@
                 <TextBlock Text="{l:T Ed_Quick}" Style="{StaticResource Overline}" Margin="0,18,0,8"/>
                 <WrapPanel x:Name="QuickActions"/>
                 <TextBlock x:Name="ActionsEmpty" Style="{StaticResource MutedText}" Margin="0,14,0,0" Text="{l:T Ed_ActionsEmpty}"/>
-                <ItemsControl x:Name="ActionsList" Margin="0,12,0,0">
+                <ItemsControl x:Name="ActionsList" Focusable="False" Margin="0,12,0,0">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,0,0,8"
@@ -359,10 +359,10 @@
                             <TextBlock Text="{Binding Summary}" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontFamily="{StaticResource MonoFont}"/>
                           </StackPanel>
                           <StackPanel Grid.Column="2" Orientation="Horizontal">
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveUp}" AutomationProperties.Name="{l:T Ed_MoveUp}" Tag="{Binding}" Click="ActionUp_Click"><TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="12"/></Button>
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveDown}" AutomationProperties.Name="{l:T Ed_MoveDown}" Tag="{Binding}" Click="ActionDown_Click"><TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="12"/></Button>
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_Edit}" AutomationProperties.Name="{l:T Ed_Edit}" Tag="{Binding}" Click="ActionEdit_Click"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13"/></Button>
-                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Common_Remove}" AutomationProperties.Name="{l:T Common_Remove}" Tag="{Binding}" Click="ActionDelete_Click"><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Danger}"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveUp}" v:A11y.Context="{Binding TypeLabel}" Tag="{Binding}" Click="ActionUp_Click"><TextBlock Text="&#xE70E;" Style="{StaticResource Icon}" FontSize="12"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_MoveDown}" v:A11y.Context="{Binding TypeLabel}" Tag="{Binding}" Click="ActionDown_Click"><TextBlock Text="&#xE70D;" Style="{StaticResource Icon}" FontSize="12"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Ed_Edit}" v:A11y.Context="{Binding TypeLabel}" Tag="{Binding}" Click="ActionEdit_Click"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13"/></Button>
+                            <Button Style="{StaticResource IconButton}" ToolTip="{l:T Common_Remove}" v:A11y.Context="{Binding TypeLabel}" Tag="{Binding}" Click="ActionDelete_Click"><TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Danger}"/></Button>
                           </StackPanel>
                         </Grid>
                       </Border>
@@ -383,7 +383,7 @@
                     <TextBlock Text="{l:T Ed_ExtraFilesHint}" Style="{StaticResource MutedText}"/>
                   </StackPanel>
                 </DockPanel>
-                <ListBox x:Name="ExtraFilesList" Margin="0,12,0,0" MaxHeight="160" BorderBrush="{DynamicResource Line}" BorderThickness="1" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox x:Name="ExtraFilesList" AutomationProperties.Name="{l:T Ed_ExtraFiles}" Margin="0,12,0,0" MaxHeight="160" BorderBrush="{DynamicResource Line}" BorderThickness="1" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                   <ListBox.ItemTemplate>
                     <DataTemplate>
                       <DockPanel ToolTip="{Binding}">
@@ -438,7 +438,7 @@
                 <Border x:Name="PatternOthers" Background="{DynamicResource WarningSoft}" CornerRadius="8" Padding="12,8" Margin="0,8,0,0" Visibility="Collapsed">
                   <TextBlock x:Name="PatternOthersText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" FontSize="12.5"/>
                 </Border>
-                <ListView x:Name="InstalledList" Margin="0,12,0,0" MaxHeight="200" Visibility="Collapsed">
+                <ListView x:Name="InstalledList" AutomationProperties.Name="{l:T Ed_ColProgram}" Margin="0,12,0,0" MaxHeight="200" Visibility="Collapsed">
                   <ListView.View>
                     <GridView>
                       <GridViewColumn Header="{l:T Ed_ColProgram}" Width="260" DisplayMemberBinding="{Binding Name}"/>
@@ -470,10 +470,10 @@
               <StackPanel>
                 <TextBlock Text="{l:T Ed_Detection}" Style="{StaticResource H2}"/>
                 <TextBlock Text="{l:T Ed_DetectionHint}" Style="{StaticResource MutedText}"/>
-                <RadioButton x:Name="RbDetName" GroupName="det" Content="{l:T Ed_DetByName}" Margin="0,14,0,0" Checked="Det_Changed"/>
-                <RadioButton x:Name="RbDetCode" GroupName="det" Content="{l:T Ed_DetByCode}" Margin="0,8,0,0" Checked="Det_Changed"/>
-                <RadioButton x:Name="RbDetFile" GroupName="det" Content="{l:T Ed_DetByFile}" Margin="0,8,0,0" Checked="Det_Changed"/>
-                <RadioButton x:Name="RbDetComposite" GroupName="det" Content="{l:T Ed_DetByComposite}" Margin="0,8,0,0" Checked="Det_Changed"/>
+                <v:ShortcutRadioButton x:Name="RbDetName" v:RadioShortcut.Keys="Ctrl+Shift+1" GroupName="det" Content="{l:T Ed_DetByName}" Margin="0,14,0,0" Checked="Det_Changed"/>
+                <v:ShortcutRadioButton x:Name="RbDetCode" v:RadioShortcut.Keys="Ctrl+Shift+2" GroupName="det" Content="{l:T Ed_DetByCode}" Margin="0,8,0,0" Checked="Det_Changed"/>
+                <v:ShortcutRadioButton x:Name="RbDetFile" v:RadioShortcut.Keys="Ctrl+Shift+3" GroupName="det" Content="{l:T Ed_DetByFile}" Margin="0,8,0,0" Checked="Det_Changed"/>
+                <v:ShortcutRadioButton x:Name="RbDetComposite" v:RadioShortcut.Keys="Ctrl+Shift+4" GroupName="det" Content="{l:T Ed_DetByComposite}" Margin="0,8,0,0" Checked="Det_Changed"/>
                 <StackPanel x:Name="PnlDetName">
                   <TextBlock Text="{l:T Ed_DetName}" Style="{StaticResource Label}"/>
                   <TextBox x:Name="TxtDetName" AutomationProperties.Name="{l:T Ed_DetName}"/>
@@ -597,10 +597,10 @@
                   <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                   <TextBlock Text="{l:T Sum_F_InstallCmd}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
                   <TextBox x:Name="ResultInstall" Grid.Column="1" IsReadOnly="True" Style="{StaticResource Mono}" Margin="0,3" AutomationProperties.Name="{l:T Sum_F_InstallCmd}"/>
-                  <Button Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" AutomationProperties.Name="{l:T Common_Copy}" AutomationProperties.HelpText="{l:T Sum_F_InstallCmd}" Tag="install" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
+                  <Button Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" v:A11y.Context="{l:T Sum_F_InstallCmd}" Tag="install" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
                   <TextBlock Grid.Row="1" Text="{l:T Sum_F_UninstallCmd}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
                   <TextBox x:Name="ResultUninstall" Grid.Row="1" Grid.Column="1" IsReadOnly="True" Style="{StaticResource Mono}" Margin="0,3" AutomationProperties.Name="{l:T Sum_F_UninstallCmd}"/>
-                  <Button Grid.Row="1" Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" AutomationProperties.Name="{l:T Common_Copy}" AutomationProperties.HelpText="{l:T Sum_F_UninstallCmd}" Tag="uninstall" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
+                  <Button Grid.Row="1" Grid.Column="2" Style="{StaticResource IconButton}" ToolTip="{l:T Common_Copy}" v:A11y.Context="{l:T Sum_F_UninstallCmd}" Tag="uninstall" Click="Copy_Click" Margin="6,0,0,0"><TextBlock Text="&#xE8C8;" Style="{StaticResource Icon}" FontSize="13"/></Button>
                 </Grid>
                 <!-- The next step, highlighted: publish to Intune with the connection of this computer -->
                 <Border x:Name="PublishCallout" CornerRadius="12" Padding="16,14" Margin="0,16,0,0" Background="{DynamicResource BrandSoft}" BorderBrush="{DynamicResource InfoLine}" BorderThickness="1">
@@ -660,7 +660,7 @@
               <StackPanel>
                 <TextBlock Text="{l:T Ed_Review}" Style="{StaticResource H2}"/>
                 <TextBlock Text="{l:T Ed_ReviewHint}" Style="{StaticResource MutedText}"/>
-                <ItemsControl x:Name="SummaryList" Margin="0,14,0,0">
+                <ItemsControl x:Name="SummaryList" Focusable="False" Margin="0,14,0,0">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Grid Margin="0,5">
@@ -671,7 +671,7 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <ItemsControl x:Name="ValidationList" Margin="0,12,0,0">
+                <ItemsControl x:Name="ValidationList" Focusable="False" Margin="0,12,0,0">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border x:Name="bd" Background="{DynamicResource SuccessSoft}" BorderBrush="{DynamicResource SuccessLine}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,6">
@@ -721,7 +721,7 @@
                   <ProgressBar x:Name="BuildBar" Height="8" Margin="0,8,0,6" Minimum="0" Maximum="100"/>
                   <TextBlock x:Name="BuildEta" Style="{StaticResource Hint}"/>
                 </StackPanel>
-                <ItemsControl x:Name="LogList">
+                <ItemsControl x:Name="LogList" Focusable="False">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Grid Margin="0,2">
@@ -741,7 +741,7 @@
 
       <!-- Preview -->
       <Border x:Name="PreviewPanel" Grid.Column="1" Width="370" Margin="16,0,0,16" Visibility="Collapsed">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
           <!-- Room on the right for the scroll bar, which is drawn over the content -->
           <StackPanel Margin="0,0,12,0">
             <TextBlock Text="{l:T Ed_PreviewOverline}" Style="{StaticResource Overline}"/>
@@ -749,8 +749,8 @@
             <!-- The moments of a required installation: an application of the list open, none open -->
             <Border x:Name="PrevMoments" Style="{StaticResource SegmentTrack}" Padding="3" CornerRadius="10" HorizontalAlignment="Left" Margin="0,0,0,12">
               <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="PrevMomentOpen" Style="{StaticResource SegmentItem}" GroupName="prevMoment" Tag="AppOpen" Content="{l:T Prev_MomentOpen}" Padding="10,4" IsChecked="True" Checked="PrevMoment_Checked"/>
-                <RadioButton x:Name="PrevMomentClosed" Style="{StaticResource SegmentItem}" GroupName="prevMoment" Tag="AppClosed" Content="{l:T Prev_MomentClosed}" Padding="10,4" Checked="PrevMoment_Checked"/>
+                <v:ShortcutRadioButton x:Name="PrevMomentOpen" v:RadioShortcut.Keys="Ctrl+Shift+3" Style="{StaticResource SegmentItem}" GroupName="prevMoment" Tag="AppOpen" Content="{l:T Prev_MomentOpen}" Padding="10,4" IsChecked="True" Checked="PrevMoment_Checked"/>
+                <v:ShortcutRadioButton x:Name="PrevMomentClosed" v:RadioShortcut.Keys="Ctrl+Shift+4" Style="{StaticResource SegmentItem}" GroupName="prevMoment" Tag="AppClosed" Content="{l:T Prev_MomentClosed}" Padding="10,4" Checked="PrevMoment_Checked"/>
               </StackPanel>
             </Border>
             <v:DialogPreview x:Name="PrevDialog"/>

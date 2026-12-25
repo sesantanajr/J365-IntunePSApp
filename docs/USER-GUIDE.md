@@ -43,7 +43,14 @@ From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32
 - Notices appear here when something needs attention: a new version of the application, a newer toolkit, packages whose application has a newer version in the database.
 - **Recent packages** reopens your last work.
 
-Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog · **Ctrl+N** new package · **Ctrl+O** open a project · **Ctrl+S** save · **Ctrl+Shift+S** save as · **F5** generate.
+Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog (**Esc** goes back) · **Ctrl+N** new package · **Ctrl+O** open a project · **Ctrl+S** save · **Ctrl+Shift+S** save as · **F5** generate.
+
+- **F6** moves from the sidebar, the title bar or the steps to the main part of the page, and from there back to the sidebar. **Shift+F6** goes the other way, stopping at the steps, sections or filters of the page.
+- **Alt+1**, **Alt+2** and so on choose the steps of the editor (1 to 8), the sections of Settings (1 to 7), the filters of the catalog (1 to 4), the connection method and the matching app when publishing.
+- **Ctrl+Shift+1**, **Ctrl+Shift+2** and so on choose the options inside a page: deployment mode (1 and 2) and preview moment (3 and 4) in the Experience step, detection method (1 to 4), and theme (1 to 3).
+- **Ctrl+Shift+E** and **Ctrl+Shift+P** switch the interface to English or Portuguese.
+
+A shortcut moves the focus to its button and chooses it, so a screen reader announces the result.
 
 ## 3. Find an application in the catalog
 

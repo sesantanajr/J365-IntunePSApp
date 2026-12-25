@@ -14,8 +14,11 @@ using static J365.IntunePSApp.Localization.Loc;
 
 namespace J365.IntunePSApp.Views
 {
-    public partial class SettingsView : UserControl, IRefreshable, ILocalized
+    public partial class SettingsView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => new[] { PanelGeneral, PanelAppearance, PanelCompany, PanelDefaults, PanelIntune, PanelTools, PanelAbout }.FirstOrDefault(p => p.IsVisible);
+        public FrameworkElement TabsPane => SectionBar;
+
         private readonly List<SetupItem> _dependencies = SetupService.CreateItems();
         private bool _loading;
         private bool _working;
@@ -318,7 +321,7 @@ namespace J365.IntunePSApp.Views
             accent ??= (Brush)FindResource("Brand");
             AccentSwatch.Background = accent;
             string company = string.IsNullOrWhiteSpace(TxtCompany.Text) ? AppInfo.PsadtName : TxtCompany.Text.Trim();
-            var logo = (ImageSource)MainWindow.LoadBitmap(TxtLogo.Text.Trim().Trim('"')) ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app-256.png"));
+            var logo = (ImageSource)MainWindow.LoadBitmap(TxtLogo.Text.Trim().Trim('"')) ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/J365.IntunePSApp;component/Assets/app-256.png"));
             // A sample application open on the computer: the dialog the packages show with this branding and these defaults.
             var input = new WelcomePreviewInput
             {

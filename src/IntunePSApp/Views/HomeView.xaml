@@ -1,9 +1,11 @@
 <UserControl x:Class="J365.IntunePSApp.Views.HomeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:l="clr-namespace:J365.IntunePSApp.Localization">
+             xmlns:l="clr-namespace:J365.IntunePSApp.Localization"
+             xmlns:v="clr-namespace:J365.IntunePSApp.Views">
   <UserControl.Resources>
     <Style x:Key="StatButton" TargetType="Button">
+      <Setter Property="v:A11y.AutoName" Value="True"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Template">
         <Setter.Value>
@@ -46,7 +48,7 @@
     </Style>
   </UserControl.Resources>
 
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
     <StackPanel Margin="32,6,32,32" MaxWidth="1260">
 
       <!-- Hero -->
@@ -88,7 +90,7 @@
             <Grid x:Name="HeroArt" Grid.Column="1" Width="330" Margin="24,0,0,0" VerticalAlignment="Center">
               <Button Style="{StaticResource LogoLink}" HorizontalAlignment="Center" VerticalAlignment="Center" Click="Blog_Click" ToolTip="{l:T Credits_BlogTip}"
                       AutomationProperties.Name="{l:T Credits_BlogTip}">
-                <Image Source="/Assets/j365-logo-dark.png" Width="310" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Source="/J365.IntunePSApp;component/Assets/j365-logo-dark.png" Width="310" RenderOptions.BitmapScalingMode="HighQuality"/>
               </Button>
             </Grid>
           </Grid>
@@ -118,7 +120,7 @@
 
       <!-- Indicators (each one opens its page) -->
       <UniformGrid x:Name="Stats" Columns="4" Margin="-8,20,-8,0">
-        <Button Style="{StaticResource StatButton}" Click="StatApps_Click" AutomationProperties.Name="{l:T Home_StatApps}" ToolTip="{l:T Home_StatAppsTip}">
+        <Button Style="{StaticResource StatButton}" Click="StatApps_Click" ToolTip="{l:T Home_StatAppsTip}">
         <Border Style="{StaticResource StatCard}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
@@ -130,7 +132,7 @@
           </StackPanel>
         </Border>
         </Button>
-        <Button Style="{StaticResource StatButton}" Click="StatPackages_Click" AutomationProperties.Name="{l:T Home_StatPackages}" ToolTip="{l:T Home_StatPackagesTip}">
+        <Button Style="{StaticResource StatButton}" Click="StatPackages_Click" ToolTip="{l:T Home_StatPackagesTip}">
         <Border Style="{StaticResource StatCard}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
@@ -142,7 +144,7 @@
           </StackPanel>
         </Border>
         </Button>
-        <Button Style="{StaticResource StatButton}" Click="StatPsadt_Click" AutomationProperties.Name="PSAppDeployToolkit" ToolTip="{l:T Home_StatPsadtTip}">
+        <Button Style="{StaticResource StatButton}" Click="StatPsadt_Click" ToolTip="{l:T Home_StatPsadtTip}">
         <Border Style="{StaticResource StatCard}">
           <StackPanel>
             <StackPanel Orientation="Horizontal">
@@ -155,7 +157,7 @@
         </Border>
         </Button>
         <!-- Microsoft Intune: the connection to the tenant (opens Settings > Microsoft Intune) -->
-        <Button Style="{StaticResource StatButton}" Click="Intune_Click" AutomationProperties.Name="Microsoft Intune" ToolTip="{l:T Home_StatIntuneTip}">
+        <Button Style="{StaticResource StatButton}" Click="Intune_Click" ToolTip="{l:T Home_StatIntuneTip}">
         <Border x:Name="IntuneCard" Style="{StaticResource StatCard}">
           <StackPanel>
             <DockPanel>
@@ -253,7 +255,7 @@
                               Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}">
                         <TextBlock Text="{Binding UpdateLabel}" Foreground="{DynamicResource WarningText}" FontSize="11.5" FontWeight="SemiBold"/>
                       </Border>
-                      <Button Grid.Column="3" Style="{StaticResource IconButton}" ToolTip="{l:T Common_OpenFolder}" AutomationProperties.Name="{l:T Common_OpenFolder}" Tag="{Binding Folder}" Click="OpenFolder_Click">
+                      <Button Grid.Column="3" Style="{StaticResource IconButton}" ToolTip="{l:T Common_OpenFolder}" v:A11y.Context="{Binding Title}" Tag="{Binding Folder}" Click="OpenFolder_Click">
                         <TextBlock Text="&#xE838;" Style="{StaticResource Icon}"/>
                       </Button>
                     </Grid>

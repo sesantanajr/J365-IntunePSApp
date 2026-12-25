@@ -43,7 +43,14 @@ De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app
 - Avisos aparecem aqui quando algo pede atenção: uma versão nova do aplicativo, um toolkit mais novo, pacotes cujo aplicativo tem versão mais nova no banco de dados.
 - **Pacotes recentes** reabre o seu último trabalho.
 
-Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote.
+Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo (**Esc** volta) · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote.
+
+- **F6** vai da barra lateral, da barra de título ou das etapas para a parte principal da página, e dali volta para a barra lateral. **Shift+F6** faz o caminho inverso e para nas etapas, seções ou filtros da página.
+- **Alt+1**, **Alt+2** e assim por diante escolhem as etapas do editor (1 a 8), as seções das Configurações (1 a 7), os filtros do catálogo (1 a 4), o método de conexão e o aplicativo correspondente ao publicar.
+- **Ctrl+Shift+1**, **Ctrl+Shift+2** e assim por diante escolhem as opções dentro de uma página: modo de implantação (1 e 2) e momento da prévia (3 e 4) na etapa Experiência, método de detecção (1 a 4) e tema (1 a 3).
+- **Ctrl+Shift+E** e **Ctrl+Shift+P** mudam a interface para inglês ou português.
+
+Um atalho leva o foco até o botão e o escolhe, para que o leitor de tela anuncie o resultado.
 
 ## 3. Encontre um aplicativo no catálogo
 
