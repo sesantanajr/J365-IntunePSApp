@@ -24,9 +24,10 @@
 | **Todos os pacotes atualizados de uma vez** | Um botão (ou `--update-packages`) gera e publica a versão nova de cada pacote que tem uma, com as próprias mensagens, ações e detecção: [capítulo 7](Empacotamento-em-Lote-e-Kits.md). |
 | **Só onde o app já existe** | Uma atualização pode ser atribuída a todos os dispositivos: o Intune responde *Não aplicável* onde não há o que atualizar: [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md). |
 | **Quando, e para quais dispositivos** | Início, prazo, filtro de atribuição e a atualização automática de quem instalou pelo Portal da Empresa: [capítulo 8](Publicacao-no-Intune-e-Substituicao.md). |
+| **O que você mudou no Intune fica** | Uma atualização mantém os textos, os códigos de retorno e os requisitos alterados no centro de administração, e nunca põe um pacote x64 por cima do app ARM64: [capítulo 8](Publicacao-no-Intune-e-Substituicao.md#o-que-uma-atualização-mantém-320). |
 | **Uma só ordem de versões** | `1.2.3 (64-bit)` ou `5.0 (Build 1234)` não fazem mais um aplicativo instalado parecer ausente (`0x87D1041C`): [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md). |
 | **Nada se perde** | Os downloads continuam de onde pararam, o pacote aberto fica guardado e a publicação sobrevive a uma queda da rede: [capítulo 3](Fluxo-de-Empacotamento.md). |
-| **Uma linha de comando confiável** | Uma opção que não existe para o comando e a correta é sugerida; o `--status` lê um app publicado: [capítulo 10](Linha-de-Comando-e-Automacao.md). |
+| **Uma linha de comando confiável** | Uma opção que não existe, está repetida ou não tem efeito interrompe o comando, e a correta é sugerida; o `--status` lê um app publicado: [capítulo 10](Linha-de-Comando-e-Automacao.md). |
 
 Todas as mudanças, uma a uma: [Changelog](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/CHANGELOG.md).
 

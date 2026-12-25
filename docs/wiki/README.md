@@ -24,9 +24,10 @@
 | **Update every package at once** | One button (or `--update-packages`) generates and publishes the new version of every package that has one, each with its own messages, actions, and detection: [chapter 7](Batch-Packaging-and-Kits.md). |
 | **Only where the app already exists** | An update can be assigned to every device: Intune answers *Not applicable* where there is nothing to update: [chapter 5](Detection-Rules-and-Package-Mark.md). |
 | **When, and for which devices** | Start, deadline, assignment filter, and the automatic update of who installed from the Company Portal: [chapter 8](Publishing-to-Intune-and-Supersedence.md). |
+| **What you changed in Intune stays** | An update keeps the texts, the return codes, and the requirements changed in the admin center, and never puts an x64 package over the ARM64 app: [chapter 8](Publishing-to-Intune-and-Supersedence.md#what-an-update-keeps-320). |
 | **One order of versions** | `1.2.3 (64-bit)` or `5.0 (Build 1234)` no longer make an installed application look missing (`0x87D1041C`): [chapter 5](Detection-Rules-and-Package-Mark.md). |
 | **Nothing is lost** | Downloads resume, the open package is kept aside, and the publication survives a line that falls: [chapter 3](Packaging-Workflow.md). |
-| **A command line you can trust** | An option that does not exist stops the command and suggests the right one; `--status` reads a published app: [chapter 10](CLI-and-Automation.md). |
+| **A command line you can trust** | An option that does not exist, is repeated, or has no effect stops the command and suggests the right one; `--status` reads a published app: [chapter 10](CLI-and-Automation.md). |
 
 Every change, one by one: [Changelog](https://github.com/sesantanajr/J365-IntunePSApp/blob/main/CHANGELOG.md).
 

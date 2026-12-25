@@ -30,7 +30,7 @@ O J365 IntunePSApp conecta-se diretamente ao **Microsoft Graph** usando permiss�
 
 - **Reconhecimento do mesmo produto pela Marca do Pacote:** Todo app publicado grava `J365 package mark: ...` nas observações do Intune. Na publicação, o aplicativo encontra apps existentes do **mesmo produto mesmo que tenham outro nome**, evitando dois apps disputando o Windows Installer nos mesmos dispositivos.
 - **Quando o app já existe (`IfExists`):**
-  - **Atualizar o app existente:** envia a nova versão do `.intunewin`, atualiza detecção, códigos de retorno e metadados, mantendo as atribuições atuais.
+  - **Atualizar o app existente:** envia a nova versão do `.intunewin`, atualiza detecção, códigos de retorno e metadados, mantendo as atribuições atuais e o que foi alterado no centro de administração ([abaixo](#o-que-uma-atualização-mantém-320)).
   - **Substituir (`Supersede`):** cria um **app novo** vinculado ao anterior via `mobileAppSupersedence` (`Update` atualizando por cima ou `Replace` desinstalando antes). Permite **implantação gradual grupo a grupo** mantendo a versão anterior pronta para rollback (limite de até 10 apps por cadeia no Intune: desde a 3.2.0, uma cadeia cheia é avisada antes de criar qualquer coisa).
   - **Criar outro app** ou **Parar sem publicar**.
   - *(3.2.0)* As versões são comparadas antes de mudar qualquer coisa: a mesma versão publicada de novo atualiza o app dela em vez de incluir outro, e um pacote **mais antigo** que o app do Intune nunca é colocado por cima sem uma pergunta. Um app atualizado mantém as atribuições dele, e quando não tem nenhuma o resultado diz que ninguém o recebe.
@@ -60,10 +60,38 @@ O J365 IntunePSApp conecta-se diretamente ao **Microsoft Graph** usando permiss�
 
 ---
 
+## O Que uma Atualização Mantém (3.2.0)
+
+Uma atualização escrevia por cima do que alguém tinha alterado no centro de administração do Intune. Agora a publicação compara o app com o que a última feita neste computador pediu e mantém o que uma pessoa mudou desde então:
+
+| Mantido | Quando |
+| --- | --- |
+| Nome, descrição, editor, desenvolvedor, proprietário, endereços | Estão diferentes do que foi publicado. Um nome que termina com o número da versão anterior dá lugar ao do pacote. |
+| Linhas acrescentadas às observações | Sempre, abaixo das do aplicativo. |
+| Windows mínimo, reinicialização, tempo de instalação, espaço livre em disco, *Permitir desinstalação disponível* | O pacote não pede um valor novo para eles. |
+| Códigos de retorno, regras de requisito, dispositivos ARM64 acrescentados a um app x64 | Foram acrescentados ou alterados lá. |
+| Verificação da assinatura do script de detecção | O script da versão nova também está assinado. |
+
+A saída diz o nome de cada um: `Kept as it is in the Intune admin center: description, return code 1234 (success).` O que o próprio pacote mudou vai para o app. Sem o pacote anterior neste computador, não dá para saber quem escreveu um texto: entram os do pacote, e a saída lista o que eles trocaram.
+
+---
+
+## Um Aplicativo, Vários Apps: x64 e ARM64, Computador e Usuário (3.2.0)
+
+A edição x64 e a ARM64 de um aplicativo, ou a do computador inteiro e a de cada usuário, não são versões uma da outra. Atualizar uma com o pacote da outra tiraria o aplicativo dos dispositivos da primeira.
+
+- Só um app para os **mesmos dispositivos e o mesmo tipo de usuário** é uma versão anterior. Os outros são informados e ficam como estão, e o app novo é criado ao lado deles.
+- A janela de publicação os lista por último, dizendo para quem são: *Trocar "7-Zip" (versão 26.02), que é para outros dispositivos ou usuários: ARM64 · todo o computador*. Nenhum vem selecionado.
+- Para trocar um deles de propósito, escolha-o na janela ou execute o script do pacote com `-AppId <id>`.
+
+---
+
 ## Uma Publicação que Resiste à Rede (3.2.0)
 
 - Uma queda depois do envio não joga o envio fora: a renovação do login, a alteração do app, a substituição e a atribuição são pedidas de novo, e o que pode já ter sido feito é conferido antes no Intune.
-- **Cancelar** remove o app que foi criado, mesmo quando o Intune pede para esperar, e diz o nome do que não pôde ser removido.
+- **Cancelar** remove o app que foi criado, mesmo quando o Intune pede para esperar, e diz o nome do que não pôde ser removido. Nas últimas etapas, com a versão nova já no Intune, a substituição e a atribuição são concluídas em vez de ficarem pela metade.
+- O resultado é gravado assim que o conteúdo fica ativo: fechar a janela nesse momento não deixa mais no Intune um app que o pacote desconhece.
+- Quando o Intune não diz se o app foi criado ou alterado, o resultado diz exatamente isso, e o que conferir.
 - O resultado separa *publicado*, *publicado sem a atribuição* e *publicado sem a substituição*, com o motivo e o que fazer.
 - Uma função ativada no **Privileged Identity Management** depois do login vale a partir do próximo pedido: não é preciso entrar de novo.
 - Pacotes grandes seguem em quatro blocos por vez, também no Windows PowerShell 5.1.
@@ -74,7 +102,7 @@ O J365 IntunePSApp conecta-se diretamente ao **Microsoft Graph** usando permiss�
 
 Clique em **Status** no cartão de qualquer pacote publicado (ou na etapa 8) para consultar os relatórios reais do tenant:
 - Cartões interativos de **Instalado**, **Com falha**, **Pendente**, **Não instalado** e **Não aplicável** — clique em qualquer cartão ou pesquise para filtrar dispositivos na hora.
-- Exibe **Atribuições** (incluindo grupos excluídos) e cadeias de **Substituição**.
+- Exibe **Atribuições** (incluindo grupos excluídos e, desde a 3.2.0, o filtro, o início, o prazo com o relógio dele e a atualização automática) e cadeias de **Substituição**.
 - Traduz códigos hexadecimais e erros do MSI/PSADT (`0x87D1041C`, `0x87D30065`, `0x87D30067`, `1601`, `1603`, `1618`, `1624`, `1625`, `1638`, `1639`, `60001`, `69001`, `69002`, etc.) em causas claras, com botão **Exportar CSV**.
 - *(3.2.0)* O mesmo na linha de comando, em JSON: `J365.IntunePSApp.exe --status <pasta do pacote|project.json|ID do app> | Out-Host` mostra as atribuições, a substituição, a contagem de dispositivos e cada falha com o que o código dela significa.
 

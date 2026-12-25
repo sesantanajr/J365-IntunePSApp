@@ -42,7 +42,10 @@ Ao padronizar um novo tenant ou atualizar os aplicativos base das estações de 
 
 O pacote anterior continua na pasta. Uma versão nova **diferente da anterior** é pulada com o motivo e abre no editor, onde você decide: ela vem em outro formato, só para outro tipo de usuário, ou com um nome no Windows que a detecção do pacote nunca encontraria. Quando o banco de dados sugere parâmetros silenciosos que o pacote não tem, o pacote mantém os dele e avisa.
 
-**Com a publicação ligada**, o app que o pacote anterior virou é atualizado ou substituído **pelo ID**, seja qual for o nome dele no Intune agora; um app excluído do Intune é procurado pelo nome. Um app atualizado mantém as atribuições dele: a atribuição da janela vale para os apps criados. Um pacote publicado em outro tenant é gerado e não é publicado.
+**Com a publicação ligada**, o app que o pacote anterior virou é atualizado ou substituído **pelo ID**, seja qual for o nome dele no Intune agora; um app excluído do Intune é procurado pelo nome. Um app atualizado mantém as atribuições dele e [o que foi alterado no centro de administração](Publicacao-no-Intune-e-Substituicao.md#o-que-uma-atualização-mantém-320): a atribuição da janela vale para os apps criados.
+
+- **Um pacote nunca muda de tenant sozinho.** Um que foi publicado em outro tenant, ou em um que não pode ser confirmado, é gerado e não é publicado. Conecte-se ao tenant dele ou publique por *Meus pacotes*.
+- **Uma atualização gerada e não publicada** (a rede, uma recusa do Intune, um cancelamento) lembra a que app pertence. Publique-a em *Meus pacotes* ou deixe que o próximo `--update-packages ... --publish` faça isso: ela não é gerada de novo.
 
 Na linha de comando, e em uma tarefa agendada:
 
@@ -54,7 +57,7 @@ J365.IntunePSApp.exe --update-packages all --check | Out-Host
 J365.IntunePSApp.exe --update-packages all --publish --if-exists Supersede --assign required --group 00000000-0000-0000-0000-000000000000 | Out-Host
 ```
 
-O código de saída é `0` quando tudo foi atualizado, `1` quando um pacote foi pulado ou falhou (a linha dele diz o motivo) e `2` para uma chamada incorreta.
+O código de saída é `0` quando tudo foi atualizado, `1` quando um pacote foi pulado, falhou ou não está no Intune como pedido (a linha dele diz o motivo) e `2` para uma chamada incorreta.
 
 ## Kits de Lote (`.j365batch.json`)
 
@@ -97,7 +100,7 @@ Os outros campos que um kit entende:
 | `FilterId`, `FilterMode` *(3.2.0)* | ID do filtro de atribuição; `include` ou `exclude` |
 | `AutoUpdate` *(3.2.0)* | `true` atualiza sozinho quem instalou a versão anterior pelo Portal da Empresa |
 
-Um início e um prazo são de uma publicação só, então o kit não os guarda: digite na janela ou use `--available-time` e `--deadline`. Desde a 3.2.0 um valor que não existe (`"AssignTo": "Grupo"`) para o kit e mostra as opções. Antes, ele atribuía os aplicativos a **todos os usuários**.
+Um início e um prazo são de uma publicação só, então o kit não os guarda: digite na janela ou use `--available-time` e `--deadline`. Desde a 3.2.0 um valor que não existe (`"AssignTo": "Grupo"`) interrompe o kit e mostra as opções, e o mesmo vale para um campo que não existe (`"ExcludeGroup"`: *Você quis dizer "ExcludeGroupId"?*). Antes, o primeiro atribuía os aplicativos a **todos os usuários** e o segundo era ignorado, e o grupo excluído também os recebia. Para uma nota sua, comece o nome com `_`, `$` ou `/`: `"_nota": "Aprovado pelo service desk"`.
 
 Execução automatizada:
 ```powershell

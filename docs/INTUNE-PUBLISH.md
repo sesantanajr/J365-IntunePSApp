@@ -90,7 +90,7 @@ No client secret is created: you sign in with your own account and the permissio
 
 **From the application:** *Publish to Intune*, on the result card or in *My packages*, asks what to do when Intune already has the application and for an optional assignment, with its start, deadline and filter ([below](#when-and-for-which-devices-320)). *Validate package* checks everything without connecting. *Publish now* runs inside the application, with the steps, the percentage and the time left; *Run in a PowerShell window* (*Advanced options*) opens the script instead. When it finishes, the result card shows the outcome and an *Open in Intune* link.
 
-Updating several packages at once is on *My packages > Update all*, or `--update-packages` on the command line (3.2.0): each app published before is updated, or superseded, by its ID.
+Updating several packages at once is on *My packages > Update all*, or `--update-packages` on the command line (3.2.0): each app published before is updated, or superseded, by its ID. A package goes only to the tenant where its app was published: connected to another one, it is generated and not published, with the reason. A new version that could not be published (the network fell, Intune refused it, you cancelled) does not forget which app it updates: publish it from *My packages*, or let the next `--update-packages ... --publish` do it.
 
 **By hand:**
 
@@ -120,15 +120,15 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 |---|---|
 | `-ValidateOnly` | Checks the files and values; nothing is sent. |
 | `-DeviceCode` | Signs in with a code instead of the browser. Many organisations block this flow with Conditional Access; prefer the browser. |
-| `-IfExists Ask\|Fail\|Update\|Supersede\|CreateNew` | What to do when an app with the same name exists or, when none has it, an app of the same product under another name (the package mark in its notes, packages made since 3.0.6). `Ask` (default) asks in the window; with `-Force` it stops instead. `Update` sends new content and settings to the existing app and keeps its assignments. `Supersede` creates a new app that supersedes the newest of them (see [below](#a-new-version-update-or-supersede-and-follow-the-installation-28)). |
-| `-SupersedenceType Update\|Replace` | With `Supersede`: `Update` (default) installs over the earlier version; `Replace` makes Intune uninstall it first. |
-| `-AppId <id>` | The app to update, or with `Supersede` the app to supersede, instead of looking it up by name. |
+| `-IfExists Ask\|Fail\|Update\|Supersede\|CreateNew` | What to do when an app with the same name exists or, when none has it, an app of the same product under another name (the package mark in its notes, packages made since 3.0.6). `Ask` (default) asks in the window; with `-Force` it stops instead. `Update` sends new content and settings to the existing app and keeps its assignments and [what was changed in the admin center](#what-an-update-keeps-320). `Supersede` creates a new app that supersedes the newest of them (see [below](#a-new-version-update-or-supersede-and-follow-the-installation-28)). Since 3.2.0 only an app for the [same devices and the same kind of user](#x64-and-arm64-computer-and-user-320) counts. |
+| `-SupersedenceType Update\|Replace` | With `Supersede`, and refused without it (3.2.0): `Update` (default) installs over the earlier version; `Replace` makes Intune uninstall it first. |
+| `-AppId <id>` | The app to update, or with `Supersede` the app to supersede, instead of looking it up by name. Refused with `CreateNew` and `Fail`, which would leave it aside (3.2.0). |
 | `-AssignIntent none\|available\|required\|uninstall` | Optional assignment, only for an app created by this run. Default `none`. `uninstall` (3.0.8) assigns an uninstall intent. |
 | `-AssignTo AllUsers\|AllDevices\|Group` and `-GroupId` | Target of the assignment. Intune has no "available" for all devices. Since 3.2.0 `-GroupId` alone means that group; before, it was left out and the app went to all users. |
 | `-ExcludeGroupId <id>` | Optional Entra ID group excluded from the assignment (`exclusionGroupAssignmentTarget`, 3.0.8). |
 | `-AvailableTime`, `-DeadlineTime` | Start and deadline of the assignment (3.2.0), as `yyyy-MM-dd HH:mm`. See [below](#when-and-for-which-devices-320). |
 | `-UtcTime` | The two times are UTC. Without it, each device reads them on its own clock. |
-| `-FilterId <id>` and `-FilterMode include\|exclude` | Assignment filter of Intune (3.2.0): only the devices that match it (`include`, the default) or every device but those (`exclude`). |
+| `-FilterId <id>` and `-FilterMode include\|exclude` | Assignment filter of Intune (3.2.0): only the devices that match it (`include`, the default) or every device but those (`exclude`). `-FilterMode` alone is refused. |
 | `-AutoUpdate` | Who installed the superseded app from the Company Portal gets the new one by itself (3.2.0). Only with `-AssignIntent available` and `-IfExists Supersede`. |
 | `-DeliveryOptimizationPriority notConfigured\|foreground` | Delivery Optimization priority on Win32 app assignments (3.0.8). |
 | `-EnforceSignatureCheck` | Intune requires a valid Authenticode signature on the detection script (3.0.8) and on the requirement script of a package that only updates (3.2.0). Never turned on by itself: the application offers it only for a signed detection script, and the devices must trust the certificate ([script signing](SIGNING.md#signing-the-scripts-of-your-packages)). |
@@ -139,12 +139,12 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 
 1. Reads `intune-app.json`, checks that the files exist, that the `.intunewin` matches the SHA256 recorded when it was generated and that its `Detection.xml` carries the encryption data.
 2. Signs in: authorization code with PKCE in your browser, answered on a local port (or a device code).
-3. Looks for an app with exactly the same name; when there is none, for an app of the same product under another name (the line `J365 package mark: ...` of its notes, written since 3.0.6). Two apps of one product assigned to the same devices compete for Windows Installer and satisfy each other's detection, so creating another one anyway is said in the output. (Inside the application, the list of earlier versions shows the apps named like the application as a whole word, "Git 2.45" but never "GitHub Desktop"; only an app with exactly this name is preselected. An app of the same name that J365 IntunePSApp did not create is updated only when chosen, and the script says so.)
+3. Looks for an app with exactly the same name; when there is none, for an app of the same product under another name (the line `J365 package mark: ...` of its notes, written since 3.0.6). Two apps of one product assigned to the same devices compete for Windows Installer and satisfy each other's detection, so creating another one anyway is said in the output. (Inside the application, the list of earlier versions shows the apps named like the application as a whole word, "Git 2.45" but never "GitHub Desktop"; only an app with exactly this name is preselected. An app of the same name that J365 IntunePSApp did not create is updated only when chosen, and the script says so.) Since 3.2.0 every page of the list of Intune is read, an app for other devices or for another kind of user is named and left as it is, and when the search by product fails nothing is created, instead of leaving a second app of the same product behind.
 4. Creates the app, creates a content version, uploads the encrypted content in blocks (four at a time, since 3.2.0 in Windows PowerShell 5.1 too, which the application uses), commits it and waits until Intune confirms it. Throttling and temporary errors are retried, and a line that falls after the upload no longer throws the upload away.
-5. If anything fails, or you cancel, after the app was created, **the incomplete app is deleted again**: no empty entry is left in the tenant. What could not be deleted is named.
+5. If anything fails, or you cancel, after the app was created, **the incomplete app is deleted again**: no empty entry is left in the tenant. What could not be deleted is named. When the line falls before Intune says whether it created the app, the script looks for it (3.2.0), and removes it only when it is the single new app of that name and has no content.
 6. With `-IfExists Supersede`, links the new app to the earlier version (supersedence) once its content is active. A refused link leaves the new app published and says why. An app of the same version is updated instead, a newer one is never superseded by an older one, and a chain that already has the 10 apps Intune accepts is told before anything is created (3.2.0).
 7. Optionally assigns it, with the excluded group, the start, the deadline and the filter. An updated app keeps its assignments, and the output says when it has none.
-8. Writes `publish-result.json` in the same folder: status (`published`, `failed`, `cancelled`), app id, link to the admin center, the supersedence and the assignment (each with `failed: ...` when Intune refused it), or the error. Exit codes: `0` published or validated, `1` failed, `2` cancelled.
+8. Writes `publish-result.json` in the same folder: status (`published`, `failed`, `cancelled`), app id, tenant (`tenantId` and, since 3.2.0, its ID in `tenantGuid`), link to the admin center, the supersedence and the assignment (each with `failed: ...` when Intune refused it), or the error. Exit codes: `0` published or validated, `1` failed, `2` cancelled. Since 3.2.0 the file is written as soon as the content is active, before the supersedence and the assignment (`finishing` while they are being made): a window closed in that moment no longer leaves an app in Intune that the package knows nothing about. `unsure` (`created` or `updated`) means that Intune did not answer whether the change was made.
 
 Afterwards: open the link (or the [Intune admin center](https://intune.microsoft.com) > *Apps > Windows*), review the app and assign it to a pilot group before a broad deployment.
 
@@ -158,6 +158,26 @@ Afterwards: open the link (or the [Intune admin center](https://intune.microsoft
 | Devices | Every device the app is assigned to gets the new version at its next check-in | Only where the new app is assigned: a pilot group first, then wider |
 | Rollback | Publish the earlier package again | The earlier app is still there: unassign the new one |
 | Assignments | Kept | The new app starts with the assignment chosen when publishing (or none) |
+| Changes made in the admin center | [Kept](#what-an-update-keeps-320) | The new app has what the package says |
+
+### What an update keeps (3.2.0)
+
+An app is also edited in the admin center: a friendlier name, a longer description, one more return code. Before 3.2.0 an update wrote over all of it. Now the script compares the app with what the last publication from this computer asked for. What is different was changed by a person, and it stays:
+
+- **Texts:** name, description, publisher, developer, owner and the two addresses. A name that ends with the number of the earlier version ("7-Zip 24.09") gives way to the one of the package. Lines added to the notes stay below the ones of the application.
+- **Requirements:** another minimum Windows, free disk space, ARM64 devices added to an x64 app, and the requirement rules created there.
+- **Installation:** the device restart behavior, an installation time above 60 minutes, *Allow available uninstall* turned off, and the return codes added or changed.
+- **Signature check** of the detection script, when the script of the new version is signed too.
+
+What the package itself changed goes to the app. The output names each item: `Kept as it is in the Intune admin center: description, return code 1234 (success).` When this computer does not have the earlier package, nobody can tell who wrote a text: the ones of the package go in, and the output lists the ones it replaced (`Replaced by what this package says: ...`). When the settings of the app cannot be read, nothing is changed.
+
+### x64 and ARM64, computer and user (3.2.0)
+
+The same application can be in Intune more than once, for different devices (x64 and ARM64) or for different users (installed for the whole computer, or for each user). They are not versions of each other: updating the x64 app with the ARM64 package would take it away from every x64 device. The script only updates or supersedes an app for the same devices and the same kind of user. The others are named and left as they are, and the new one is created next to them.
+
+The publication window shows those apps after the others, with what they are for (*Replace "7-Zip" (version 26.02), which is for other devices or users: ARM64 · whole computer*). None is ever selected by itself. To replace one on purpose, choose it there, or give its ID with `-AppId`.
+
+### The rules of supersedence
 
 Supersedence follows the rules of Intune ([documentation](https://learn.microsoft.com/intune/app-management/deployment/configure-win32-supersedence)):
 
@@ -214,6 +234,11 @@ The device install report comes from the report functions of Intune (`retrieveDe
 | `AADSTS700027` (certificate) | The public part of the certificate of this computer is not in the registration, or it was added a moment ago: wait a minute, or connect with the certificate again. |
 | `AADSTS700024` | The clock of this computer is wrong: correct the date and time of Windows. |
 | "An app named ... already exists" | Use `-IfExists Update`, `-IfExists Supersede` or `-IfExists CreateNew`. Intune shows only one of two apps with the same name in the Company Portal. |
+| "An app named ... already exists, for other devices or for another kind of user" | The app is the ARM64 or the per-user edition of this one (or the opposite). `-IfExists CreateNew` creates the second app ([x64 and ARM64, computer and user](#x64-and-arm64-computer-and-user-320)). |
+| "The apps of Intune could not be listed ... Nothing was created" | The search for an earlier app of the same product failed (network, or Intune busy). Publish again; with `-IfExists CreateNew` the search does not matter. |
+| "The settings of the app could not be read, so nothing was changed" | An update reads the app first, to keep what was changed in the admin center. Publish again. |
+| "Generated, not published: the earlier package was published in another tenant" | *Update all* never takes a package to a tenant other than its own. Connect to that tenant, or publish it from *My packages*, where you see the tenant and choose. |
+| "Intune did not say whether ... was created" (or changed) | The line fell before the answer. Look for the app in the admin center: with no content, delete it; with the new version, there is nothing to do. |
 | "The .intunewin file does not match the SHA256" | The file changed after it was generated: generate the package again. |
 | "The supersedence chain of ... is full" | Nothing was created. Delete the versions no device runs any more in the admin center, or use `-IfExists Update`. |
 | "The app was published, but the assignment failed" | The new app is complete, without the assignment. The message has the answer of Intune: a group or a filter that does not exist, for example. Assign it in the admin center. |
@@ -312,7 +337,7 @@ Nenhum segredo de cliente é criado: você entra com a sua própria conta e a pe
 
 **Pelo aplicativo:** *Publicar no Intune*, no cartão de resultado ou em *Meus pacotes*, pergunta o que fazer quando o Intune já tem o aplicativo e pede uma atribuição opcional, com início, prazo e filtro ([abaixo](#quando-e-para-quais-dispositivos-320)). *Validar pacote* confere tudo sem conectar. *Publicar agora* roda dentro do aplicativo, com as etapas, a porcentagem e o tempo restante; *Executar numa janela do PowerShell* (*Opções avançadas*) abre o script. No fim, o cartão de resultado mostra o que aconteceu e um link *Abrir no Intune*.
 
-Atualizar vários pacotes de uma vez fica em *Meus pacotes > Atualizar todos*, ou no `--update-packages` da linha de comando (3.2.0): cada app publicado antes é atualizado, ou substituído, pelo ID dele.
+Atualizar vários pacotes de uma vez fica em *Meus pacotes > Atualizar todos*, ou no `--update-packages` da linha de comando (3.2.0): cada app publicado antes é atualizado, ou substituído, pelo ID dele. Um pacote só vai para o tenant onde o app dele foi publicado: conectado a outro, ele é gerado e não publicado, com o motivo. Uma versão nova que não pôde ser publicada (a rede caiu, o Intune recusou, você cancelou) não esquece qual app ela atualiza: publique-a em *Meus pacotes* ou deixe que o próximo `--update-packages ... --publish` faça isso.
 
 **Manualmente:**
 
@@ -342,15 +367,15 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 |---|---|
 | `-ValidateOnly` | Confere os arquivos e valores; nada é enviado. |
 | `-DeviceCode` | Entra com um código em vez do navegador. Muitas organizações bloqueiam esse fluxo com Acesso Condicional; prefira o navegador. |
-| `-IfExists Ask\|Fail\|Update\|Supersede\|CreateNew` | O que fazer quando já existe um app com o mesmo nome ou, quando nenhum tem esse nome, um app do mesmo produto com outro nome (a marca do pacote nas observações, em pacotes gerados a partir da 3.0.6). `Ask` (padrão) pergunta na janela; com `-Force` ele para. `Update` envia novo conteúdo e configurações para o app existente e mantém as atribuições. `Supersede` cria um app novo que substitui o mais novo deles (veja [abaixo](#uma-versão-nova-atualizar-ou-substituir-e-acompanhar-a-instalação-28)). |
-| `-SupersedenceType Update\|Replace` | Com `Supersede`: `Update` (padrão) instala por cima da versão anterior; `Replace` faz o Intune desinstalá-la antes. |
-| `-AppId <id>` | O app a atualizar ou, com `Supersede`, o app a substituir, em vez de procurá-lo pelo nome. |
+| `-IfExists Ask\|Fail\|Update\|Supersede\|CreateNew` | O que fazer quando já existe um app com o mesmo nome ou, quando nenhum tem esse nome, um app do mesmo produto com outro nome (a marca do pacote nas observações, em pacotes gerados a partir da 3.0.6). `Ask` (padrão) pergunta na janela; com `-Force` ele para. `Update` envia novo conteúdo e configurações para o app existente e mantém as atribuições e [o que foi alterado no centro de administração](#o-que-uma-atualização-mantém-320). `Supersede` cria um app novo que substitui o mais novo deles (veja [abaixo](#uma-versão-nova-atualizar-ou-substituir-e-acompanhar-a-instalação-28)). Desde a 3.2.0, só conta um app para os [mesmos dispositivos e o mesmo tipo de usuário](#x64-e-arm64-computador-e-usuário-320). |
+| `-SupersedenceType Update\|Replace` | Com `Supersede`, e recusado sem ele (3.2.0): `Update` (padrão) instala por cima da versão anterior; `Replace` faz o Intune desinstalá-la antes. |
+| `-AppId <id>` | O app a atualizar ou, com `Supersede`, o app a substituir, em vez de procurá-lo pelo nome. Recusado com `CreateNew` e `Fail`, que o deixariam de lado (3.2.0). |
 | `-AssignIntent none\|available\|required\|uninstall` | Atribuição opcional, só para um app criado nesta execução. Padrão `none`. `uninstall` (3.0.8) atribui intenção de desinstalação. |
 | `-AssignTo AllUsers\|AllDevices\|Group` e `-GroupId` | Destino da atribuição. O Intune não tem "disponível" para todos os dispositivos. Desde a 3.2.0, `-GroupId` sozinho já significa esse grupo; antes ele era deixado de lado e o app ia para todos os usuários. |
 | `-ExcludeGroupId <id>` | Grupo opcional do Entra ID excluído da atribuição (`exclusionGroupAssignmentTarget`, 3.0.8). |
 | `-AvailableTime`, `-DeadlineTime` | Início e prazo da atribuição (3.2.0), como `yyyy-MM-dd HH:mm`. Veja [abaixo](#quando-e-para-quais-dispositivos-320). |
 | `-UtcTime` | Os dois horários são UTC. Sem ele, cada dispositivo os lê no próprio relógio. |
-| `-FilterId <id>` e `-FilterMode include\|exclude` | Filtro de atribuição do Intune (3.2.0): só os dispositivos que correspondem a ele (`include`, o padrão) ou todos menos eles (`exclude`). |
+| `-FilterId <id>` e `-FilterMode include\|exclude` | Filtro de atribuição do Intune (3.2.0): só os dispositivos que correspondem a ele (`include`, o padrão) ou todos menos eles (`exclude`). `-FilterMode` sozinho é recusado. |
 | `-AutoUpdate` | Quem instalou o app substituído pelo Portal da Empresa recebe o novo sozinho (3.2.0). Só com `-AssignIntent available` e `-IfExists Supersede`. |
 | `-DeliveryOptimizationPriority notConfigured\|foreground` | Prioridade da Otimização de Entrega nas atribuições Win32 (3.0.8). |
 | `-EnforceSignatureCheck` | O Intune exige assinatura Authenticode válida no script de detecção (3.0.8) e no script de requisito de um pacote que apenas atualiza (3.2.0). Nunca é ligado sozinho: o aplicativo só o oferece para um script de detecção assinado, e os dispositivos precisam confiar no certificado ([assinatura de scripts](SIGNING.md#assinar-os-scripts-dos-seus-pacotes)). |
@@ -361,12 +386,12 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 
 1. Lê o `intune-app.json`, confere se os arquivos existem, se o `.intunewin` bate com o SHA256 registrado quando foi gerado e se o `Detection.xml` dele traz os dados de criptografia.
 2. Faz o login: código de autorização com PKCE no seu navegador, respondido em uma porta local (ou código de dispositivo).
-3. Procura um app com exatamente o mesmo nome; quando não há, um app do mesmo produto com outro nome (a linha `J365 package mark: ...` das observações, gravada a partir da 3.0.6). Dois apps do mesmo produto atribuídos aos mesmos dispositivos disputam o Windows Installer e um satisfaz a detecção do outro, por isso criar outro mesmo assim é avisado na saída. (Dentro do aplicativo, a lista de versões anteriores mostra os apps com o nome do aplicativo como palavra inteira, "Git 2.45" mas nunca "GitHub Desktop"; só um app com exatamente este nome vem pré-selecionado. Um app do mesmo nome que o J365 IntunePSApp não criou só é atualizado quando escolhido, e o script avisa.)
+3. Procura um app com exatamente o mesmo nome; quando não há, um app do mesmo produto com outro nome (a linha `J365 package mark: ...` das observações, gravada a partir da 3.0.6). Dois apps do mesmo produto atribuídos aos mesmos dispositivos disputam o Windows Installer e um satisfaz a detecção do outro, por isso criar outro mesmo assim é avisado na saída. (Dentro do aplicativo, a lista de versões anteriores mostra os apps com o nome do aplicativo como palavra inteira, "Git 2.45" mas nunca "GitHub Desktop"; só um app com exatamente este nome vem pré-selecionado. Um app do mesmo nome que o J365 IntunePSApp não criou só é atualizado quando escolhido, e o script avisa.) Desde a 3.2.0, todas as páginas da lista do Intune são lidas, um app para outros dispositivos ou para outro tipo de usuário é informado e fica como está, e quando a busca pelo produto falha nada é criado, em vez de deixar para trás um segundo app do mesmo produto.
 4. Cria o app, cria uma versão de conteúdo, envia o conteúdo criptografado em blocos (quatro de cada vez, desde a 3.2.0 também no Windows PowerShell 5.1, que o aplicativo usa), confirma e espera o Intune validar. Limite de requisições e erros temporários são repetidos, e uma queda da rede depois do envio não joga mais o envio fora.
-5. Se algo falhar, ou se você cancelar, depois de o app ter sido criado, **o app incompleto é apagado**: não fica nenhuma entrada vazia no locatário. O que não pôde ser apagado é informado.
+5. Se algo falhar, ou se você cancelar, depois de o app ter sido criado, **o app incompleto é apagado**: não fica nenhuma entrada vazia no locatário. O que não pôde ser apagado é informado. Quando a rede cai antes de o Intune dizer se criou o app, o script procura por ele (3.2.0) e só o remove se for o único app novo com aquele nome e estiver sem conteúdo.
 6. Com `-IfExists Supersede`, liga o app novo à versão anterior (substituição) assim que o conteúdo dele estiver ativo. Se o Intune recusar a ligação, o app novo continua publicado e o motivo é informado. Um app da mesma versão é atualizado em vez de substituído, um mais novo nunca é substituído por um mais antigo, e uma cadeia que já tem os 10 apps que o Intune aceita é avisada antes de qualquer criação (3.2.0).
 7. Opcionalmente atribui, com o grupo excluído, o início, o prazo e o filtro. Um app atualizado mantém as atribuições dele, e a saída avisa quando ele não tem nenhuma.
-8. Grava o `publish-result.json` na mesma pasta: situação (`published`, `failed`, `cancelled`), ID do app, link para o centro de administração, a substituição e a atribuição (cada uma com `failed: ...` quando o Intune a recusou) ou o erro. Códigos de saída: `0` publicado ou validado, `1` falhou, `2` cancelado.
+8. Grava o `publish-result.json` na mesma pasta: situação (`published`, `failed`, `cancelled`), ID do app, tenant (`tenantId` e, desde a 3.2.0, o ID dele em `tenantGuid`), link para o centro de administração, a substituição e a atribuição (cada uma com `failed: ...` quando o Intune a recusou) ou o erro. Códigos de saída: `0` publicado ou validado, `1` falhou, `2` cancelado. Desde a 3.2.0 o arquivo é gravado assim que o conteúdo fica ativo, antes da substituição e da atribuição (`finishing` enquanto elas são feitas): uma janela fechada nesse momento não deixa mais no Intune um app que o pacote desconhece. `unsure` (`created` ou `updated`) quer dizer que o Intune não respondeu se a alteração foi feita.
 
 Depois: abra o link (ou o [centro de administração do Intune](https://intune.microsoft.com) > *Aplicativos > Windows*), revise o aplicativo e atribua a um grupo piloto antes de uma implantação ampla.
 
@@ -380,6 +405,26 @@ Depois: abra o link (ou o [centro de administração do Intune](https://intune.m
 | Dispositivos | Todo dispositivo para o qual o app está atribuído recebe a versão nova na próxima sincronização | Só onde o app novo estiver atribuído: primeiro um grupo piloto, depois mais grupos |
 | Rollback | Publicar de novo o pacote anterior | O app anterior continua lá: remova a atribuição do novo |
 | Atribuições | Mantidas | O app novo começa com a atribuição escolhida ao publicar (ou nenhuma) |
+| Alterações feitas no centro de administração | [Mantidas](#o-que-uma-atualização-mantém-320) | O app novo tem o que o pacote diz |
+
+### O que uma atualização mantém (3.2.0)
+
+Um app também é editado no centro de administração: um nome mais amigável, uma descrição maior, mais um código de retorno. Antes da 3.2.0, uma atualização escrevia por cima de tudo isso. Agora o script compara o app com o que a última publicação feita neste computador pediu. O que está diferente foi alterado por uma pessoa e fica:
+
+- **Textos:** nome, descrição, editor, desenvolvedor, proprietário e os dois endereços. Um nome que termina com o número da versão anterior ("7-Zip 24.09") dá lugar ao do pacote. As linhas acrescentadas às observações ficam abaixo das do aplicativo.
+- **Requisitos:** outro Windows mínimo, o espaço livre em disco, dispositivos ARM64 acrescentados a um app x64 e as regras de requisito criadas lá.
+- **Instalação:** o comportamento de reinicialização, um tempo de instalação acima de 60 minutos, *Permitir desinstalação disponível* desligado e os códigos de retorno acrescentados ou alterados.
+- **Verificação da assinatura** do script de detecção, quando o script da versão nova também está assinado.
+
+O que o próprio pacote mudou vai para o app. A saída diz cada item: `Kept as it is in the Intune admin center: description, return code 1234 (success).` Quando este computador não tem o pacote anterior, não dá para saber quem escreveu um texto: entram os do pacote, e a saída lista os que ele trocou (`Replaced by what this package says: ...`). Quando as configurações do app não podem ser lidas, nada é alterado.
+
+### x64 e ARM64, computador e usuário (3.2.0)
+
+O mesmo aplicativo pode estar no Intune mais de uma vez, para dispositivos diferentes (x64 e ARM64) ou para usuários diferentes (instalado para o computador inteiro ou para cada usuário). Um não é versão do outro: atualizar o app x64 com o pacote ARM64 o tiraria de todos os dispositivos x64. O script só atualiza ou substitui um app para os mesmos dispositivos e o mesmo tipo de usuário. Os outros são informados e ficam como estão, e o novo é criado ao lado deles.
+
+A janela de publicação mostra esses apps depois dos demais, dizendo para quem são (*Trocar "7-Zip" (versão 26.02), que é para outros dispositivos ou usuários: ARM64 · todo o computador*). Nenhum vem selecionado. Para trocar um deles de propósito, escolha-o ali ou informe o ID dele em `-AppId`.
+
+### As regras da substituição
 
 A substituição segue as regras do Intune ([documentação](https://learn.microsoft.com/intune/app-management/deployment/configure-win32-supersedence)):
 
@@ -436,6 +481,11 @@ O relatório de instalação por dispositivo vem das funções de relatório do 
 | `AADSTS700027` (certificado) | A parte pública do certificado deste computador não está no registro, ou foi adicionada agora: aguarde um minuto, ou refaça a conexão com certificado. |
 | `AADSTS700024` | O relógio deste computador está errado: corrija a data e a hora do Windows. |
 | "An app named ... already exists" | Use `-IfExists Update`, `-IfExists Supersede` ou `-IfExists CreateNew`. O Intune mostra só um de dois apps com o mesmo nome no Portal da Empresa. |
+| "An app named ... already exists, for other devices or for another kind of user" | O app é a edição ARM64 ou por usuário deste (ou o contrário). `-IfExists CreateNew` cria o segundo app ([x64 e ARM64, computador e usuário](#x64-e-arm64-computador-e-usuário-320)). |
+| "The apps of Intune could not be listed ... Nothing was created" | A busca por um app anterior do mesmo produto falhou (rede, ou Intune ocupado). Publique de novo; com `-IfExists CreateNew` essa busca não importa. |
+| "The settings of the app could not be read, so nothing was changed" | Uma atualização lê o app antes, para manter o que foi alterado no centro de administração. Publique de novo. |
+| "Gerado, não publicado: o pacote anterior foi publicado em outro tenant" | *Atualizar todos* nunca leva um pacote para um tenant que não seja o dele. Conecte-se àquele tenant ou publique por *Meus pacotes*, onde você vê o tenant e escolhe. |
+| "O Intune não disse se ... foi criado" (ou alterado) | A rede caiu antes da resposta. Procure o app no centro de administração: sem conteúdo, exclua-o; com a versão nova, não há nada a fazer. |
 | "The .intunewin file does not match the SHA256" | O arquivo mudou depois de gerado: gere o pacote novamente. |
 | "The supersedence chain of ... is full" | Nada foi criado. Exclua no centro de administração as versões que nenhum dispositivo usa mais, ou use `-IfExists Update`. |
 | "The app was published, but the assignment failed" | O app novo está completo, sem a atribuição. A mensagem traz a resposta do Intune: um grupo ou um filtro que não existe, por exemplo. Atribua-o no centro de administração. |

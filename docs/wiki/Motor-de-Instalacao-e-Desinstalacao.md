@@ -53,13 +53,19 @@ O PSAppDeployToolkit dá ao pacote o código de saída do último programa que i
 | O instalador pede um reinício (`3010`) e uma ação posterior inicia outro programa | O reinício se perdia | `3010` |
 | Uma dependência já está instalada e responde `1638` | O pacote terminava com `1638`, uma falha no Intune | O código do aplicativo |
 | Uma dependência instalada **antes** do aplicativo precisa de um reinício | O código do instalador encobria o reinício | `3010`, depois da instalação |
-| O código de uma ação *Script PowerShell* usa `return` | As ações seguintes e a marca do pacote não rodavam, e o Intune mostrava o aplicativo como não detectado | Só aquele script termina |
+| O Windows Installer fica ocupado por mais de 10 minutos, e o pacote instala um MSI | `60001`, uma falha no Intune | `1618`: o Intune tenta de novo em 5 minutos |
+| A desinstalação remove mais de uma cópia, e a primeira pede um reinício | O código da última encobria o reinício | `3010` |
+| O desinstalador de um `.exe` pede um reinício | O reinício se perdia | `3010` |
+| A remoção da **versão antiga**, durante uma instalação, pede um reinício | O código do instalador o encobria | O mesmo, e o log diz: os arquivos eram da versão antiga, e o instalador da nova sabe se o dispositivo precisa reiniciar |
+| O código de uma ação *Script PowerShell* usa `return`, ou `break` fora de um laço | As ações seguintes e a marca do pacote não rodavam, e o Intune mostrava o aplicativo como não detectado | Só aquele script termina |
 
 ### 2. Uma Só Ordem de Versões, e Nomes que Mudam com a Versão
 *Manter uma versão mais nova*, *Remover versões mais antigas* e a espera depois da remoção comparam versões com as mesmas regras da detecção e da publicação. Um `1.2.3 (64-bit)` ou `5.0 (Build 1234)` instalado não é mais tratado como mais antigo do que o pacote que o instalou: as regras estão no [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md). O nome do aplicativo aceita `[0-9]` para um dígito, além de `*` e `?`, para fabricantes que colam a versão ao nome ([capítulo 2](Catalogo-e-Analise-de-Instaladores.md)).
 
 ### 3. Um Pacote que Apenas Atualiza (`UpdateOnly`)
 A regra de requisito do pacote encontra as versões instaladas com o que a remoção usa: os nomes, o código do produto, a família de upgrade do MSI e, quando as *Cópias instaladas só para um usuário* são removidas, as cópias de quem está conectado. Veja o [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md).
+
+A versão antiga é removida antes de a nova ser instalada; por isso, um instalador que falha no meio deixa o dispositivo sem o aplicativo, e a regra responderia *Não aplicável* para sempre. O pacote grava uma anotação quando começa (um valor em `SOFTWARE\J365\IntunePSApp\PendingUpdates`) e a remove quando a versão nova está instalada: enquanto a anotação existir, o Intune continua tentando.
 
 ---
 

@@ -24,9 +24,11 @@
       1. Checks every file before signing in (-ValidateOnly stops here).
       2. Signs in (browser window, a code with -DeviceCode, or the certificate of this computer with
          -CertificateThumbprint).
-      3. Looks for an app with the same name. By default it asks what to do; see -IfExists.
+      3. Looks for the application in the tenant: an app with the same name, or with the mark of this package under any
+         name, for the same devices and the same kind of user. By default it asks what to do; see -IfExists.
       4. Creates the app, uploads the content and waits until Intune confirms it.
          If anything fails after the app was created, the incomplete app is removed again.
+         An existing app keeps its assignments and what was changed on it in the Intune admin center.
       5. With -IfExists Supersede, makes the new app supersede the earlier version (see -SupersedenceType).
       6. Optionally assigns it (-AssignIntent). By default the app is created WITHOUT assignments.
       7. Writes publish-result.json in this folder (app id, link to the Intune admin center, or the error).
@@ -53,13 +55,16 @@
     Checks the files and shows what would be published, without connecting to Intune.
 
 .PARAMETER IfExists
-    What to do when an app with the same name already exists in the tenant:
-    Ask (default), Fail, Update (new content and settings on the existing app, assignments are kept),
+    What to do when the application is already in the tenant, under the same name or, known by its mark, under another one:
+    Ask (default), Fail, Update (new content and settings on the existing app; its assignments stay, and so does what was
+    changed on it in the Intune admin center: texts, notes, return codes, requirements),
     Supersede (a new app that supersedes the newest of them: a gradual rollout, group by group, with the
     earlier app kept for a rollback) or CreateNew (a second app with the same name, unrelated).
+    An app for other devices (ARM64 beside x64) or for another kind of user (each user beside the whole computer) is
+    another app: it is named and left as it is.
 
 .PARAMETER SupersedenceType
-    With -IfExists Supersede: Update (default; Intune installs the new app over the earlier one, and the
+    With -IfExists Supersede, and only with it: Update (default; Intune installs the new app over the earlier one, and the
     package removes earlier versions itself) or Replace (Intune uninstalls the earlier app first, even where
     it is not assigned). Either way the new app acts only where it is assigned.
 
@@ -91,7 +96,8 @@
     filter in the Intune admin center (Tenant administration > Assignment filters).
 
 .PARAMETER FilterMode
-    include (default; only the devices that match the filter get the assignment) or exclude (every device but those).
+    With -FilterId: include (default; only the devices that match the filter get the assignment) or exclude (every device
+    but those).
 
 .PARAMETER AutoUpdate
     Who installed the superseded app from the Company Portal gets the new one by itself. Only with -AssignIntent
@@ -106,9 +112,9 @@
     devices: elsewhere the detection fails and the app is reported as not installed.
 
 .PARAMETER AppId
-    Id of the Intune app to update (for example the previous version of this application). Its settings and content
-    are replaced by this package; its assignments are kept. Without it, the app is looked up by its exact name.
-    With -IfExists Supersede, the app that the new one supersedes.
+    Id of the Intune app to update (for example the previous version of this application), whatever its name, its devices
+    or its kind of user. Its content and settings come from this package, and what -IfExists Update keeps is kept.
+    With -IfExists Supersede, the app that the new one supersedes. Not with CreateNew or Fail.
 
 .PARAMETER Force
     Does not ask for confirmation. With -IfExists Ask, an existing app then stops the script.

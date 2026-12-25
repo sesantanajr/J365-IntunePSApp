@@ -54,10 +54,11 @@ An update is often meant for every device that *has* the application, and nobody
 
 The application is found by what the package already knows, whatever the installed version:
 
-- the names of the removal and of the detection, in the 64-bit and 32-bit views (and in the user's own for a `User` package);
+- the names of the removal and of the detection, in the 64-bit and 32-bit views of the computer; a `User` package looks only at what is installed for its user, because it leaves a copy of the computer alone;
 - the MSI product code, and the upgrade family when the MSI declares a major upgrade;
 - the file of a detection by file;
-- the copies installed for the users who are signed in, when the package removes them.
+- the copies installed for the users who are signed in, when the package removes them;
+- the note of an update that started and did not finish. The old version is removed before the new one is installed: when that installation fails, the device no longer has the application, and without the note (`SOFTWARE\J365\IntunePSApp\PendingUpdates`, one value per application) it would show *Not applicable* from then on. With it, Intune tries again.
 
 Publishing sends the rule. To add it by hand in the admin center: **Requirements › Configure additional requirement rules › Script**:
 

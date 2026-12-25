@@ -44,9 +44,9 @@ Um download interrompido continua de onde parou, o SHA-256 é calculado enquanto
 
 ## Nada do que Você Fazia se Perde (Novidade na 3.2.0)
 
-- **Rascunho de recuperação:** enquanto o pacote aberto tem alterações que não existem em nenhum outro lugar, uma cópia é guardada a cada 20 segundos. Depois de uma queda de energia ou de um travamento, a próxima abertura oferece *Continuar*, *Descartar as alterações* ou *Perguntar depois*.
-- **Sair do Windows e suspensão:** durante uma geração, um lote ou uma publicação, o Windows mostra o que o aplicativo está esperando antes de encerrar a sessão, e o computador não é suspenso sozinho enquanto o trabalho roda.
-- **Uma janela só:** um projeto ou instalador aberto com o aplicativo já em execução abre nessa mesma janela.
+- **Rascunho de recuperação:** enquanto o pacote aberto tem alterações que não existem em nenhum outro lugar, uma cópia é guardada a cada 20 segundos. Depois de uma queda de energia ou de um travamento, a próxima abertura oferece *Continuar*, *Descartar as alterações* ou *Perguntar depois*; abrir o próprio projeto oferece o rascunho dele. Quando o projeto foi salvo de novo depois dessas alterações, a pergunta diz isso, e elas abrem como um pacote à parte: o projeto mais novo nunca é substituído.
+- **Sair do Windows e suspensão:** durante uma geração, um lote, uma publicação ou a exclusão de um pacote, o Windows mostra o que o aplicativo está esperando antes de encerrar a sessão, e o computador não é suspenso sozinho enquanto o trabalho roda.
+- **Uma janela só:** um projeto, um kit ou um instalador aberto com o aplicativo já em execução abre nessa mesma janela. Enquanto essa janela trabalha em algo ou tem uma pergunta aberta, ela só avisa qual é o arquivo, para que nada mude no meio do trabalho.
 - **Configurações:** um `config.json` ocupado por outro programa por um instante (antivírus, sincronização de arquivos) é lido quando fica livre. Se não puder ser lido de jeito nenhum, o aplicativo avisa, trabalha com os valores padrão e mantém o conteúdo do arquivo.
 
 ## Atualização Automática

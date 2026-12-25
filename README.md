@@ -260,9 +260,10 @@ The application is a program with a window, so PowerShell does not wait for it o
 - **Complete assignments:** start, deadline (on the clock of each device or in UTC), assignment filter, excluded group and the automatic update of who installed the earlier version from the Company Portal, plus the time Intune gives the installation (up to 1440 minutes) and the free disk space it requires.
 - **One order of versions everywhere:** an application that registers `1.2.3 (64-bit)` or `5.0 (Build 1234)` is no longer reported as not detected (`0x87D1041C`), and a name that carries the version (`HeavyLoad V4.0`) finds the next one.
 - **Publishing that does what it says:** superseding no longer overwrites the earlier app in Windows PowerShell 5.1, a misspelled target no longer reaches *all users*, and a line that falls after the upload no longer throws the upload away.
+- **What you changed in Intune stays:** updating an app keeps the name, the description, the return codes and the requirements someone changed in the admin center, and says which. The x64 package never takes the place of the ARM64 app, nor a package the place of an app in another tenant.
 - **Ready-made actions keep the result of the installer:** its exit code and the restart it asked for reach Intune, `return` in a PowerShell action ends that script only, and *delete* refuses drives, Windows folders, profiles and keys such as `HKLM\SOFTWARE`.
-- **A command line that refuses what it does not know** instead of ignoring it, with `--status` (devices, failures and what each code means, as JSON) and a help that explains one option per line.
-- **Nothing is lost on the way:** downloads go on from where they stopped, the open package comes back after a power cut, Windows warns before a sign-out in the middle of a publication, and every control has a name for screen readers.
+- **A command line that refuses what it does not know**, what is repeated and what would have no effect, instead of ignoring it, with `--status` (devices, failures and what each code means, as JSON) and a help that explains one option per line.
+- **Nothing is lost on the way:** downloads go on from where they stopped, the open package comes back after a power cut, Windows warns before a sign-out in the middle of a publication, and every control, row and card has a name for screen readers.
 
 The whole list is in the [changelog](CHANGELOG.md).
 

@@ -171,7 +171,6 @@ namespace J365.IntunePSApp.Core
                 ["grant_type"] = "refresh_token", ["client_id"] = clientId, ["refresh_token"] = refreshToken, ["scope"] = scopes
             }, ct);
 
-        /// <summary>Token endpoint of a tenant (also the audience of a client assertion).</summary>
         /// <summary>
         /// The id of the tenant a domain belongs to, as the sign-in service tells anyone; empty when the domain has none or no
         /// answer arrives. An id is answered as it is.
@@ -192,6 +191,7 @@ namespace J365.IntunePSApp.Core
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException) { return ""; }
         }
 
+        /// <summary>Token endpoint of a tenant (also the audience of a client assertion).</summary>
         public static string TokenUrl(string tenant) => $"{LoginUrl}/{Uri.EscapeDataString(tenant)}/oauth2/v2.0/token";
 
         /// <summary>

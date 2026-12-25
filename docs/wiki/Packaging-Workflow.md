@@ -72,9 +72,10 @@ The visual editor guides every Win32 package through **8 structured steps**, tra
 ## Saving, Closing and Recovering
 
 - Closing the window or opening another package asks about what was not saved. Changing the page asks nothing: what was typed, in the package and in Settings, is still there when you come back.
-- After a power cut or a crash, the next start offers the open package back as a **recovery draft**, at most 20 seconds behind.
+- After a power cut or a crash, the next start offers the open package back as a **recovery draft**, at most 20 seconds behind. A draft older than its project is told as that, and opens as a package of its own.
+- Closing the window while a package is being generated asks first, and what was not saved is offered at the next start.
 - A file that is not a project of the application is refused (another JSON would be replaced by the next `Ctrl+S`), and a batch kit opens in the catalog.
-- A logo, an installer or an output folder on a server that does not answer no longer stops the window: the check runs aside and can be cancelled.
+- A logo, an installer, a project, a kit or an output folder on a server that does not answer no longer stops the window: the file is read aside, and a long reading can be cancelled.
 
 ---
 

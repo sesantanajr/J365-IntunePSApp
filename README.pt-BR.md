@@ -260,9 +260,10 @@ A 3.2.0 é a maior atualização até agora. Metade dela é alcance novo; a outr
 - **Atribuição completa:** início, prazo (na hora de cada dispositivo ou em UTC), filtro de atribuição, grupo excluído e atualização automática de quem instalou a versão anterior pelo Portal da Empresa, além do tempo que o Intune dá à instalação (até 1440 minutos) e do espaço livre em disco que ele exige.
 - **Uma só ordem de versões:** um aplicativo que se registra como `1.2.3 (64-bit)` ou `5.0 (Build 1234)` não é mais relatado como não detectado (`0x87D1041C`), e um nome que carrega a versão (`HeavyLoad V4.0`) encontra a próxima.
 - **Publicação que faz o que diz:** substituir não sobrescreve mais o app anterior no Windows PowerShell 5.1, um destino escrito errado não chega mais a *todos os usuários* e uma queda da rede depois do envio não joga mais o envio fora.
+- **O que você mudou no Intune fica:** atualizar um app mantém o nome, a descrição, os códigos de retorno e os requisitos que alguém alterou no centro de administração, e diz quais. O pacote x64 nunca toma o lugar do app ARM64, nem um pacote o lugar de um app em outro tenant.
 - **Ações prontas que preservam o resultado do instalador:** o código de saída dele e o reinício que ele pediu chegam ao Intune, um `return` em uma ação PowerShell encerra só aquele script, e *excluir* recusa unidades, pastas do Windows, perfis e chaves como `HKLM\SOFTWARE`.
-- **Uma linha de comando que recusa o que não conhece** em vez de ignorar, com `--status` (dispositivos, falhas e o significado de cada código, em JSON) e uma ajuda com uma opção por linha.
-- **Nada se perde no caminho:** os downloads continuam de onde pararam, o pacote aberto volta depois de uma queda de energia, o Windows avisa antes de encerrar a sessão no meio de uma publicação, e todos os controles têm nome para o leitor de tela.
+- **Uma linha de comando que recusa o que não conhece**, o que está repetido e o que não teria efeito, em vez de ignorar, com `--status` (dispositivos, falhas e o significado de cada código, em JSON) e uma ajuda com uma opção por linha.
+- **Nada se perde no caminho:** os downloads continuam de onde pararam, o pacote aberto volta depois de uma queda de energia, o Windows avisa antes de encerrar a sessão no meio de uma publicação, e cada controle, linha e cartão tem nome para o leitor de tela.
 
 A lista completa está no [changelog](CHANGELOG.md).
 

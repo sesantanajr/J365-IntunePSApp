@@ -42,7 +42,10 @@ When onboarding a new tenant or refreshing standard workstation software, **Batc
 
 The earlier package stays in the folder. A new version that is **not like the earlier one** is skipped with the reason and opens in the editor, where you decide: it comes in another format, only for another kind of user, or with a name in Windows that the detection of the package would never find. When the database suggests silent switches that the package does not have, the package keeps its own and says so.
 
-**With the publication on**, the app that the earlier package became is updated or superseded **by its ID**, whatever it is called in Intune now; an app deleted from Intune is looked up by name. An updated app keeps its assignments: the assignment of the window is for the apps that are created. A package published in another tenant is generated and not published.
+**With the publication on**, the app that the earlier package became is updated or superseded **by its ID**, whatever it is called in Intune now; an app deleted from Intune is looked up by name. An updated app keeps its assignments and [what was changed in the admin center](Publishing-to-Intune-and-Supersedence.md#what-an-update-keeps-320): the assignment of the window is for the apps that are created.
+
+- **A package never changes tenant by itself.** One published in another tenant, or in one that cannot be confirmed, is generated and not published. Connect to its tenant, or publish it from *My packages*.
+- **An update that was generated and not published** (the network, a refusal of Intune, a cancel) remembers which app it belongs to. Publish it from *My packages*, or let the next `--update-packages ... --publish` do it: it is not generated again.
 
 On the command line, and in a scheduled task:
 
@@ -54,7 +57,7 @@ J365.IntunePSApp.exe --update-packages all --check | Out-Host
 J365.IntunePSApp.exe --update-packages all --publish --if-exists Supersede --assign required --group 00000000-0000-0000-0000-000000000000 | Out-Host
 ```
 
-The exit code is `0` when everything was updated, `1` when a package was skipped or failed (its line says why) and `2` for a call that is not right.
+The exit code is `0` when everything was updated, `1` when a package was skipped, failed or is not in Intune as asked (its line says why) and `2` for a call that is not right.
 
 ## Reusable Batch Kits (`.j365batch.json`)
 
@@ -97,7 +100,7 @@ The other fields a kit understands:
 | `FilterId`, `FilterMode` *(3.2.0)* | ID of the assignment filter; `include` or `exclude` |
 | `AutoUpdate` *(3.2.0)* | `true` updates by itself who installed the earlier version from the Company Portal |
 
-A start and a deadline belong to one publication, so a kit does not keep them: type them in the window, or use `--available-time` and `--deadline`. Since 3.2.0 a value that does not exist (`"AssignTo": "Grupo"`) stops the kit and shows the choices. Before, it assigned the applications to **all users**.
+A start and a deadline belong to one publication, so a kit does not keep them: type them in the window, or use `--available-time` and `--deadline`. Since 3.2.0 a value that does not exist (`"AssignTo": "Grupo"`) stops the kit and shows the choices, and so does a field that does not exist (`"ExcludeGroup"`: *Did you mean "ExcludeGroupId"?*). Before, the first assigned the applications to **all users** and the second was ignored, with the excluded group receiving them too. For a note of your own, start the name with `_`, `$` or `/`: `"_note": "Approved by the service desk"`.
 
 Run from PowerShell or a scheduled task:
 

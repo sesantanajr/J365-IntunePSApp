@@ -31,6 +31,12 @@ Ative **Instalar só onde o app já existe (apenas atualizar)** na etapa 5 (`--u
 ### Como manter todos os meus pacotes atualizados?
 **Meus pacotes** mostra quais têm uma versão mais nova, e o **Atualizar todos** *(3.2.0)* gera e publica todos de uma vez, cada um com as próprias mensagens, ações, parâmetros e detecção. O mesmo roda sem janela com `--update-packages all`, que serve para uma tarefa agendada ([capítulo 10](Linha-de-Comando-e-Automacao.md)). Uma versão que já não é como a anterior (outro formato, outro nome no Windows) é pulada com o motivo, em vez de ser empacotada errado.
 
+### Uma atualização apaga o que eu mudei no centro de administração do Intune?
+Desde a *3.2.0*, não. A publicação compara o app com o que a última feita neste computador pediu: o nome, a descrição, os códigos de retorno, os requisitos e os outros ajustes que uma pessoa mudou desde então ficam, e a saída diz quais são. O que o próprio pacote mudou vai para o app ([capítulo 8](Publicacao-no-Intune-e-Substituicao.md#o-que-uma-atualização-mantém-320)).
+
+### Tenho no Intune a edição x64 e a ARM64 do mesmo aplicativo. Qual delas é atualizada?
+A que é para os mesmos dispositivos do pacote *(3.2.0)*. A outra é informada e fica como está, e o mesmo vale para a edição do computador inteiro ao lado da de cada usuário. Na janela de publicação, as outras vêm por último, dizendo para quem são, e nunca vêm selecionadas.
+
 ### A instalação pode esperar a noite ou uma janela de manutenção?
 Pode *(3.2.0)*. Em uma atribuição obrigatória, o **prazo** é quando o Intune instala: o conteúdo é baixado antes, e a instalação acontece nessa hora, no relógio de cada dispositivo ou em UTC. O **início** é quando o app fica disponível. Os dois são opcionais.
 
@@ -39,6 +45,7 @@ Eles continuam funcionando, e um `project.json` de qualquer versão anterior abr
 - O Intune mostra `0x87D1041C` (não detectado) para um aplicativo que está instalado.
 - O pacote tem uma ação que inicia um programa, e o instalador pede um reinício (`3010`) ou uma dependência já está instalada (`1638`): o resultado da ação tomava o lugar do resultado do instalador.
 - Uma ação *Script PowerShell* usa `return`: as ações seguintes e a marca do pacote eram puladas.
+- O pacote instala um MSI, e o *Status no Intune* mostra `60001` em dispositivos onde o Windows Installer ficou ocupado com outra coisa por muito tempo.
 - Os scripts são assinados e o servidor de carimbo de data/hora não estava acessível quando o pacote foi gerado.
 
 ### Como forçar a reinstalação onde um pacote anterior do J365 já instalou o aplicativo?

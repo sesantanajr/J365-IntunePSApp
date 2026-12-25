@@ -31,6 +31,12 @@ Turn on **Install only where the app already exists (update only)** on step 5 (`
 ### How do I keep all my packages up to date?
 **My packages** shows which packages have a newer version, and **Update all** *(3.2.0)* generates and publishes them at once, each with its own messages, actions, switches, and detection. The same runs without a window with `--update-packages all`, which fits a scheduled task ([chapter 10](CLI-and-Automation.md)). A version that is no longer like the earlier one (another format, another name in Windows) is skipped with the reason instead of being packaged wrong.
 
+### Does an update erase what I changed in the Intune admin center?
+Not since *3.2.0*. The publication compares the app with what the last one from this computer asked for: the name, the description, the return codes, the requirements, and the other settings that a person changed since stay, and the output names them. What the package itself changed goes to the app ([chapter 8](Publishing-to-Intune-and-Supersedence.md#what-an-update-keeps-320)).
+
+### I have the x64 and the ARM64 edition of the same application in Intune. Which one is updated?
+The one for the same devices as the package *(3.2.0)*. The other is named and left as it is, and the same goes for the edition of the whole computer beside the one of each user. In the publication window the others come last, with what they are for, and are never selected by themselves.
+
 ### Can the installation wait for the night, or for a maintenance window?
 Yes *(3.2.0)*. In a required assignment, the **deadline** is when Intune installs: the content is downloaded before, and the installation happens at that time, on the clock of each device or in UTC. The **start** is when the app becomes available. Both are optional.
 
@@ -39,6 +45,7 @@ They keep working, and a `project.json` of any earlier version opens as it was. 
 - Intune reports `0x87D1041C` (not detected) for an application that is installed.
 - The package has an action that starts a program, and the installer asks for a restart (`3010`) or a dependency is already there (`1638`): the result of the action replaced that of the installer.
 - An action *PowerShell script* uses `return`: the actions after it and the package mark were skipped.
+- The package installs an MSI, and *Status in Intune* shows `60001` on devices where Windows Installer was busy with something else for a long time.
 - The scripts are signed and the timestamp server was not reachable when the package was generated.
 
 ### How do I force Intune to reinstall a package on devices that already received an earlier J365 package?

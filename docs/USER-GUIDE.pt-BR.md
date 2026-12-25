@@ -46,9 +46,9 @@ De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app
 - Avisos aparecem aqui quando algo pede atenção: uma versão nova do aplicativo, um toolkit mais novo, pacotes cujo aplicativo tem versão mais nova no banco de dados (o [**Atualizar todos**](#atualize-todos-os-pacotes-de-uma-vez) fica a um clique).
 - **Pacotes recentes** reabre o seu último trabalho.
 
-**Nada do que você estava fazendo se perde** (3.2.0). Enquanto um pacote tem alterações não salvas, uma cópia é guardada a cada 20 segundos; depois de sair do Windows, de uma queda de energia ou de uma falha, a próxima abertura pergunta se você quer continuar de onde parou. Enquanto um pacote é gerado, baixado ou publicado, o computador não entra em suspensão sozinho, e o Windows mostra o que está em andamento quando você pede para sair. Abrir um projeto, um kit ou um instalador com o aplicativo já aberto usa essa mesma janela.
+**Nada do que você estava fazendo se perde** (3.2.0). Enquanto um pacote tem alterações não salvas, uma cópia é guardada a cada 20 segundos; depois de sair do Windows, de uma queda de energia ou de uma falha, a próxima abertura pergunta se você quer continuar de onde parou (e avisa quando o projeto foi salvo de novo depois disso). Enquanto um pacote é gerado, baixado ou publicado, o computador não entra em suspensão sozinho, e o Windows mostra o que está em andamento quando você pede para sair. Abrir um projeto, um kit ou um instalador com o aplicativo já aberto usa essa mesma janela.
 
-Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote aberto, ou lê a lista de novo em *Meus pacotes*. Todo controle funciona pelo teclado e tem um nome para leitores de tela (3.2.0).
+Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote aberto, ou lê a lista de novo em *Meus pacotes*. Todo controle funciona pelo teclado, e cada controle, linha e cartão tem um nome para leitores de tela (3.2.0).
 
 ## 3. Encontre um aplicativo no catálogo
 
@@ -199,6 +199,8 @@ Quando algo falha, a janela diz o motivo e o que fazer (função não ativa no P
 
 - **Se já existir um app com este nome**: *Perguntar* lista os apps do tenant com esse nome. Escolha **atualizar** um deles (ele mantém as atribuições e recebe o conteúdo novo de uma vez), publicar um **app novo que substitui** a versão anterior (novidade da 2.8) ou criar outro app. Só um app com exatamente este nome vem pré-selecionado.
 - **Um app do mesmo produto com outro nome** também aparece na lista: a partir da 3.0.6 a marca do pacote vai nas observações do app no Intune. Criar outro app pede confirmação, porque dois apps do mesmo produto atribuídos aos mesmos dispositivos disputam o Windows Installer e um satisfaz a detecção do outro.
+- **O mesmo aplicativo para outros dispositivos ou usuários** (a edição ARM64 ao lado da x64, a de cada usuário ao lado da do computador inteiro) vem por último na lista, dizendo para quem é, e nunca vem selecionado: atualizá-lo com este pacote o tiraria dos dispositivos dele (3.2.0).
+- **O que foi alterado no centro de administração fica** quando um app é atualizado: textos, códigos de retorno, requisitos e outros, cada um informado na saída (3.2.0; [a lista](INTUNE-PUBLISH.md#o-que-uma-atualização-mantém-320)).
 - **Atribuição**: nenhuma (atribua depois no Intune — recomendado), *disponível*, *obrigatória* ou *desinstalar*, para um grupo, todos os usuários ou todos os dispositivos, com opção de **grupo de exclusão do Entra ID**, **início, prazo e filtro** ([abaixo](#quando-e-para-quais-dispositivos)) e **prioridade de Otimização de Entrega** (`notConfigured` ou `foreground`). Uma atribuição *obrigatória* ou de *desinstalação* para todos os usuários ou todos os dispositivos pede confirmação.
 - **Um pacote mais antigo por cima de um app mais novo** pergunta antes (3.2.0): publicá-lo levaria todos os dispositivos da atribuição de volta para a versão mais antiga.
 - **Opções avançadas**: **Executar numa janela do PowerShell**, ou **Copiar comando** para executar o `Publish-ToIntune.ps1` você mesmo (ele funciona também sem o aplicativo).
@@ -270,10 +272,10 @@ Um projeto que não pode ser lido aparece na lista com o motivo, e a atualizaç�
 
 1. Em *Meus pacotes* (ou no aviso do *Início*), escolha **Atualizar todos**. A lista mostra cada pacote com a versão dele e a nova.
 2. **Cada pacote fica como você deixou**: mensagens, ações, visual, parâmetros, detecção e desinstalação vêm do pacote anterior, que continua na pasta. Só mudam o instalador e a versão.
-3. Com *Publicar cada pacote no Intune*, o app publicado antes é atualizado, ou substituído, **pelo ID dele**, mesmo que o nome tenha mudado no Intune.
+3. Com *Publicar cada pacote no Intune*, o app publicado antes é atualizado, ou substituído, **pelo ID dele**, mesmo que o nome tenha mudado no Intune. Um pacote publicado em outro tenant é gerado e não é publicado.
 4. Uma versão nova diferente da anterior (outro formato, outro nome em *Aplicativos instalados*, só para outro tipo de usuário) é **pulada com o motivo**: abra no editor e decida.
 
-O mesmo sem janela, para uma tarefa agendada: `--update-packages` ([12. Linha de comando](#12-linha-de-comando)).
+O mesmo sem janela, para uma tarefa agendada: `--update-packages` ([12. Linha de comando](#12-linha-de-comando)). Com `--publish`, ele também publica as versões novas que uma execução anterior gerou e não conseguiu publicar.
 
 ## 10. Configurações
 
@@ -337,7 +339,7 @@ J365.IntunePSApp.exe --version | --help
 
 O `--batch` aceita IDs do winget e IDs de produto da Microsoft Store. O `--publish` usa a conexão deste computador (o certificado é a escolha natural para execuções agendadas).
 
-No PowerShell, termine a linha com `| Out-Host`: o PowerShell não espera um programa que tem janela, e só então o `$LASTEXITCODE` é o do aplicativo. Uma opção que não existe, que o comando não usa ou que está sem valor para o comando com o código de saída `2` (3.2.0). Todos os comandos, os códigos de saída e exemplos: [wiki, capítulo 10](wiki/Linha-de-Comando-e-Automacao.md).
+No PowerShell, termine a linha com `| Out-Host`: o PowerShell não espera um programa que tem janela, e só então o `$LASTEXITCODE` é o do aplicativo. Um comando ou uma opção que não existe, foi repetida, está sem valor ou não teria efeito termina com o código de saída `2` antes de começar (3.2.0); `1` quer dizer que algo do que foi pedido não foi feito, e a linha dele diz o motivo. Todos os comandos, os códigos de saída e exemplos: [wiki, capítulo 10](wiki/Linha-de-Comando-e-Automacao.md).
 
 ## 13. Logs e solução de problemas
 
@@ -350,7 +352,7 @@ No PowerShell, termine a linha com `| Out-Host`: o PowerShell não espera um pro
 | Sintoma | O que fazer |
 | --- | --- |
 | O Windows bloqueia o executável | SmartScreen: *Mais informações > Executar assim mesmo*. Controle Inteligente de Aplicativos / App Control: veja o [SIGNING.md](SIGNING.md). |
-| Falha **0x8007EA61** (60001) | Erro no script do pacote: o log do pacote no dispositivo diz a causa. Pacotes gerados a partir da 3.0.6 informam a remoção que falhou com **69001** e a desinstalação que deixou o app com **69002**; o *Status no Intune* explica cada código. |
+| Falha **0x8007EA61** (60001) | Erro no script do pacote: o log do pacote no dispositivo diz a causa. Pacotes gerados a partir da 3.0.6 informam a remoção que falhou com **69001** e a desinstalação que deixou o app com **69002**; desde a 3.2.0, um MSI que esperou demais pelo Windows Installer termina com **1618**, e o Intune tenta de novo. O *Status no Intune* explica cada código. |
 | Falha **0x80070002** | O instalador terminou com o código 2 (o Intune mostra "arquivo não encontrado"). Se o log do pacote existe no dispositivo, o código veio do instalador; se não, o Intune não conseguiu iniciar o pacote (antivírus, conteúdo incompleto). A partir da 3.0.6, um instalador que falha com o Windows Installer ocupado termina com **1618** e o Intune tenta de novo em 5 minutos. |
 | Dois apps do mesmo produto no Intune | Eles instalam ao mesmo tempo, disputam o Windows Installer e um satisfaz a detecção do outro (e, com *Reinstalar também onde o app já está instalado*, reinstalam um depois do outro). Atualize ou substitua um deles, ou atribua só um. |
 | "Não foi possível baixar o instalador" (HTTP 404) ou *Link indisponível* | O fabricante tirou o arquivo do link registrado no winget. O aplicativo oferece abrir o site do fabricante: baixe o instalador e arraste-o em **Novo pacote** (a análise confere a assinatura e o banco de dados completa os parâmetros). A próxima atualização do banco de dados usa uma versão cujo link funciona, quando existe. |

@@ -72,9 +72,10 @@ O editor visual conduz cada pacote Win32 por **8 etapas claras**, monitorando qu
 ## Salvar, Fechar e Recuperar
 
 - Fechar a janela ou abrir outro pacote pergunta sobre o que não foi salvo. Mudar de página não pergunta nada: o que foi digitado, no pacote e nas Configurações, continua lá na volta.
-- Depois de uma queda de energia ou de um travamento, a próxima abertura oferece o pacote aberto de volta como **rascunho de recuperação**, com no máximo 20 segundos de atraso.
+- Depois de uma queda de energia ou de um travamento, a próxima abertura oferece o pacote aberto de volta como **rascunho de recuperação**, com no máximo 20 segundos de atraso. Um rascunho mais antigo que o projeto dele é apresentado como tal e abre como um pacote à parte.
+- Fechar a janela enquanto um pacote é gerado pergunta antes, e o que não foi salvo é oferecido na próxima abertura.
 - Um arquivo que não é um projeto do aplicativo é recusado (outro JSON seria substituído pelo próximo `Ctrl+S`), e um kit de lote abre no catálogo.
-- Um logo, um instalador ou uma pasta de saída em um servidor que não responde não trava mais a janela: a verificação roda à parte e pode ser cancelada.
+- Um logo, um instalador, um projeto, um kit ou uma pasta de saída em um servidor que não responde não trava mais a janela: o arquivo é lido à parte, e uma leitura longa pode ser cancelada.
 
 ---
 

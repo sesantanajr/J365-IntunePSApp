@@ -23,7 +23,11 @@
    J365.IntunePSApp.exe --audit "C:\Packages" | Out-Host
    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
    ```
-2. **An option that does not exist stops the command** *(3.2.0)*. An unknown option, one that the command does not use or one without its value ends with exit code `2`, and the message suggests the right one. Before, it was ignored, and a misspelled `--assign-to` could reach everyone.
+2. **What is not right stops the command before it starts** *(3.2.0)*, with exit code `2` and a message that suggests the right spelling. Before, it was ignored, and a misspelled `--assign-to` could reach everyone:
+   - a command or an option that does not exist (`--bacth` → *Did you mean --batch?*), one the command does not use, or one without its value;
+   - the same option twice: only one of them would count;
+   - an option without effect: `--filter-mode` without a filter, `--supersedence` without `--if-exists Supersede`, an option of the publication without `--publish`, a group without `--assign`.
+3. **The exit code says whether everything was done.** `0`: everything that was asked for. `1`: something was not, and its line says why. `2`: nothing was started. The table of each command, below, has the exceptions.
 
 The names of earlier documents are accepted: `--output` (now `--out`), `--reinstall-mark` (`--reinstall`) and `--remove-previous any|older|none` (`--existing RemoveAll|KeepNewer|InstallOver`).
 
@@ -74,14 +78,16 @@ Or using a saved kit file:
 J365.IntunePSApp.exe --batch "@Workstation-Kit.j365batch.json" --out "C:\Packages" | Out-Host
 ```
 
+What is written on the command line wins over the kit. A field of the kit that does not exist stops the command, with the closest name ([chapter 7](Batch-Packaging-and-Kits.md)).
+
 It takes the options of a package (above) and, with `--publish`, those of the publication:
 
 | Option | Values |
 | --- | --- |
 | `--if-exists` | `Update` (default), `Supersede`, `CreateNew` or `Fail` |
-| `--supersedence` | `Update` (default) or `Replace` |
+| `--supersedence` | With `Supersede`: `Update` (default) or `Replace` |
 | `--assign` | `none` (default), `available`, `required` or `uninstall` |
-| `--assign-to` | `AllUsers`, `AllDevices` or `Group` |
+| `--assign-to` | `AllUsers` (default), `AllDevices` or `Group` |
 | `--group` | Object ID of the group; it already means `--assign-to Group` |
 | `--exclude-group` *(3.2.0)* | Object ID of the group left out |
 | `--available-time`, `--deadline` *(3.2.0)* | `"yyyy-MM-dd HH:mm"`, on the clock of each device |
@@ -89,7 +95,7 @@ It takes the options of a package (above) and, with `--publish`, those of the pu
 | `--filter`, `--filter-mode` *(3.2.0)* | ID of an assignment filter; `include` (default) or `exclude` |
 | `--auto-update` *(3.2.0)* | With `available` and `Supersede`: updates by itself who installed the earlier version from the Company Portal |
 
-Exit codes: `0` every package was generated (and published), `1` one of them was not (its line says why), `2` a call that is not right.
+Exit codes: `0` every package was generated (and published), `1` one of them was not, or was published without the supersedence or the assignment that was asked for (its line says why), `2` a call or a kit that is not right.
 
 ### 4. Update the Packages Already Made (`--update-packages`) — *New in 3.2.0*
 Generates the new version of the packages of the output folder that have one in the database, each with its own customisations ([chapter 7](Batch-Packaging-and-Kits.md)). It takes `all` or the winget IDs, `--out`, `--native` and the publication options above:
@@ -98,7 +104,11 @@ Generates the new version of the packages of the output folder that have one in 
 J365.IntunePSApp.exe --update-packages "7zip.7zip,Google.Chrome" --out "C:\Packages" --publish --if-exists Update | Out-Host
 ```
 
-Exit codes: `0` nothing was left to update, `1` a package was skipped or failed, `2` a call that is not right. With `--check` it only lists what is behind, as JSON (`Id`, `Name`, `Version`, `LatestVersion`, `Architecture`, `Folder`, `Published`), and ends with `10` when there is any. A script for a weekly scheduled task, with the user whose Windows account has the connection to Intune:
+- **Each package goes only to its own tenant.** One that was published in another tenant, or in one that cannot be confirmed, is generated and not published, and its line says so.
+- **What was left behind is published next time.** A new version that an earlier run generated and could not publish (the network, a refusal of Intune, a cancel) is published by the next `--publish`, without being generated again.
+- **`--check`** only lists what is behind, as JSON (`Id`, `Name`, `Version`, `LatestVersion`, `Architecture`, `Folder`, `Published`, `AwaitsPublication`), and ends with `10` when there is any. With `--publish` the list also has the packages that only wait for the publication.
+
+Exit codes: `0` nothing was left to do, `1` a package was skipped, failed or is not in Intune as asked, `2` a call that is not right. A script for a weekly scheduled task, with the user whose Windows account has the connection to Intune:
 
 ```powershell
 $app = 'C:\J365\J365.IntunePSApp.exe'
@@ -108,7 +118,7 @@ exit $LASTEXITCODE
 ```
 
 ### 5. Follow a Published App (`--status`) — *New in 3.2.0*
-What Intune says about an app, as JSON: assignments, supersedence, the count of devices, and each failure with what its code means. It takes a package folder, a `project.json` or the ID of the app in Intune:
+What Intune says about an app, as JSON: assignments (with the filter, the start and the deadline, on the clock of each device or in UTC), supersedence, the count of devices, and each failure with what its code means. It takes a package folder, a `project.json` or the ID of the app in Intune:
 
 ```powershell
 J365.IntunePSApp.exe --status "C:\Packages\7-Zip_26.00" --out "C:\Temp\status.json" | Out-Host

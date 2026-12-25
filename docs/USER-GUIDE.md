@@ -46,9 +46,9 @@ From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32
 - Notices appear here when something needs attention: a new version of the application, a newer toolkit, packages whose application has a newer version in the database ([**Update all**](#update-every-package-at-once) is one click away).
 - **Recent packages** reopens your last work.
 
-**Nothing you were doing is lost** (3.2.0). While a package has changes that were not saved, a copy is kept aside every 20 seconds; after a sign-out, a power cut or a failure the next start asks whether to continue where you stopped. While a package is generated, downloaded or published the computer does not go to sleep by itself, and Windows shows what is in progress when it is asked to sign out. Opening a project, a kit or an installer while the application is already open opens it in that window.
+**Nothing you were doing is lost** (3.2.0). While a package has changes that were not saved, a copy is kept aside every 20 seconds; after a sign-out, a power cut or a failure the next start asks whether to continue where you stopped (and says so when the project was saved again since). While a package is generated, downloaded or published the computer does not go to sleep by itself, and Windows shows what is in progress when it is asked to sign out. Opening a project, a kit or an installer while the application is already open opens it in that window.
 
-Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog · **Ctrl+N** new package · **Ctrl+O** open a project · **Ctrl+S** save · **Ctrl+Shift+S** save as · **F5** generate the open package, or read the list again in *My packages*. Every control works from the keyboard and has a name for screen readers (3.2.0).
+Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog · **Ctrl+N** new package · **Ctrl+O** open a project · **Ctrl+S** save · **Ctrl+Shift+S** save as · **F5** generate the open package, or read the list again in *My packages*. Every control works from the keyboard, and every control, row and card has a name for screen readers (3.2.0).
 
 ## 3. Find an application in the catalog
 
@@ -199,6 +199,8 @@ When something fails, the window says why and what to do (role not active in PIM
 
 - **If an app with this name already exists**: *Ask* lists the apps of the tenant named like this one. Choose to **update** one of them (it keeps its assignments and gets the new content at once), to publish a **new app that supersedes** the earlier version (new in 2.8), or to create another app. Only an app with exactly this name is preselected.
 - **An app of the same product under another name** is in the list too: since 3.0.6 the package mark goes into the notes of the app in Intune. Creating another app asks for confirmation, because two apps of the same product assigned to the same devices compete for Windows Installer and one satisfies the detection of the other.
+- **The same application for other devices or users** (the ARM64 edition beside the x64 one, the one of each user beside the one of the whole computer) comes last in the list, with what it is for, and is never selected by itself: updating it with this package would take it away from its devices (3.2.0).
+- **What was changed in the admin center stays** when an app is updated: texts, return codes, requirements and others, each one named in the output (3.2.0; [the list](INTUNE-PUBLISH.md#what-an-update-keeps-320)).
 - **Assignment**: none (assign it later in Intune — recommended), *available*, *required*, or *uninstall*, for a group, all users or all devices, with an optional **Entra ID exclusion group**, **start, deadline and filter** ([below](#when-and-for-which-devices)) and **Delivery Optimization priority** (`notConfigured` or `foreground`). A *required* or *uninstall* assignment to all users or all devices asks for confirmation.
 - **An older package over a newer app** asks first (3.2.0): publishing it would take every device of the assignment back to the older version.
 - **Advanced options**: **Run in a PowerShell window**, or **Copy command** to run `Publish-ToIntune.ps1` yourself (it works without the application too).
@@ -270,10 +272,10 @@ A project that cannot be read is listed with the reason, and the update is offer
 
 1. In *My packages* (or on the notice of *Home*), select **Update all**. The list shows each package with its version and the new one.
 2. **Each package stays as you left it**: messages, actions, branding, switches, detection and uninstall come from the earlier package, which stays in the folder. Only the installer and the version change.
-3. With *Publish each package to Intune*, the app published before is updated, or superseded, **by its ID**, even if its name changed in Intune.
+3. With *Publish each package to Intune*, the app published before is updated, or superseded, **by its ID**, even if its name changed in Intune. A package published in another tenant is generated and not published.
 4. A new version that is not like the earlier one (another format, another name in *Installed apps*, only for another kind of user) is **skipped with the reason**: open it in the editor and decide.
 
-The same without a window, for a scheduled task: `--update-packages` ([12. Command line](#12-command-line)).
+The same without a window, for a scheduled task: `--update-packages` ([12. Command line](#12-command-line)). With `--publish`, it also publishes the new versions that an earlier run generated and could not publish.
 
 ## 10. Settings
 
@@ -337,7 +339,7 @@ J365.IntunePSApp.exe --version | --help
 
 `--batch` accepts winget IDs and Microsoft Store product IDs. `--publish` uses the connection of this computer (the certificate is the natural choice for scheduled runs).
 
-In PowerShell, end the line with `| Out-Host`: PowerShell does not wait for a program that has a window, and only then is `$LASTEXITCODE` that of the application. An option that does not exist, that the command does not use or that has no value stops the command with the exit code `2` (3.2.0). Every command, its exit codes and examples: [wiki, chapter 10](wiki/CLI-and-Automation.md).
+In PowerShell, end the line with `| Out-Host`: PowerShell does not wait for a program that has a window, and only then is `$LASTEXITCODE` that of the application. A command or an option that does not exist, is given twice, has no value or would have no effect stops with the exit code `2` before anything starts (3.2.0); `1` means that something that was asked for was not done, and its line says why. Every command, its exit codes and examples: [wiki, chapter 10](wiki/CLI-and-Automation.md).
 
 ## 13. Logs and troubleshooting
 
@@ -350,7 +352,7 @@ In PowerShell, end the line with `| Out-Host`: PowerShell does not wait for a pr
 | Symptom | What to do |
 | --- | --- |
 | Windows blocks the executable | SmartScreen: *More info > Run anyway*. Smart App Control / App Control: see [SIGNING.md](SIGNING.md). |
-| Failure **0x8007EA61** (60001) | An error in the script of the package: its log on the device says why. Packages made since 3.0.6 report a failed removal with **69001** and an uninstallation that left the app with **69002**; *Status in Intune* explains each code. |
+| Failure **0x8007EA61** (60001) | An error in the script of the package: its log on the device says why. Packages made since 3.0.6 report a failed removal with **69001** and an uninstallation that left the app with **69002**; since 3.2.0 an MSI that waited too long for Windows Installer ends with **1618**, and Intune tries again. *Status in Intune* explains each code. |
 | Failure **0x80070002** | The setup ended with the code 2 (Intune shows "file not found"). When the log of the package exists on the device, the code came from the setup; when it does not, Intune could not start the package (antivirus, incomplete content). Since 3.0.6 a setup that fails while Windows Installer is busy ends with **1618** and Intune tries again in 5 minutes. |
 | Two apps of the same product in Intune | They install at the same time, compete for Windows Installer and one satisfies the detection of the other (and with *Reinstall also where the app is already installed* they reinstall one after the other). Update or supersede one of them, or assign only one. |
 | "Could not download the installer" (HTTP 404) or *Link unavailable* | The vendor took the file off the link registered in winget. The application offers the vendor's site: download the installer and drop it on **New package** (the analysis checks its signature and the database fills in the switches). The next update of the database uses a version whose link works, when there is one. |

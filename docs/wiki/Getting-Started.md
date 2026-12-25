@@ -44,9 +44,9 @@ An interrupted download goes on from where it stopped, its SHA-256 is computed w
 
 ## Nothing You Were Doing Is Lost (New in 3.2.0)
 
-- **Recovery draft:** while the package on the screen has changes that exist nowhere else, a copy is kept aside every 20 seconds. After a power cut or a crash, the next start offers *Continue*, *Discard the changes* or *Ask me later*.
-- **Signing out and sleep:** during a build, a batch or a publication, Windows shows what the application is waiting for before it ends the session, and the computer does not go to sleep by itself while the work runs.
-- **One window:** a project or an installer opened while the application is already open opens in that window.
+- **Recovery draft:** while the package on the screen has changes that exist nowhere else, a copy is kept aside every 20 seconds. After a power cut or a crash, the next start offers *Continue*, *Discard the changes* or *Ask me later*; opening the project itself offers its own draft. When the project was saved again after those changes, the question says so, and they open as a package of their own: the newer project is never replaced.
+- **Signing out and sleep:** during a build, a batch, a publication or the deletion of a package, Windows shows what the application is waiting for before it ends the session, and the computer does not go to sleep by itself while the work runs.
+- **One window:** a project, a kit or an installer opened while the application is already open opens in that window. While that window works on something or has a question open, it only names the file, so what it works on does not change under it.
 - **Settings:** a `config.json` held by another program for a moment (antivirus, file synchronisation) is read when it is free. If it cannot be read at all, the application says so, works with the default values and keeps what the file holds.
 
 ## Keeping Up to Date

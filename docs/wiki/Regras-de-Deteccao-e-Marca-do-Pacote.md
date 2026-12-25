@@ -54,10 +54,11 @@ Muitas vezes uma atualização é para todo dispositivo que *já tem* o aplicati
 
 O aplicativo é encontrado pelo que o pacote já sabe, seja qual for a versão instalada:
 
-- os nomes da remoção e da detecção, nas visões de 64 e 32 bits (e na do próprio usuário em um pacote `Usuário`);
+- os nomes da remoção e da detecção, nas visões de 64 e 32 bits do computador; um pacote `Usuário` olha só o que está instalado para o usuário dele, porque não mexe em uma cópia do computador;
 - o código do produto MSI, e a família de upgrade quando o MSI declara um major upgrade;
 - o arquivo de uma detecção por arquivo;
-- as cópias instaladas para os usuários conectados, quando o pacote as remove.
+- as cópias instaladas para os usuários conectados, quando o pacote as remove;
+- a anotação de uma atualização que começou e não terminou. A versão antiga é removida antes de a nova ser instalada: quando essa instalação falha, o dispositivo fica sem o aplicativo e, sem a anotação (`SOFTWARE\J365\IntunePSApp\PendingUpdates`, um valor por aplicativo), mostraria *Não aplicável* dali em diante. Com ela, o Intune tenta de novo.
 
 A publicação envia a regra. Para incluí-la à mão no centro de administração: **Requisitos › Configurar regras de requisito adicionais › Script**:
 

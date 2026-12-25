@@ -23,7 +23,11 @@ O `J365.IntunePSApp.exe` oferece uma interface completa de linha de comando para
    J365.IntunePSApp.exe --audit "C:\Pacotes" | Out-Host
    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
    ```
-2. **Uma opção que não existe para o comando** *(3.2.0)*. Uma opção desconhecida, uma que o comando não usa ou uma sem o valor dela termina com o código de saída `2`, e a mensagem sugere a correta. Antes ela era ignorada, e um `--assign-to` com erro de digitação podia chegar a todos.
+2. **O que está errado interrompe o comando antes de começar** *(3.2.0)*, com o código de saída `2` e uma mensagem que sugere a escrita correta. Antes era ignorado, e um `--assign-to` com erro de digitação podia chegar a todos:
+   - um comando ou uma opção que não existe (`--bacth` → *Você quis dizer --batch?*), uma que o comando não usa ou uma sem o valor dela;
+   - a mesma opção duas vezes: só uma delas valeria;
+   - uma opção sem efeito: `--filter-mode` sem um filtro, `--supersedence` sem `--if-exists Supersede`, uma opção da publicação sem `--publish`, um grupo sem `--assign`.
+3. **O código de saída diz se tudo foi feito.** `0`: tudo o que foi pedido. `1`: algo não foi, e a linha dele diz o motivo. `2`: nada foi iniciado. As exceções estão em cada comando, abaixo.
 
 Os nomes de documentos anteriores são aceitos: `--output` (agora `--out`), `--reinstall-mark` (`--reinstall`) e `--remove-previous any|older|none` (`--existing RemoveAll|KeepNewer|InstallOver`).
 
@@ -74,14 +78,16 @@ Ou a partir de um kit salvo:
 J365.IntunePSApp.exe --batch "@Kit-Estacao.j365batch.json" --out "C:\Pacotes" | Out-Host
 ```
 
+O que está na linha de comando vale mais que o kit. Um campo do kit que não existe interrompe o comando, com o nome mais parecido ([capítulo 7](Empacotamento-em-Lote-e-Kits.md)).
+
 Aceita as opções de um pacote (acima) e, com `--publish`, as da publicação:
 
 | Opção | Valores |
 | --- | --- |
 | `--if-exists` | `Update` (padrão), `Supersede`, `CreateNew` ou `Fail` |
-| `--supersedence` | `Update` (padrão) ou `Replace` |
+| `--supersedence` | Com `Supersede`: `Update` (padrão) ou `Replace` |
 | `--assign` | `none` (padrão), `available`, `required` ou `uninstall` |
-| `--assign-to` | `AllUsers`, `AllDevices` ou `Group` |
+| `--assign-to` | `AllUsers` (padrão), `AllDevices` ou `Group` |
 | `--group` | ID do objeto do grupo; já significa `--assign-to Group` |
 | `--exclude-group` *(3.2.0)* | ID do objeto do grupo que fica de fora |
 | `--available-time`, `--deadline` *(3.2.0)* | `"yyyy-MM-dd HH:mm"`, no relógio de cada dispositivo |
@@ -89,7 +95,7 @@ Aceita as opções de um pacote (acima) e, com `--publish`, as da publicação:
 | `--filter`, `--filter-mode` *(3.2.0)* | ID de um filtro de atribuição; `include` (padrão) ou `exclude` |
 | `--auto-update` *(3.2.0)* | Com `available` e `Supersede`: atualiza sozinho quem instalou a versão anterior pelo Portal da Empresa |
 
-Códigos de saída: `0` todos os pacotes foram gerados (e publicados), `1` algum não foi (a linha dele diz o motivo), `2` chamada incorreta.
+Códigos de saída: `0` todos os pacotes foram gerados (e publicados), `1` algum não foi, ou foi publicado sem a substituição ou a atribuição pedida (a linha dele diz o motivo), `2` chamada ou kit incorreto.
 
 ### 4. Atualizar os Pacotes já Feitos (`--update-packages`) — *Novo na 3.2.0*
 Gera a versão nova dos pacotes da pasta de saída que têm uma no banco de dados, cada um com as próprias personalizações ([capítulo 7](Empacotamento-em-Lote-e-Kits.md)). Aceita `all` ou os IDs do winget, `--out`, `--native` e as opções de publicação acima:
@@ -98,7 +104,11 @@ Gera a versão nova dos pacotes da pasta de saída que têm uma no banco de dado
 J365.IntunePSApp.exe --update-packages "7zip.7zip,Google.Chrome" --out "C:\Pacotes" --publish --if-exists Update | Out-Host
 ```
 
-Códigos de saída: `0` não sobrou nada para atualizar, `1` um pacote foi pulado ou falhou, `2` chamada incorreta. Com `--check` ele só lista o que está para trás, em JSON (`Id`, `Name`, `Version`, `LatestVersion`, `Architecture`, `Folder`, `Published`), e termina com `10` quando há algum. Um script para uma tarefa agendada semanal, com o usuário cuja conta do Windows tem a conexão com o Intune:
+- **Cada pacote só vai para o tenant dele.** Um que foi publicado em outro tenant, ou em um que não pode ser confirmado, é gerado e não publicado, e a linha dele diz isso.
+- **O que ficou para trás é publicado na próxima vez.** Uma versão nova que uma execução anterior gerou e não conseguiu publicar (a rede, uma recusa do Intune, um cancelamento) é publicada pelo próximo `--publish`, sem ser gerada de novo.
+- **`--check`** só lista o que está para trás, em JSON (`Id`, `Name`, `Version`, `LatestVersion`, `Architecture`, `Folder`, `Published`, `AwaitsPublication`), e termina com `10` quando há algum. Com `--publish`, a lista traz também os pacotes que só aguardam a publicação.
+
+Códigos de saída: `0` não sobrou nada a fazer, `1` um pacote foi pulado, falhou ou não está no Intune como pedido, `2` chamada incorreta. Um script para uma tarefa agendada semanal, com o usuário cuja conta do Windows tem a conexão com o Intune:
 
 ```powershell
 $app = 'C:\J365\J365.IntunePSApp.exe'
@@ -108,7 +118,7 @@ exit $LASTEXITCODE
 ```
 
 ### 5. Acompanhar um App Publicado (`--status`) — *Novo na 3.2.0*
-O que o Intune diz sobre um app, em JSON: atribuições, substituição, contagem de dispositivos e cada falha com o que o código dela significa. Aceita a pasta de um pacote, um `project.json` ou o ID do app no Intune:
+O que o Intune diz sobre um app, em JSON: atribuições (com o filtro, o início e o prazo, no relógio de cada dispositivo ou em UTC), substituição, contagem de dispositivos e cada falha com o que o código dela significa. Aceita a pasta de um pacote, um `project.json` ou o ID do app no Intune:
 
 ```powershell
 J365.IntunePSApp.exe --status "C:\Pacotes\7-Zip_26.00" --out "C:\Temp\status.json" | Out-Host
