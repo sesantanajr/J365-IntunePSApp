@@ -463,6 +463,14 @@ namespace J365.IntunePSApp.Core
                     i++;
                     wordBegins = next is '\r' or '\n';
                 }
+                else if (c == '$' && next == '{')
+                {
+                    int end = EndOfName(code, i);
+                    if (keepTexts) kept.Append(code, i, Math.Min(end + 1, n) - i);
+                    else kept.Append("$_");
+                    i = end;
+                    wordBegins = true;
+                }
                 else
                 {
                     kept.Append(c);
@@ -480,8 +488,11 @@ namespace J365.IntunePSApp.Core
         private static int EndOfHereString(string code, int start)
         {
             bool single = IsSingleQuote(code[start + 1]);
-            for (int i = code.IndexOf('\n', start); i >= 0 && i + 2 < code.Length; i = code.IndexOf('\n', i + 1))
-                if (code[i + 2] == '@' && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) return i + 2;
+            for (int i = start + 2; i + 2 < code.Length; i++)
+            {
+                if (code[i] == '\n' && code[i + 2] == '@' && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) return i + 2;
+                if (!single) i = EndOfPart(code, i);
+            }
             return -1;
         }
 
@@ -499,23 +510,40 @@ namespace J365.IntunePSApp.Core
                     if (i + 1 < n && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) { i++; continue; }
                     return i;
                 }
-                if (single) continue;
-                if (c == '`') i++;
-                else if (c == '$' && i + 1 < n && code[i + 1] == '(')
-                {
-                    // $( ) inside a text is code, with texts of its own.
-                    int depth = 0;
-                    for (i++; i < n; i++)
-                    {
-                        c = code[i];
-                        if (c == '`') i++;
-                        else if (IsSingleQuote(c) || IsDoubleQuote(c)) i = EndOfText(code, i);
-                        else if (c == '(') depth++;
-                        else if (c == ')' && --depth == 0) break;
-                    }
-                }
+                if (!single) i = EndOfPart(code, i);
             }
             return n;
+        }
+
+        /// <summary>
+        /// The last character of what begins at <paramref name="i"/> inside a text with double quotes: an escaped character,
+        /// a ${name} or a $( ), which PowerShell ends where its parentheses are balanced, whatever quotes and comments it has.
+        /// Any other character is on its own.
+        /// </summary>
+        private static int EndOfPart(string code, int i)
+        {
+            if (code[i] == '`') return i + 1;
+            if (code[i] != '$' || i + 1 >= code.Length) return i;
+            if (code[i + 1] == '{') return EndOfName(code, i);
+            if (code[i + 1] != '(') return i;
+            int depth = 0;
+            for (i++; i < code.Length; i++)
+            {
+                if (code[i] == '(') depth++;
+                else if (code[i] == ')' && --depth == 0) break;
+            }
+            return i;
+        }
+
+        /// <summary>The brace that closes the ${name} at <paramref name="start"/>, or the length of the code when nothing closes it.</summary>
+        private static int EndOfName(string code, int start)
+        {
+            for (int i = start + 2; i < code.Length; i++)
+            {
+                if (code[i] == '`') i++;
+                else if (code[i] == '}') return i;
+            }
+            return code.Length;
         }
 
         /// <summary>Parses the file without running it. Returns one "line: message" entry per syntax error.</summary>

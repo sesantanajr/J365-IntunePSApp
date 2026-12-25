@@ -41,6 +41,26 @@ public class Release320ScriptTests
     }
 
     [Fact]
+    public void Code_inside_a_text_and_a_number_sign_in_a_name_hide_nothing()
+    {
+        // ${#name#} is a variable (Pester has them), and the word between the braces is a name.
+        Assert.Equal(new[] { "J365-SEC001:1" }, Rules("${#A#} = 1; iex $text"));
+        Assert.False(PowerShellValidator.HasExit("if (${exit}) { 1 }"));
+        Assert.True(PowerShellValidator.HasExit("if (${a}) { exit 1 }"));
+        // A here-string may hold $( ) with another here-string (PowerShellGet does it): the first "@ does not end it.
+        const string nested = "$t = @\"\n$(if ($a) {\n@\"\nit's \"one\"\n\"@\n})\n# a text\n\"@\n";
+        Assert.Equal(new[] { "J365-SEC001:9" }, Rules(nested + "Write-Output \"a # b\"; iex $t"));
+        Assert.Empty(Rules(nested + "Get-Item $t   # never iex"));
+        // PowerShell ends the $( ) of a text where its parentheses are balanced, whatever quote it has inside.
+        Assert.Equal(new[] { "J365-SEC001:2" }, Rules("$t = \"$( 1 # it's\n)\"; iex $t"));
+        Assert.Empty(Rules("$t = \"$( 1 # it's\n)\"; Get-Item $t   # never iex"));
+        Assert.Empty(Rules("$t = \"$( '\"' )\"; Get-Item $t   # never iex"));
+        // What does not end hides nothing either.
+        Assert.Contains("J365-SEC001:2", Rules("$t = \"$( 1\niex $t"));
+        Assert.Contains("J365-SEC001:3", Rules("$t = @\"\n$( 1\niex $t"));
+    }
+
+    [Fact]
     public void A_signature_without_the_timestamp_that_was_asked_for_is_told()
     {
         var signed = PackageSigner.ReadResult("VERBOSE: x\r\nOK:CN=Contoso IT", 0);
