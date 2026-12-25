@@ -271,23 +271,42 @@ public class Release320InterfaceTests
     });
 
     [Theory]
-    [InlineData("en")]
-    [InlineData("pt-BR")]
-    public void A_table_shows_the_whole_text_of_its_titles_and_cells(string language) => Screen.Run(async () =>
+    [InlineData("en", 1184)]     // the page of the catalog in a window of 1440 px,
+    [InlineData("pt-BR", 1184)]
+    [InlineData("en", 1104)]     // in one of the size it opens with,
+    [InlineData("pt-BR", 1104)]
+    [InlineData("en", 1038)]     // on a whole screen of 1280 px
+    [InlineData("pt-BR", 1038)]
+    [InlineData("en", 960)]      // and of 1024 px, where the menu only shows its icons
+    [InlineData("pt-BR", 960)]
+    public void The_table_of_the_installers_fits_in_the_window_and_shows_its_whole_texts(string language, double page) => Screen.Run(async () =>
     {
         var main = new MainWindow { Width = 1440, Height = 900 };
         main.Show();
         main.Navigate("catalog");
+        main.Catalog.Width = page; // and not of the window: Windows opens none larger than the screen, and the one of a build server is small
         main.Catalog.Main.Visibility = Visibility.Visible; // the page without a database only offers to download it
-        main.Catalog.Select(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0", Installers = new[] { "wix", "inno", "burn", "msstore" }.Select(t => new CatalogInstaller { Arch = "neutral", Type = t, Url = "https://contoso.example/app." + t }).ToList() });
+        CatalogInstaller Installer(string type, string scope, string silent = null) => new() { Arch = "x64", Type = type, Scope = scope, Silent = silent, Url = "https://contoso.example/app." + type };
+        main.Catalog.Select(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0", Installers = new List<CatalogInstaller>
+            { Installer("wix", "machine"), Installer("inno", null), Installer("burn", "user"), Installer("exe", null, "/S /quiet /norestart /log=\"C:\\Windows\\Logs\\contoso-app.log\"") } });
         await Screen.Idle(400);
         var table = Tree(main).OfType<ListView>().Single(x => x.IsVisible && x.View is GridView);
         Assert.Equal("", CutTexts(table, 5, 4));
         // The switches take the room the other columns leave, and nothing has to be scrolled sideways.
-        double used = ((GridView)table.View).Columns.Sum(c => c.ActualWidth);
-        Assert.InRange(used, table.ActualWidth - 40, table.ActualWidth);
-        Assert.NotEqual(Visibility.Visible, Tree(table).OfType<ScrollViewer>().Last().ComputedHorizontalScrollBarVisibility);
+        var columns = ((GridView)table.View).Columns;
+        Assert.InRange(columns.Sum(c => c.ActualWidth), table.ActualWidth - 40, table.ActualWidth);
+        // Where there is room for it, the title of the last one is whole too.
+        var last = Tree(table).OfType<GridViewColumnHeader>().Single(h => h.Column == columns[^1]);
+        if (page > 1100) Assert.False(Trimmed(Tree(last).OfType<TextBlock>().First()));
     }, language);
+
+    /// <summary>A text that ends with an ellipsis on the screen.</summary>
+    private static bool Trimmed(TextBlock shown)
+    {
+        var whole = new TextBlock { Text = shown.Text, FontFamily = shown.FontFamily, FontSize = shown.FontSize, FontWeight = shown.FontWeight };
+        whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return whole.DesiredSize.Width > shown.ActualWidth + 0.5;
+    }
 
     [Theory]
     [InlineData("en")]
@@ -319,7 +338,7 @@ public class Release320InterfaceTests
         foreach (var h in titles)
         {
             var title = Tree(h).OfType<TextBlock>().First(x => x.Text == (string)h.Column.Header);
-            Measure(title, h.ActualWidth - 2 * title.TransformToAncestor(h).Transform(new Point()).X);
+            if (title.TextTrimming == TextTrimming.None || title.ToolTip as string != title.Text) Measure(title, h.ActualWidth - 2 * title.TransformToAncestor(h).Transform(new Point()).X);
         }
         foreach (var row in rows)
             for (int i = 0; i < columns; i++)

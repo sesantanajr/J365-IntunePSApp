@@ -52,10 +52,10 @@
 
     <Grid x:Name="Main" Grid.Row="2">
       <Grid.ColumnDefinitions>
-        <!-- The list keeps its 440 px on wide windows and shrinks with narrow ones. -->
-        <ColumnDefinition Width="9*" MinWidth="300" MaxWidth="440"/>
+        <!-- The list keeps its 440 px on wide windows and shrinks with narrow ones, where the table of the installers needs the room. -->
+        <ColumnDefinition Width="2*" MinWidth="300" MaxWidth="440"/>
         <ColumnDefinition Width="18"/>
-        <ColumnDefinition Width="11*"/>
+        <ColumnDefinition Width="3*"/>
       </Grid.ColumnDefinitions>
 
       <DockPanel>
@@ -154,12 +154,16 @@
               <TextBlock Text="{l:T Catalog_Installers}" Style="{StaticResource Overline}" Margin="0,22,0,8"/>
               <ListView x:Name="DInstallers" BorderBrush="{DynamicResource Line}" BorderThickness="1" MaxHeight="230" SelectionMode="Single" SelectionChanged="DInstallers_SelectionChanged">
                 <ListView.View>
+                  <!-- FitInstallerColumns gives the widths. -->
                   <GridView>
-                    <GridViewColumn Header="{l:T Catalog_ColArch}" Width="100" DisplayMemberBinding="{Binding ArchLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColType}" Width="106" DisplayMemberBinding="{Binding TypeLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColScope}" Width="134" DisplayMemberBinding="{Binding ScopeLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColLanguage}" Width="106" DisplayMemberBinding="{Binding LocaleLabel}"/>
-                    <GridViewColumn Header="{l:T Catalog_ColSilent}" Width="185">
+                    <GridViewColumn Header="{l:T Catalog_ColArch}" DisplayMemberBinding="{Binding ArchLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColType}" DisplayMemberBinding="{Binding TypeLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColScope}">
+                      <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding ScopeShort}" ToolTip="{Binding ScopeLabel}"/></DataTemplate></GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="{l:T Catalog_ColLanguage}" DisplayMemberBinding="{Binding LocaleLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColSilent}">
+                      <GridViewColumn.HeaderTemplate><DataTemplate><TextBlock Text="{Binding}" ToolTip="{Binding}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.HeaderTemplate>
                       <GridViewColumn.CellTemplate>
                         <DataTemplate>
                           <TextBlock Text="{Binding SilentLabel}" ToolTip="{Binding SilentLabel}" TextTrimming="CharacterEllipsis"/>

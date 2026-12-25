@@ -38,13 +38,35 @@ namespace J365.IntunePSApp.Views
             InitializeComponent();
             _debounce.Tick += async (s, e) => { _debounce.Stop(); await RunSearchAsync(); };
             SizeChanged += (s, e) => TypeFilterBar.Visibility = ActualWidth > 0 && ActualWidth < 860 ? Visibility.Collapsed : Visibility.Visible;
-            // The switches of the installer, the last column, take the room the other columns leave.
-            DInstallers.SizeChanged += (s, e) =>
-            {
-                var columns = ((GridView)DInstallers.View).Columns;
-                columns[^1].Width = Math.Max(140, e.NewSize.Width - columns.Take(columns.Count - 1).Sum(c => c.Width) - 20);
-            };
+            DInstallers.SizeChanged += (s, e) => FitInstallerColumns();
+            ((System.Collections.Specialized.INotifyCollectionChanged)DInstallers.Items).CollectionChanged += (s, e) => FitInstallerColumns();
             CatalogApp.QueuedChanged += OnQueuedChanged;
+        }
+
+        /// <summary>
+        /// Each column is as wide as its longest text, and the switches, the last one, take the room that is left. With widths
+        /// for the longest text there can be, the table did not fit in a window of the size the application opens with.
+        /// </summary>
+        private void FitInstallerColumns()
+        {
+            var columns = ((GridView)DInstallers.View).Columns;
+            var installers = DInstallers.Items.OfType<CatalogInstaller>().ToList();
+            double left = DInstallers.ActualWidth - 20;
+            void Fit(int column, Func<CatalogInstaller, string> text)
+                => left -= columns[column].Width = installers.Select(text).Append((string)columns[column].Header).Distinct().Max(TextWidth) + 26;
+            Fit(0, i => i.ArchLabel);
+            Fit(1, i => i.TypeLabel);
+            Fit(2, i => i.ScopeShort);
+            Fit(3, i => i.LocaleLabel);
+            columns[^1].Width = Math.Max(80, left);
+        }
+
+        /// <summary>The width of a text in the titles and the cells of a table (14 is their size in the Fluent theme).</summary>
+        private double TextWidth(string text)
+        {
+            var shown = new TextBlock { Text = text, FontFamily = DInstallers.FontFamily, FontSize = 14 };
+            shown.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(shown.DesiredSize.Width);
         }
 
         private string ActiveTypeFilter => FltCurated?.IsChecked == true ? "curated" : FltMsi?.IsChecked == true ? "msi" : FltExe?.IsChecked == true ? "exe" : "all";

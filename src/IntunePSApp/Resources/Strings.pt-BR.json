@@ -20,6 +20,7 @@
   "Scope_Machine": "Máquina",
   "Scope_User": "Usuário",
   "Scope_Both": "Máquina ou usuário",
+  "Scope_BothShort": "Ambos",
   "Locale_Neutral": "Multi-idioma",
   "Silent_MsiAuto": "/qn (automático)",
   "Silent_Unknown": "Não documentado",

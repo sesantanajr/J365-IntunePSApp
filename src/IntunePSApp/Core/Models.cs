@@ -643,6 +643,8 @@ namespace J365.IntunePSApp.Core
         };
         [JsonIgnore] public string ArchLabel => string.IsNullOrEmpty(Arch) ? "—" : Arch;
         [JsonIgnore] public string ScopeLabel => Scope switch { "machine" => T("Scope_Machine"), "user" => T("Scope_User"), _ => T("Scope_Both") };
+        /// <summary>For the column of the scope, whose title says what it is about.</summary>
+        [JsonIgnore] public string ScopeShort => Scope is "machine" or "user" ? ScopeLabel : T("Scope_BothShort");
         [JsonIgnore] public string LocaleLabel => string.IsNullOrEmpty(Locale) ? T("Locale_Neutral") : Locale;
         [JsonIgnore] public string SilentLabel
         {
