@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -158,7 +159,9 @@ namespace J365.IntunePSApp.Views
                 string inside = s.Substring(open + 1, close - open - 1).Trim();
                 if (Guid.TryParse(inside, out var parsed) && parsed != Guid.Empty) return parsed.ToString("D");
             }
-            return s;
+            // The address of the page in the portal: the only GUID in it.
+            var inAddress = Regex.Matches(s, "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}").Select(m => m.Value.ToLowerInvariant()).Distinct().ToList();
+            return s.Contains("://", StringComparison.Ordinal) && inAddress.Count == 1 ? inAddress[0] : s;
         }
 
         public static void SetOwner(Window dialog)
@@ -659,6 +662,7 @@ namespace J365.IntunePSApp.Views
         private readonly ComboBox _group, _ifExists, _assign, _supersedeMode;
         private readonly TextBox _groupName, _command, _excludeGroup;
         private readonly CheckBox _doForeground, _enforceSig;
+        private readonly AssignmentFields _fields = new AssignmentFields();
         private readonly StackPanel _choices, _groupPanel, _connection, _advanced, _matches, _supersedePanel;
         private readonly TextBlock _status, _existsNote;
         private readonly Button _publish, _toggleAdvanced;
@@ -757,6 +761,7 @@ namespace J365.IntunePSApp.Views
             _groupPanel.Children.Add(groupGrid);
             _groupPanel.Children.Add(Hint(T("Publish_GroupNameHint")));
             _choices.Children.Add(_groupPanel);
+            _choices.Children.Add(_fields.Times);
 
             // Advanced: the script in its own PowerShell window, or its command to copy (automation), with the connection of
             // this computer.
@@ -769,6 +774,7 @@ namespace J365.IntunePSApp.Views
             _excludeGroup = new TextBox { FontFamily = Ui.Font("MonoFont") };
             _advanced.Children.Add(_excludeGroup);
             _advanced.Children.Add(Hint(T("Publish_ExcludeGroupHint")));
+            _advanced.Children.Add(_fields.Devices);
             _doForeground = new CheckBox { Style = S("Switch"), Content = T("Publish_DoForeground"), Margin = new Thickness(0, 12, 0, 0) };
             _enforceSig = new CheckBox { Style = S("Switch"), Content = T("Publish_EnforceSig"), Margin = new Thickness(0, 6, 0, 0) };
             _advanced.Children.Add(_doForeground);
@@ -825,6 +831,7 @@ namespace J365.IntunePSApp.Views
             _assign.SelectionChanged += (s, e) => UpdateCommand();
             _supersedeMode.SelectionChanged += (s, e) => UpdateCommand();
             _excludeGroup.TextChanged += (s, e) => UpdateCommand();
+            _fields.Changed += UpdateCommand;
             _doForeground.Checked += (s, e) => UpdateCommand();
             _doForeground.Unchecked += (s, e) => UpdateCommand();
             _enforceSig.Checked += (s, e) => UpdateCommand();
@@ -993,7 +1000,7 @@ namespace J365.IntunePSApp.Views
         private PublishOptions Options()
         {
             var assign = TagOf(_assign).Split('|');
-            return new PublishOptions
+            var o = new PublishOptions
             {
                 // The connection of this computer: the command copied or run in a window uses it too.
                 TenantId = IntuneConnection.TenantId,
@@ -1009,6 +1016,9 @@ namespace J365.IntunePSApp.Views
                 // The command copied or run in a window connects the same way as the application.
                 CertificateThumbprint = IntuneConnection.UsesCertificate ? IntuneConnection.CertificateThumbprint : ""
             };
+            _fields.For(o.AssignIntent, Superseding);
+            _fields.Read(o);
+            return o;
         }
 
         private void RememberSelectedGroup(PublishOptions o)
@@ -1121,6 +1131,17 @@ namespace J365.IntunePSApp.Views
             ShowMatches(found);
             if (_matches.Children.OfType<RadioButton>().FirstOrDefault(r => (r.Tag as string)?.StartsWith("supersede:", StringComparison.Ordinal) == true) is RadioButton supersede)
                 supersede.IsChecked = true;
+        }
+
+        /// <summary>Capture mode: an assignment with its times, its filter and the advanced options (nothing is asked to Intune).</summary>
+        public void ShowSampleAssignment()
+        {
+            _assign.SelectedItem = _assign.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == "available|AllUsers");
+            _fields.Show(new PublishOptions { AvailableTime = "2027-03-15 08:00", FilterId = "7c1f0e52-6a3b-4d8e-9b27-5e4c3a2d1f60", FilterMode = "exclude", AutoUpdate = true });
+            if (_advanced.Visibility != Visibility.Visible) ToggleAdvanced();
+            UpdateLayout();
+            var scroller = ((DockPanel)Content).Children.OfType<ScrollViewer>().First();
+            scroller.ScrollToVerticalOffset(_assign.TranslatePoint(default, (UIElement)scroller.Content).Y - 40);
         }
 
         /// <summary>Publishes inside the application: signs in when needed and settles what to do with an app of the same name.</summary>

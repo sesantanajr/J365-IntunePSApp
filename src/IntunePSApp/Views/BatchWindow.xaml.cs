@@ -38,6 +38,7 @@ namespace J365.IntunePSApp.Views
         /// so the run and a saved kit keep them.
         /// </summary>
         private readonly BatchOptions _start;
+        private readonly AssignmentFields _fields = new AssignmentFields();
 
         /// <summary>Applications whose package was generated (and published, when asked): the catalog takes them out of its selection.</summary>
         public IReadOnlyList<CatalogApp> Built => _items.Where(i => i.Succeeded).Select(i => i.App).ToList();
@@ -69,7 +70,11 @@ namespace J365.IntunePSApp.Views
                 CmbAssign.Items.Add(new ComboBoxItem { Tag = assign, Content = PublishTexts.AssignmentLabel(new PublishOptions { AssignIntent = o.AssignIntent, AssignTo = o.AssignTo }).TrimEnd(':', ' ') });
             SelectTag(CmbAssign, assign);
             TxtGroup.Text = o.GroupId;
-            CmbIfExists.SelectionChanged += (s, e) => UpdateButtons();
+            DetailsPanel.Children.Add(_fields.Times);
+            DetailsPanel.Children.Add(_fields.Devices);
+            _fields.Show(o);
+            _fields.Changed += UpdateButtons;
+            CmbIfExists.SelectionChanged += (s, e) => { UpdateDetails(); UpdateButtons(); };
             if (o.Publish) ChkPublish.IsChecked = true;
             if (_storeOnly)
             {
@@ -94,7 +99,8 @@ namespace J365.IntunePSApp.Views
 
         public void OnLanguageChanged()
         {
-            SettingsView.RefreshSelection(CmbExisting, CmbMode, CmbIfExists, CmbAssign);
+            _fields.Translate();
+            SettingsView.RefreshSelection(CmbExisting, CmbMode, CmbIfExists, CmbAssign, _fields.FilterMode);
             Title = T("Batch_Title");
             Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);
             foreach (var i in _items) i.Changed();
@@ -159,6 +165,7 @@ namespace J365.IntunePSApp.Views
             bool publish = ChkPublish.IsChecked == true;
             PublishPanel.Visibility = publish ? Visibility.Visible : Visibility.Collapsed;
             GroupPanel.Visibility = publish && TagOf(CmbAssign).EndsWith("|Group", StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
+            UpdateDetails();
             bool ready = IntuneConnection.IsSignedIn && !IntuneConnection.NeedsSetup;
             PublishConnection.Text = !ready ? T("Batch_PublishNotConnected")
                 : IntuneSubscription.Blocks ? T("Ed_PublishCalloutNoPlan", IntuneConnection.Account, IntuneConnection.TenantLabel)
@@ -169,7 +176,11 @@ namespace J365.IntunePSApp.Views
             PublishConnection.SetResourceReference(TextBlock.ForegroundProperty, ready && !IntuneSubscription.Blocks && (publish || store == 0) ? "Muted" : "Warning");
         }
 
-        private static string Deciding(BatchOptions o) => $"{o.Publish}|{o.IfExists}|{o.ExistingVersions}|{o.UpdateOnly}|{o.AssignIntent == "uninstall"}";
+        /// <summary>The fields of the assignment follow its kind and what is done with an app that already exists.</summary>
+        private void UpdateDetails() => _fields.For(TagOf(CmbAssign).Split('|')[0], TagOf(CmbIfExists) == "Supersede");
+
+        private static string Deciding(BatchOptions o)
+            => $"{o.Publish}|{o.IfExists}|{o.ExistingVersions}|{o.UpdateOnly}|{o.AssignIntent == "uninstall"}|{o.AvailableTime.Length > 0}";
 
         /// <summary>
         /// The applications a run would try now. One that was left out is tried again only after a choice that may change the
@@ -222,6 +233,8 @@ namespace J365.IntunePSApp.Views
             o.AssignIntent = assign[0];
             o.AssignTo = assign[1];
             o.GroupId = Ui.ExtractGroupId(TxtGroup.Text);
+            UpdateDetails();
+            _fields.Read(o);
             return o;
         }
 
@@ -450,6 +463,17 @@ namespace J365.IntunePSApp.Views
             }
             ChkPublish.IsChecked = true;
             UpdateButtons();
+        }
+
+        /// <summary>Capture mode: the publication of the batch with a deadline and a filter.</summary>
+        internal void ShowSampleAssignment()
+        {
+            ShowSampleStates();
+            SelectTag(CmbIfExists, "Supersede");
+            SelectTag(CmbAssign, "required|AllDevices");
+            _fields.Show(new BatchOptions { AvailableTime = "2027-03-15 08:00", DeadlineTime = "2027-03-20 22:00", FilterId = "7c1f0e52-6a3b-4d8e-9b27-5e4c3a2d1f60" });
+            UpdatePublish();
+            ((ScrollViewer)SettingsCard.Parent).ScrollToEnd();
         }
     }
 }

@@ -80,6 +80,8 @@ namespace J365.IntunePSApp
                 {
                     var win = new Views.BatchWindow(apps) { Width = 1120, Height = 780 };
                     await ShotDialog(win, "02-batch", () => win.ShowSampleStates());
+                    win = new Views.BatchWindow(apps) { Width = 1120, Height = 780 };
+                    await ShotDialog(win, "02-batch-assignment", () => win.ShowSampleAssignment());
                 }
                 if (App.HasArg("--snapshot-setup"))
                 {
@@ -215,13 +217,19 @@ namespace J365.IntunePSApp
                     string folder = w.Editor.LastIntuneFolder is string built && Directory.Exists(built) ? built
                         : Directory.CreateDirectory(Path.Combine(AppPaths.Temp, "publish-check-" + Guid.NewGuid().ToString("N"))).FullName;
                     string earlier = EarlierVersion(version);
-                    var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, name, name, version);
-                    publish.ShowSampleMatches(new System.Collections.Generic.List<(string Id, string Name, string Version, bool SameMark)>
+                    Views.PublishDialog Publish()
                     {
-                        ("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, true),
-                        ("5a9c3e1f-2b4d-4c6e-8f1a-3b5d7e9f1a2c", name, EarlierVersion(earlier), true)
-                    });
-                    await ShotDialog(publish, "09-publish-supersede");
+                        var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, name, name, version);
+                        publish.ShowSampleMatches(new System.Collections.Generic.List<(string Id, string Name, string Version, bool SameMark)>
+                        {
+                            ("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, true),
+                            ("5a9c3e1f-2b4d-4c6e-8f1a-3b5d7e9f1a2c", name, EarlierVersion(earlier), true)
+                        });
+                        return publish;
+                    }
+                    await ShotDialog(Publish(), "09-publish-supersede");
+                    var assignment = Publish();
+                    await ShotDialog(assignment, "09-publish-assignment", assignment.ShowSampleAssignment);
                     var sample = Views.AppStatusWindow.Sample();
                     await ShotDialog(new Views.AppStatusWindow(sample.AppId, $"{sample.Name} {sample.Version}", null, sample), "10-status");
                 }

@@ -804,5 +804,10 @@ namespace J365.IntunePSApp.Core
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UpdateOnly { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MaxInstallMinutes { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MinimumFreeDiskMB { get; set; }
+        // The devices of the assignment and the update of who installed the version before (3.2). A date is of one publication:
+        // a kit is used again and again, and does not have it.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public string FilterId { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public string FilterMode { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool AutoUpdate { get; set; }
     }
 }

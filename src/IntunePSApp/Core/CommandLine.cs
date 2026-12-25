@@ -13,9 +13,11 @@ namespace J365.IntunePSApp.Core
     public static class CommandLine
     {
         private static readonly string[] None = Array.Empty<string>();
+        /// <summary>What only an assignment uses.</summary>
+        private static readonly string[] Assignment = { "--exclude-group", "--available-time", "--deadline", "--utc", "--filter", "--filter-mode", "--auto-update" };
         private static readonly string[] Package = { "--mode", "--company", "--existing", "--peruser", "--reinstall", "--update-only", "--install-time", "--disk-space", "--out", "--native" };
         /// <summary>What only a publication uses.</summary>
-        private static readonly string[] Publication = { "--if-exists", "--supersedence", "--assign", "--assign-to", "--group", "--exclude-group" };
+        private static readonly string[] Publication = new[] { "--if-exists", "--supersedence", "--assign", "--assign-to", "--group" }.Concat(Assignment).ToArray();
 
         /// <summary>The commands that run without the window, with the options of each.</summary>
         public static readonly IReadOnlyDictionary<string, string[]> Commands = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
@@ -42,7 +44,7 @@ namespace J365.IntunePSApp.Core
         private static readonly HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "--help", "-h", "/?", "--version", "--setup", "--update-catalog", "--update", "--install", "--uninstall",
-            "--reinstall", "--update-only", "--native", "--publish", "--user", "--force", "--check", "--desktop-shortcut", "--quiet", "--purge",
+            "--reinstall", "--update-only", "--native", "--publish", "--utc", "--auto-update", "--user", "--force", "--check", "--desktop-shortcut", "--quiet", "--purge",
             "--no-update", "--no-setup", "--updated", "--installed"
         };
 
@@ -63,6 +65,7 @@ namespace J365.IntunePSApp.Core
         public static readonly string[] Targets = { "AllUsers", "AllDevices", "Group" };
         public static readonly string[] ExistingApps = { "Update", "Supersede", "CreateNew", "Fail" };
         public static readonly string[] SupersedenceTypes = { "Update", "Replace" };
+        public static readonly string[] FilterModes = { "include", "exclude" };
         /// <summary>The modes of versions before 3.0, still accepted as Notify.</summary>
         internal static readonly string[] OldModes = { "Auto", "WhenNeeded", "Interactive" };
 
@@ -206,7 +209,8 @@ namespace J365.IntunePSApp.Core
             problem = Choose(args, "--if-exists", v => o.IfExists = v, ExistingApps)
                 ?? Choose(args, "--supersedence", v => o.SupersedenceType = v, SupersedenceTypes)
                 ?? Choose(args, "--assign", v => o.AssignIntent = v, Intents)
-                ?? Choose(args, "--assign-to", v => o.AssignTo = v, Targets);
+                ?? Choose(args, "--assign-to", v => o.AssignTo = v, Targets)
+                ?? Choose(args, "--filter-mode", v => o.FilterMode = v, FilterModes);
             if (problem != null) return problem;
             if (Value(args, "--group") is string group)
             {
@@ -217,14 +221,14 @@ namespace J365.IntunePSApp.Core
                 if (o.AssignIntent == "none") return T("Cli_GroupWithoutAssign");
                 o.GroupId = group;
             }
-            if (Value(args, "--exclude-group") is string excluded)
-            {
-                if (!IntunePublisher.IsGuid(excluded)) return T("Publish_InvalidGroup");
-                if (o.AssignIntent == "none") return T("Cli_GroupWithoutAssign");
-                o.ExcludeGroupId = excluded;
-            }
-            if (o.AssignIntent != "none" && o.AssignTo == "Group" && !IntunePublisher.IsGuid(o.GroupId)) return T("Publish_InvalidGroup");
-            return null;
+            if (o.AssignIntent == "none" && Assignment.FirstOrDefault(a => Has(args, a)) is string alone) return T("Cli_NeedsAssign", alone);
+            if (Value(args, "--exclude-group") is string excluded) o.ExcludeGroupId = excluded;
+            if (Value(args, "--available-time") is string from) o.AvailableTime = from;
+            if (Value(args, "--deadline") is string deadline) o.DeadlineTime = deadline;
+            if (Has(args, "--utc")) o.UtcTime = true;
+            if (Value(args, "--filter") is string filter) o.FilterId = filter;
+            if (Has(args, "--auto-update")) o.AutoUpdate = true;
+            return IntunePublisher.CheckAssignment(o.PublishOptions(certificate: false)) is string wrong ? T(wrong) : null;
         }
     }
 }

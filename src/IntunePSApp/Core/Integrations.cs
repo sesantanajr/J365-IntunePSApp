@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security;
@@ -239,8 +240,43 @@ namespace J365.IntunePSApp.Core
         public static void Launch(string wsbFile) => Process.Start(new ProcessStartInfo(wsbFile) { UseShellExecute = true })?.Dispose();
     }
 
+    /// <summary>When an assignment starts and ends, the devices it reaches, and what it does with the version before it.</summary>
+    public interface IAssignmentDetails
+    {
+        /// <summary>When the assignment starts ("yyyy-MM-dd HH:mm"; empty: at once): an available app shows from then on, a required one is downloaded.</summary>
+        string AvailableTime { get; set; }
+        /// <summary>When a required app is installed, or removed ("yyyy-MM-dd HH:mm"; empty: as soon as possible).</summary>
+        string DeadlineTime { get; set; }
+        /// <summary>The two times are UTC. Otherwise each device reads them on its own clock.</summary>
+        bool UtcTime { get; set; }
+        /// <summary>Intune assignment filter (GUID) that narrows the devices of the assignment.</summary>
+        string FilterId { get; set; }
+        /// <summary>include (only the devices of the filter) or exclude (every device but those).</summary>
+        string FilterMode { get; set; }
+        /// <summary>Who installed the superseded app from the Company Portal gets the new one by itself (only available + Supersede).</summary>
+        bool AutoUpdate { get; set; }
+    }
+
+    /// <summary>
+    /// The times of an assignment, written "yyyy-MM-dd HH:mm" in every language: a date in the order of one country is another
+    /// day in the next one.
+    /// </summary>
+    public static class AssignmentTime
+    {
+        private const string Format = "yyyy-MM-dd HH:mm";
+
+        public static bool TryParse(string text, out DateTime time)
+            => DateTime.TryParseExact((text ?? "").Trim(), new[] { Format, "yyyy-MM-dd'T'HH:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+
+        /// <summary>A time as it is shown and handed to the script; "" when there is none.</summary>
+        public static string Text(string text) => TryParse(text, out var time) ? time.ToString(Format, CultureInfo.InvariantCulture) : "";
+
+        /// <summary>A time as Microsoft Graph takes it: the hour as it was typed, which Intune reads on the clock of each device or as UTC. Null when there is none.</summary>
+        public static string ForGraph(string text) => TryParse(text, out var time) ? time.ToString("yyyy-MM-dd'T'HH:mm:ss'.000Z'", CultureInfo.InvariantCulture) : null;
+    }
+
     /// <summary>Choices of one publication (the tenant and the client id are remembered in the settings).</summary>
-    public class PublishOptions
+    public class PublishOptions : IAssignmentDetails
     {
         public string TenantId { get; set; } = "";
         public string ClientId { get; set; } = "";
@@ -259,6 +295,12 @@ namespace J365.IntunePSApp.Core
         public string GroupId { get; set; } = "";
         /// <summary>Optional Entra ID group GUID excluded from the assignment.</summary>
         public string ExcludeGroupId { get; set; } = "";
+        public string AvailableTime { get; set; } = "";
+        public string DeadlineTime { get; set; } = "";
+        public bool UtcTime { get; set; }
+        public string FilterId { get; set; } = "";
+        public string FilterMode { get; set; } = "include";
+        public bool AutoUpdate { get; set; }
         /// <summary>notConfigured (default) or foreground (faster download priority via Delivery Optimization).</summary>
         public string DeliveryOptimizationPriority { get; set; } = "notConfigured";
         /// <summary>Enforce Authenticode signature verification on Detection_*.ps1 inside Intune.</summary>
@@ -351,7 +393,13 @@ namespace J365.IntunePSApp.Core
             if (key == null) return T("Publish_AssignNone");
             string text = T(key);
             if (o.AssignTo == "Group") text += ": " + GroupLabel(o.GroupId);
-            return string.IsNullOrWhiteSpace(o.ExcludeGroupId) ? text : text + " · " + T("Publish_AssignExcept", GroupLabel(o.ExcludeGroupId));
+            if (!string.IsNullOrWhiteSpace(o.ExcludeGroupId)) text += " · " + T("Publish_AssignExcept", GroupLabel(o.ExcludeGroupId));
+            if (!string.IsNullOrWhiteSpace(o.FilterId)) text += " · " + T(o.FilterMode == "exclude" ? "Publish_FilterExcluded" : "Publish_FilterIncluded", o.FilterId.Trim());
+            string from = AssignmentTime.Text(o.AvailableTime), deadline = AssignmentTime.Text(o.DeadlineTime);
+            if (from.Length > 0) text += " · " + T("Publish_From", from);
+            if (deadline.Length > 0) text += " · " + T("Publish_Until", deadline);
+            if (from.Length + deadline.Length > 0) text += " (" + (o.UtcTime ? "UTC" : T("Publish_DeviceTime")) + ")";
+            return o.AutoUpdate ? text + " · " + T("Publish_AutoUpdateOn") : text;
         }
 
         /// <summary>A group by the name it was saved with, and its id.</summary>
@@ -408,6 +456,8 @@ namespace J365.IntunePSApp.Core
             }
             string left = r.LeftApp ? T("Ed_PublishLeftApp", r.AppId) : "";
             if (r.Status == "cancelled") return left.Length > 0 ? left : T("Ed_PublishCancelled");
+            // The script stopped before creating anything: the answer is what to do, not a failure of Intune.
+            if (Regex.Match(r.Error ?? "", "^The supersedence chain of (.+) is full") is { Success: true } full) return T("Ed_PublishChainFull", full.Groups[1].Value.Replace("\"", ""));
             // Intune refused: said in the language of the interface (the answer of the script is in English).
             string failure = IsRefused(r) && IntuneDiagnosis.ParseScriptError(r.Error) is { } p ? T("Ed_PublishRefused", p.Status) : T("Ed_PublishFailed", r.Error);
             return left.Length > 0 ? failure + " " + left : failure;
@@ -439,17 +489,31 @@ namespace J365.IntunePSApp.Core
             if (!IsGuid(o.ClientId)) return "Publish_InvalidClient";
             if (!string.IsNullOrWhiteSpace(o.CertificateThumbprint) && AppCertificate.Normalize(o.CertificateThumbprint).Length == 0) return "Publish_InvalidCertificate";
             if (o.IfExists == "Supersede" && o.SupersedenceType is not ("Update" or "Replace")) return "Publish_InvalidSupersedence";
+            return CheckAssignment(o);
+        }
+
+        /// <summary>Null when the assignment can be asked for; otherwise the key of the text that explains what is wrong (the script refuses the same).</summary>
+        public static string CheckAssignment(PublishOptions o)
+        {
             // An unknown intent or target is refused: it is never taken for another one, least of all for everyone.
             if (!Core.CommandLine.Intents.Contains(o.AssignIntent)) return "Publish_UnknownAssignment";
-            if (o.AssignIntent != "none")
-            {
-                if (!Core.CommandLine.Targets.Contains(o.AssignTo)) return "Publish_UnknownAssignment";
-                if (o.AssignTo == "Group" && !IsGuid(o.GroupId)) return "Publish_InvalidGroup";
-                if (!string.IsNullOrWhiteSpace(o.ExcludeGroupId) && !IsGuid(o.ExcludeGroupId)) return "Publish_InvalidGroup";
-                if (o.AssignTo == "Group" && IsGuid(o.ExcludeGroupId) && Guid.Parse(o.GroupId.Trim()) == Guid.Parse(o.ExcludeGroupId.Trim())) return "Publish_SameGroup";
-                // Intune has no "available" assignment for devices.
-                if (o.AssignIntent == "available" && o.AssignTo == "AllDevices") return "Publish_InvalidAssignment";
-            }
+            if (o.AssignIntent == "none") return null;
+            if (!Core.CommandLine.Targets.Contains(o.AssignTo)) return "Publish_UnknownAssignment";
+            if (o.AssignTo == "Group" && !IsGuid(o.GroupId)) return "Publish_InvalidGroup";
+            if (!string.IsNullOrWhiteSpace(o.ExcludeGroupId) && !IsGuid(o.ExcludeGroupId)) return "Publish_InvalidGroup";
+            if (o.AssignTo == "Group" && IsGuid(o.ExcludeGroupId) && Guid.Parse(o.GroupId.Trim()) == Guid.Parse(o.ExcludeGroupId.Trim())) return "Publish_SameGroup";
+            // Intune has no "available" assignment for devices.
+            if (o.AssignIntent == "available" && o.AssignTo == "AllDevices") return "Publish_InvalidAssignment";
+
+            bool starts = !string.IsNullOrWhiteSpace(o.AvailableTime), ends = !string.IsNullOrWhiteSpace(o.DeadlineTime);
+            DateTime start = default, end = default;
+            if (starts && !AssignmentTime.TryParse(o.AvailableTime, out start) || ends && !AssignmentTime.TryParse(o.DeadlineTime, out end)) return "Publish_InvalidTime";
+            if (ends && o.AssignIntent == "available") return "Publish_DeadlineAvailable";
+            if (starts && ends && end <= start) return "Publish_DeadlineBeforeStart";
+            if (ends && end <= (o.UtcTime ? DateTime.UtcNow : DateTime.Now)) return "Publish_DeadlinePassed";
+            if (!string.IsNullOrWhiteSpace(o.FilterId) && (!IsGuid(o.FilterId) || !Core.CommandLine.FilterModes.Contains(o.FilterMode))) return "Publish_InvalidFilter";
+            // Intune updates from the app that the new one supersedes, for who asked for it in the Company Portal.
+            if (o.AutoUpdate && (o.AssignIntent != "available" || o.IfExists is not ("Supersede" or "Ask"))) return "Publish_AutoUpdateNeeds";
             return null;
         }
 
@@ -467,6 +531,12 @@ namespace J365.IntunePSApp.Core
                 sb.Append(" -AssignIntent ").Append(o.AssignIntent).Append(" -AssignTo ").Append(Core.CommandLine.Targets.Contains(o.AssignTo) ? o.AssignTo : throw new ArgumentException("Unknown assignment target: " + o.AssignTo));
                 if (o.AssignTo == "Group") sb.Append(" -GroupId ").Append(o.GroupId.Trim());
                 if (IsGuid(o.ExcludeGroupId)) sb.Append(" -ExcludeGroupId ").Append(Guid.Parse(o.ExcludeGroupId.Trim()).ToString());
+                string from = AssignmentTime.Text(o.AvailableTime), deadline = AssignmentTime.Text(o.DeadlineTime);
+                if (from.Length > 0) sb.Append(" -AvailableTime \"").Append(from).Append('"');
+                if (deadline.Length > 0) sb.Append(" -DeadlineTime \"").Append(deadline).Append('"');
+                if (o.UtcTime && from.Length + deadline.Length > 0) sb.Append(" -UtcTime");
+                if (IsGuid(o.FilterId)) sb.Append(" -FilterId ").Append(Guid.Parse(o.FilterId.Trim()).ToString()).Append(" -FilterMode ").Append(o.FilterMode == "exclude" ? "exclude" : "include");
+                if (o.AutoUpdate) sb.Append(" -AutoUpdate");
                 if (string.Equals(o.DeliveryOptimizationPriority, "foreground", StringComparison.OrdinalIgnoreCase))
                     sb.Append(" -DeliveryOptimizationPriority foreground");
             }

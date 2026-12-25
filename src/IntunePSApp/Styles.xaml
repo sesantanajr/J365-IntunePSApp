@@ -47,7 +47,12 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Line2}"/>
     <Setter Property="MinHeight" Value="36"/>
     <Setter Property="SelectionBrush" Value="{DynamicResource Brand}"/>
+    <!-- One line sits in the middle of its box; a text of many lines starts at the top. -->
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Style.Triggers>
+      <Trigger Property="AcceptsReturn" Value="True">
+        <Setter Property="VerticalContentAlignment" Value="Top"/>
+      </Trigger>
       <Trigger Property="IsKeyboardFocusWithin" Value="True">
         <Setter Property="BorderBrush" Value="{DynamicResource Brand}"/>
       </Trigger>

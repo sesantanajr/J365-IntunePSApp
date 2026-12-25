@@ -18,7 +18,7 @@ namespace J365.IntunePSApp.Core
     /// publication). The rest of each package comes from the company defaults of Settings and from what the installer
     /// and the database say.
     /// </summary>
-    public class BatchOptions
+    public class BatchOptions : IAssignmentDetails
     {
         public string CompanyName { get; set; } = "";
         /// <summary>Silent or Notify (<see cref="DeployModes"/>).</summary>
@@ -46,6 +46,13 @@ namespace J365.IntunePSApp.Core
         public string AssignTo { get; set; } = "AllUsers";
         public string GroupId { get; set; } = "";
         public string ExcludeGroupId { get; set; } = "";
+        // A kit keeps the filter and the update, not the times: it is used again and again.
+        public string AvailableTime { get; set; } = "";
+        public string DeadlineTime { get; set; } = "";
+        public bool UtcTime { get; set; }
+        public string FilterId { get; set; } = "";
+        public string FilterMode { get; set; } = "include";
+        public bool AutoUpdate { get; set; }
         public bool SignScripts { get; set; }
         /// <summary>
         /// What every package does with the copies already installed (<see cref="Core.ExistingVersions"/>): RemoveAll removes
@@ -93,6 +100,9 @@ namespace J365.IntunePSApp.Core
             if (Choice(kit.AssignTo, CommandLine.Targets) is string target) AssignTo = target;
             else if (GroupId.Length > 0) AssignTo = "Group";
             if (!string.IsNullOrWhiteSpace(kit.ExcludeGroupId)) ExcludeGroupId = kit.ExcludeGroupId.Trim();
+            if (!string.IsNullOrWhiteSpace(kit.FilterId)) FilterId = kit.FilterId.Trim();
+            if (Choice(kit.FilterMode, CommandLine.FilterModes) is string filterMode) FilterMode = filterMode;
+            if (kit.AutoUpdate) AutoUpdate = true;
             UpdateOnly = kit.UpdateOnly;
             if (kit.MaxInstallMinutes > 0) MaxInstallMinutes = kit.MaxInstallMinutes;
             if (kit.MinimumFreeDiskMB > 0) MinimumFreeDiskMB = kit.MinimumFreeDiskMB;
@@ -117,6 +127,12 @@ namespace J365.IntunePSApp.Core
             AssignTo = Choice(AssignTo, CommandLine.Targets) ?? AssignTo ?? "",
             GroupId = (GroupId ?? "").Trim(),
             ExcludeGroupId = (ExcludeGroupId ?? "").Trim(),
+            AvailableTime = AvailableTime ?? "",
+            DeadlineTime = DeadlineTime ?? "",
+            UtcTime = UtcTime,
+            FilterId = (FilterId ?? "").Trim(),
+            FilterMode = FilterMode ?? "",
+            AutoUpdate = AutoUpdate,
             CertificateThumbprint = certificate ? IntuneConnection.CertificateThumbprint : ""
         };
     }
@@ -510,6 +526,8 @@ namespace J365.IntunePSApp.Core
             if (o?.Publish != true) { item.Finish(BatchState.Skipped, T("Batch_StoreNeedsPublish")); return; }
             // Intune has no requirement script for these: "only where it already is" would be everyone.
             if (o.UpdateOnly && o.AssignIntent != "uninstall") { item.Finish(BatchState.Skipped, T("Batch_StoreNoUpdateOnly")); return; }
+            // Nor a start time: assigned now, everyone would get it now.
+            if (o.AssignIntent != "none" && !string.IsNullOrWhiteSpace(o.AvailableTime)) { item.Finish(BatchState.Skipped, T("Batch_StoreNoStart")); return; }
             item.Update(BatchState.Publishing, T("Batch_StoreReading"), 0, measured: false);
             try
             {
@@ -594,7 +612,10 @@ namespace J365.IntunePSApp.Core
                 ExcludeGroupId = o?.ExcludeGroupId ?? "",
                 UpdateOnly = o?.UpdateOnly == true,
                 MaxInstallMinutes = o?.MaxInstallMinutes ?? 0,
-                MinimumFreeDiskMB = o?.MinimumFreeDiskMB ?? 0
+                MinimumFreeDiskMB = o?.MinimumFreeDiskMB ?? 0,
+                FilterId = string.IsNullOrWhiteSpace(o?.FilterId) ? null : o.FilterId.Trim(),
+                FilterMode = string.IsNullOrWhiteSpace(o?.FilterId) ? null : o.FilterMode,
+                AutoUpdate = o?.AutoUpdate == true
             };
             Json.Save(path, manifest);
         }
@@ -620,6 +641,7 @@ namespace J365.IntunePSApp.Core
             Known(nameof(m.SupersedenceType), m.SupersedenceType, CommandLine.SupersedenceTypes);
             Known(nameof(m.AssignIntent), m.AssignIntent, CommandLine.Intents);
             Known(nameof(m.AssignTo), m.AssignTo, CommandLine.Targets);
+            Known(nameof(m.FilterMode), m.FilterMode, CommandLine.FilterModes);
             if (m.MaxInstallMinutes < 0 || m.MaxInstallMinutes > PackageBuilder.LongestInstallMinutes)
                 throw new InvalidDataException(T("Batch_KitValue", nameof(m.MaxInstallMinutes), m.MaxInstallMinutes, $"1-{PackageBuilder.LongestInstallMinutes}"));
             return m;

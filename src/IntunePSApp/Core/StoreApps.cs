@@ -333,6 +333,18 @@ namespace J365.IntunePSApp.Core
                 "Group" => new JsonObject { ["@odata.type"] = "#microsoft.graph.groupAssignmentTarget", ["groupId"] = po.GroupId },
                 _ => throw new ArgumentException("Unknown assignment target: " + po.AssignTo)
             };
+            if (IntunePublisher.IsGuid(po.FilterId))
+            {
+                target["deviceAndAppManagementAssignmentFilterId"] = Guid.Parse(po.FilterId.Trim()).ToString();
+                target["deviceAndAppManagementAssignmentFilterType"] = po.FilterMode == "exclude" ? "exclude" : "include";
+            }
+            // The Store has a deadline and no start: an assignment that starts later never gets here.
+            JsonObject times = AssignmentTime.ForGraph(po.DeadlineTime) is string deadline ? new JsonObject
+            {
+                ["@odata.type"] = "#microsoft.graph.winGetAppInstallTimeSettings",
+                ["useLocalTime"] = !po.UtcTime,
+                ["deadlineDateTime"] = deadline
+            } : null;
             var assignments = new JsonArray(new JsonObject
             {
                 ["@odata.type"] = "#microsoft.graph.mobileAppAssignment",
@@ -343,7 +355,7 @@ namespace J365.IntunePSApp.Core
                     ["@odata.type"] = "#microsoft.graph.winGetAppAssignmentSettings",
                     ["notifications"] = notifications,
                     ["restartSettings"] = null,
-                    ["installTimeSettings"] = null
+                    ["installTimeSettings"] = times
                 }
             });
             if (IntunePublisher.IsGuid(po.ExcludeGroupId))
@@ -433,7 +445,9 @@ namespace J365.IntunePSApp.Core
                         await WaitPublishedAsync(g, id, ct);
                         await g.SendAsync(HttpMethod.Post, $"/beta/deviceAppManagement/mobileApps/{id}/assign", AssignmentBody(po, notifications), ct);
                         result.Assignment = po.AssignIntent + " for " + po.AssignTo + (po.AssignTo == "Group" ? " " + po.GroupId : "")
-                            + (IntunePublisher.IsGuid(po.ExcludeGroupId) ? " (excluding " + po.ExcludeGroupId.Trim() + ")" : "");
+                            + (IntunePublisher.IsGuid(po.ExcludeGroupId) ? " (excluding " + po.ExcludeGroupId.Trim() + ")" : "")
+                            + (IntunePublisher.IsGuid(po.FilterId) ? $", filter {po.FilterId.Trim()} ({po.FilterMode})" : "")
+                            + (AssignmentTime.Text(po.DeadlineTime) is { Length: > 0 } deadline ? ", deadline " + deadline + (po.UtcTime ? " UTC" : " (time of each device)") : "");
                     }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested) { result.Assignment = "failed: " + T("Publish_CancelledBeforeAssign"); }
                     catch (Exception ex) when (ex is GraphException || ex is HttpRequestException) { result.Assignment = "failed: " + ex.Message; }

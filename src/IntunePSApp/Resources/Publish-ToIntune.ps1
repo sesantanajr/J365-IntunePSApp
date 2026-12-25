@@ -75,6 +75,28 @@
 .PARAMETER ExcludeGroupId
     Optional Object ID of an Entra group excluded from the assignment (exclusionGroupAssignmentTarget).
 
+.PARAMETER AvailableTime
+    When the assignment starts, as yyyy-MM-dd HH:mm: an available app shows in the Company Portal from then on, and a
+    required one is downloaded from then on. Without it, the assignment starts at once.
+
+.PARAMETER DeadlineTime
+    When a required app is installed (or removed, with -AssignIntent uninstall), as yyyy-MM-dd HH:mm: Intune downloads it
+    before and installs it at that time, not earlier. Without it, as soon as possible. An available app has no deadline.
+
+.PARAMETER UtcTime
+    The two times are UTC. Without it, each device reads them on its own clock (22:00 is 22:00 in every branch office).
+
+.PARAMETER FilterId
+    ID (GUID) of an Intune assignment filter that narrows the devices of the assignment. It is in the address of the
+    filter in the Intune admin center (Tenant administration > Assignment filters).
+
+.PARAMETER FilterMode
+    include (default; only the devices that match the filter get the assignment) or exclude (every device but those).
+
+.PARAMETER AutoUpdate
+    Who installed the superseded app from the Company Portal gets the new one by itself. Only with -AssignIntent
+    available and -IfExists Supersede; the user must be signed in, and Intune takes up to two check-ins.
+
 .PARAMETER DeliveryOptimizationPriority
     Delivery Optimization priority for Win32 app assignments: notConfigured (default) or foreground.
 
@@ -117,6 +139,9 @@
 
 .EXAMPLE
     .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent required -AssignTo Group -GroupId <group id> -ExcludeGroupId <exclude id> -DeliveryOptimizationPriority foreground -EnforceSignatureCheck
+
+.EXAMPLE
+    .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent required -AssignTo AllDevices -FilterId <filter id> -AvailableTime "2027-03-15 08:00" -DeadlineTime "2027-03-20 22:00"
 #>
 [CmdletBinding()]
 param
@@ -136,6 +161,13 @@ param
     [string]$AssignTo = 'AllUsers',
     [string]$GroupId,
     [string]$ExcludeGroupId,
+    [string]$AvailableTime,
+    [string]$DeadlineTime,
+    [switch]$UtcTime,
+    [string]$FilterId,
+    [ValidateSet('include', 'exclude')]
+    [string]$FilterMode = 'include',
+    [switch]$AutoUpdate,
     [ValidateSet('notConfigured', 'foreground')]
     [string]$DeliveryOptimizationPriority = 'notConfigured',
     [switch]$EnforceSignatureCheck,
@@ -835,6 +867,26 @@ function Set-App([string]$Id, $Body, [string]$VersionId)
 # number comes before every other.
 function Compare-Version([string]$Left, [string]$Right) { return [string]::CompareOrdinal((Get-J365VersionKey $Left), (Get-J365VersionKey $Right)) }
 
+# A time of the assignment as it is typed: a date in the order of one country would be another day in the next one.
+function ConvertTo-AssignmentTime([string]$Value, [string]$Name)
+{
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+    $time = [datetime]::MinValue
+    $formats = [string[]]@('yyyy-MM-dd HH:mm', "yyyy-MM-dd'T'HH:mm")
+    if (-not [datetime]::TryParseExact($Value.Trim(), $formats, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$time))
+    {
+        throw ($Name + ' "' + $Value + '" is not a date and time written as yyyy-MM-dd HH:mm (for example 2027-03-20 22:00).')
+    }
+    return $time
+}
+
+# The hour goes as it was typed: Intune reads it on the clock of each device (useLocalTime), or as UTC.
+function Get-GraphTime($Time)
+{
+    if (-not $Time) { return $null }
+    return $Time.ToString("yyyy-MM-dd'T'HH:mm:ss'.000Z'", [Globalization.CultureInfo]::InvariantCulture)
+}
+
 # True when the new app supersedes the newest app found, false when that app is of this same version (a batch run again: it
 # is updated in place, not duplicated). A newer version in Intune is never superseded by an older one.
 function Test-Supersedes($Newest, [string]$Version)
@@ -967,12 +1019,39 @@ try
         if ($ExcludeGroupId -and $ExcludeGroupId -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { throw '-ExcludeGroupId must be the object ID (GUID) of the group.' }
         if ($AssignIntent -eq 'available' -and $AssignTo -eq 'AllDevices') { throw 'Intune cannot make an app "available" to all devices. Use -AssignTo AllUsers or a group.' }
     }
+
+    # When the assignment starts and ends, the devices it reaches, and what it does with the version before it: all of it
+    # belongs to an assignment.
+    foreach ($option in 'AvailableTime', 'DeadlineTime', 'FilterId', 'AutoUpdate')
+    {
+        if ($AssignIntent -eq 'none' -and (Get-Variable -Name $option -ValueOnly)) { throw ('-' + $option + ' belongs to an assignment. Add -AssignIntent available, required or uninstall.') }
+    }
+    $startsAt = ConvertTo-AssignmentTime $AvailableTime '-AvailableTime'
+    $endsAt = ConvertTo-AssignmentTime $DeadlineTime '-DeadlineTime'
+    if ($endsAt)
+    {
+        if ($AssignIntent -eq 'available') { throw 'An "available" app has no deadline: the user decides when to install it. Remove -DeadlineTime, or use -AssignIntent required.' }
+        if ($startsAt -and $endsAt -le $startsAt) { throw '-DeadlineTime must be later than -AvailableTime.' }
+        $now = Get-Date
+        if ($UtcTime) { $now = $now.ToUniversalTime() }
+        if ($endsAt -le $now) { throw ('-DeadlineTime ' + $DeadlineTime + ' has passed: every device would install right away. Choose a later time, or remove it.') }
+    }
+    if ($FilterId -and $FilterId -notmatch '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$') { throw '-FilterId must be the ID (GUID) of an assignment filter of Intune.' }
+    if ($AutoUpdate -and ($AssignIntent -ne 'available' -or ($IfExists -ne 'Supersede' -and ($IfExists -ne 'Ask' -or $Force))))
+    {
+        throw '-AutoUpdate only works with -AssignIntent available and -IfExists Supersede: Intune updates who installed the superseded app from the Company Portal.'
+    }
+
     $assignmentLabel = 'none (assign it in the Intune admin center)'
     if ($AssignIntent -ne 'none')
     {
         $assignmentLabel = $AssignIntent + ' for ' + $AssignTo
         if ($AssignTo -eq 'Group') { $assignmentLabel += ' ' + $GroupId }
         if ($ExcludeGroupId) { $assignmentLabel += ' (excluding ' + $ExcludeGroupId + ')' }
+        if ($FilterId) { $assignmentLabel += ', filter ' + $FilterId + ' (' + $FilterMode + ')' }
+        if ($startsAt) { $assignmentLabel += ', from ' + $startsAt.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) }
+        if ($endsAt) { $assignmentLabel += ', deadline ' + $endsAt.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) }
+        if ($startsAt -or $endsAt) { if ($UtcTime) { $assignmentLabel += ' UTC' } else { $assignmentLabel += ' (time of each device)' } }
     }
     $iconLabel = '(none)'
     if ($icon) { $iconLabel = [string]$app.icon }
@@ -1146,6 +1225,15 @@ try
     if ($targetId -and (Get-J365VersionKey ([string]$app.appVersion)) -and (Compare-Version ([string]$current.displayVersion) ([string]$app.appVersion)) -gt 0)
     {
         Write-Note ('The app goes back from ' + [string]$current.displayVersion + ' to ' + [string]$app.appVersion + ': Intune does not reinstall it where the newer version is already detected.')
+    }
+
+    # Intune keeps at most 10 apps in one chain of supersedence. Past that, the new app was created, its supersedence refused,
+    # and the app then assigned beside the earlier one: said before anything is created.
+    if ($supersede)
+    {
+        $chain = 1
+        foreach ($count in 'supersededAppCount', 'supersedingAppCount') { if ($supersede.PSObject.Properties[$count]) { $chain += [int]$supersede.$count } }
+        if ($chain -ge 10) { throw ('The supersedence chain of ' + (Get-AppLabel $supersede) + ' is full: Intune keeps at most 10 apps in it. Delete the versions no device runs any more in the Intune admin center, or update that app instead (-IfExists Update).') }
     }
 
     if (-not $Force)
@@ -1497,12 +1585,34 @@ try
         {
             Write-Step ('Assigning: ' + $assignmentLabel + '...')
             if (-not $waited) { Wait-Published $targetId }
-            $target = @{ '@odata.type' = '#microsoft.graph.allLicensedUsersAssignmentTarget' }
-            if ($AssignTo -eq 'AllDevices') { $target = @{ '@odata.type' = '#microsoft.graph.allDevicesAssignmentTarget' } }
+            $target = [ordered]@{ '@odata.type' = '#microsoft.graph.allLicensedUsersAssignmentTarget' }
+            if ($AssignTo -eq 'AllDevices') { $target = [ordered]@{ '@odata.type' = '#microsoft.graph.allDevicesAssignmentTarget' } }
             if ($AssignTo -eq 'Group') { $target = [ordered]@{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $GroupId } }
+            if ($FilterId)
+            {
+                $target['deviceAndAppManagementAssignmentFilterId'] = $FilterId
+                $target['deviceAndAppManagementAssignmentFilterType'] = $FilterMode.ToLower()
+            }
+            $times = $null
+            if ($startsAt -or $endsAt)
+            {
+                $times = [ordered]@{
+                    '@odata.type' = '#microsoft.graph.mobileAppInstallTimeSettings'; useLocalTime = (-not $UtcTime)
+                    startDateTime = (Get-GraphTime $startsAt); deadlineDateTime = (Get-GraphTime $endsAt)
+                }
+            }
             $settings = [ordered]@{
                 '@odata.type' = '#microsoft.graph.win32LobAppAssignmentSettings'; notifications = $notifications
-                restartSettings = $null; installTimeSettings = $null
+                restartSettings = $null; installTimeSettings = $times
+            }
+            if ($AutoUpdate)
+            {
+                # Intune updates from an app that this one supersedes: without the supersedence there is nothing to update.
+                if ($script:Result.supersededAppId -and -not $script:Result.supersedence)
+                {
+                    $settings['autoUpdateSettings'] = [ordered]@{ '@odata.type' = '#microsoft.graph.win32LobAppAutoUpdateSettings'; autoUpdateSupersededAppsState = 'enabled' }
+                }
+                else { Write-Note 'The new app supersedes no other: -AutoUpdate was left out of the assignment.' }
             }
             # Delivery optimization is not available in the national clouds.
             if (([uri]$GraphUrl).Host -eq 'graph.microsoft.com') { $settings['deliveryOptimizationPriority'] = $DeliveryOptimizationPriority }

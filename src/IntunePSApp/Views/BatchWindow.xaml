@@ -134,6 +134,8 @@
                 <TextBlock Text="{l:T Publish_Group}" Style="{StaticResource Label}"/>
                 <ComboBox x:Name="TxtGroup" IsEditable="True" FontFamily="{StaticResource MonoFont}"/>
               </StackPanel>
+              <!-- When it starts and ends, and for which devices: the fields of the publication of one package -->
+              <StackPanel x:Name="DetailsPanel"/>
               <TextBlock Text="{l:T Batch_PublishHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             </StackPanel>
           </StackPanel>
