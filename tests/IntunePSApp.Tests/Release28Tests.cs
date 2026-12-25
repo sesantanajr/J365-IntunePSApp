@@ -76,13 +76,15 @@ internal sealed class IntuneGraphMock : IDisposable
         Base = $"http://127.0.0.1:{port}";
         _listener.Prefixes.Add(Base + "/");
         _listener.Start();
-        Task.Run(async () =>
+        // Threads of its own: where there are few processors the other tests keep the pool busy, and requests sent together would be answered one by one.
+        static void Aside(ThreadStart work) => new Thread(work) { IsBackground = true, Name = "Intune (simulated)" }.Start();
+        Aside(() =>
         {
             while (_listener.IsListening)
             {
                 HttpListenerContext ctx;
-                try { ctx = await _listener.GetContextAsync(); } catch { return; }
-                _ = Task.Run(() => { try { Handle(ctx); } catch { try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { } } });
+                try { ctx = _listener.GetContext(); } catch { return; }
+                Aside(() => { try { Handle(ctx); } catch { try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { } } });
             }
         });
     }

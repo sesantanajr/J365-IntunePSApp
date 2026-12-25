@@ -58,7 +58,7 @@ namespace J365.IntunePSApp.Views
             Fit(1, i => i.TypeLabel);
             Fit(2, i => i.ScopeShort);
             Fit(3, i => i.LocaleLabel);
-            columns[^1].Width = Math.Max(80, left);
+            columns[^1].Width = Math.Max(60, left);
         }
 
         /// <summary>The width of a text in the titles and the cells of a table (14 is their size in the Fluent theme).</summary>

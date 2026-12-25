@@ -8,6 +8,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -279,6 +280,7 @@ public class Release320InterfaceTests
     [InlineData("pt-BR", 1038)]
     [InlineData("en", 960)]      // and of 1024 px, where the menu only shows its icons
     [InlineData("pt-BR", 960)]
+    [InlineData("pt-BR", 928)]   // the narrowest page the whole menu leaves
     public void The_table_of_the_installers_fits_in_the_window_and_shows_its_whole_texts(string language, double page) => Screen.Run(async () =>
     {
         var main = new MainWindow { Width = 1440, Height = 900 };
@@ -355,6 +357,44 @@ public class Release320InterfaceTests
             if (whole.DesiredSize.Width > room + 0.5) cut.Add($"\"{shown.Text}\" needs {whole.DesiredSize.Width:0} and has {room:0}.");
         }
     }
+
+    private static void Point(TextBlock text, bool leave = false)
+        => text.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = leave ? UIElement.MouseLeaveEvent : UIElement.MouseEnterEvent });
+
+    [Fact]
+    public void A_text_that_does_not_fit_is_shown_whole_when_the_mouse_is_over_it() => Screen.Run(async () =>
+    {
+        // The ID of the connection in Settings, or the folder of a package, ended with an ellipsis and could not be read anywhere.
+        _ = new MainWindow();   // the start of the application turns this on for every window
+        var text = new TextBlock { Width = 200, TextTrimming = TextTrimming.CharacterEllipsis, Text = @"C:\Users\Public\Documents\Packages\Contoso App 1.0" };
+        new Window { Content = text, Width = 400, Height = 200 }.Show();
+        await Screen.Idle(200);
+        Point(text);
+        Assert.Equal(text.Text, (text.ToolTip as TextBlock)?.Text);
+        Point(text, leave: true);
+        Assert.Null(text.ToolTip);
+
+        text.Text = "Contoso App 1.0";
+        await Screen.Idle(200);
+        Point(text);
+        Assert.Null(text.ToolTip);
+
+        // Several lines with room for one.
+        text.TextWrapping = TextWrapping.Wrap;
+        text.MaxHeight = 20;
+        text.Text = "The version in Intune is newer than the one of this package, which was generated last month";
+        await Screen.Idle(200);
+        Point(text);
+        Assert.Equal(text.Text, (text.ToolTip as TextBlock)?.Text);
+        Point(text, leave: true);
+
+        // What an element already says when it is pointed to stays.
+        text.ToolTip = "The folder of the packages";
+        Point(text);
+        Assert.Equal("The folder of the packages", text.ToolTip);
+        Point(text, leave: true);
+        Assert.Equal("The folder of the packages", text.ToolTip);
+    });
 
     // ------------------------------------------------------------------ colours
 

@@ -43,6 +43,7 @@ namespace J365.IntunePSApp
         public MainWindow()
         {
             AccessibleNames.Enable();
+            WholeTexts.Enable();
             Current = this;
             InitializeComponent();
             Home = new HomeView();

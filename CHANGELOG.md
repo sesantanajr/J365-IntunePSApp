@@ -44,7 +44,6 @@ The largest update of the application so far. Half of it is about trust: the ord
 - Large packages travel four blocks at a time in Windows PowerShell 5.1 too (it was one).
 - A chain of supersedence that already has the 10 apps Intune accepts is told before anything is created.
 - **Roles activated with Privileged Identity Management after the sign-in** count from the next request (they were refused for up to an hour), and *Disconnect* during the renewal of the session no longer writes the new session back to the disk.
-
 - The size of an upload is written as the language of the window writes it (`48,2 MB` in Portuguese).
 
 **Application**
@@ -57,7 +56,7 @@ The largest update of the application so far. Half of it is about trust: the ord
 - What was typed before the installer was chosen, in Settings before visiting another page, or in the package when another version of the application was dropped on it is not lost any more; closing asks about it.
 - The choices of a publication and of a batch stayed enabled while Intune was asked: one changed meanwhile was shown and not published.
 - **The script check reads code and not comments**, and a script signed without the timestamp that was asked for (server out of reach) is told, with the day the signature stops counting.
-- Texts that were cut are read whole: who receives the application and what happens to the existing one, in the batch window, and the titles and labels of the table of installers, which now fits in the window (at its default size the switches were outside it). PowerShell code can be read in the dark theme; the CSV reports open in columns with the separator of the country, and a device or user name is never run as a formula.
+- Texts that were cut are read whole: who receives the application and what happens to the existing one, in the batch window, and the titles and labels of the table of installers, which now fits in the window (at its default size the switches were outside it). A text that still ends with an ellipsis, such as a long folder, is shown whole when the mouse is over it. PowerShell code can be read in the dark theme; the CSV reports open in columns with the separator of the country, and a device or user name is never run as a formula.
 - An update of the application replaces only the files that came with it, recognised by their content (it replaced any `README`, `LICENSE` or `CHANGELOG` beside the executable), and a renamed copy still checks the publisher.
 - With 7-Zip installed, an encrypted installer made it wait for a password, and the package waited with it, without a limit.
 - **The daily database** ended with "exit code 134" when GitHub answered `429 Too Many Requests` (three runs of December), and everyone kept the one of the day before. The builder now waits for as long as the server asks and tries again, up to five times.
