@@ -47,9 +47,10 @@
 
     <Grid Grid.Row="1" Margin="0,18,0,14">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="11*" MinWidth="340"/>
+        <!-- Wide enough for the longest choice to be read whole on a screen of 1024 px. -->
+        <ColumnDefinition Width="5*" MinWidth="340"/>
         <ColumnDefinition Width="18"/>
-        <ColumnDefinition Width="10*" MinWidth="260"/>
+        <ColumnDefinition Width="4*" MinWidth="260"/>
       </Grid.ColumnDefinitions>
 
     <!-- Settings shared by every package -->
@@ -113,14 +114,14 @@
             <StackPanel x:Name="PublishPanel" Visibility="Collapsed">
               <!-- One under the other: who receives the application must be read whole -->
               <TextBlock Text="{l:T Batch_IfExists}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="CmbIfExists">
+              <ComboBox x:Name="CmbIfExists" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
                 <ComboBoxItem Tag="Update" Content="{l:T Batch_IfExistsUpdate}"/>
                 <ComboBoxItem Tag="Supersede" Content="{l:T Batch_IfExistsSupersede}"/>
                 <ComboBoxItem Tag="CreateNew" Content="{l:T Batch_IfExistsNew}"/>
                 <ComboBoxItem Tag="Fail" Content="{l:T Batch_IfExistsSkip}"/>
               </ComboBox>
               <TextBlock Text="{l:T Publish_Assign}" Style="{StaticResource Label}"/>
-              <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed">
+              <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
                 <ComboBoxItem Tag="none|AllUsers" Content="{l:T Publish_AssignNone}"/>
                 <ComboBoxItem Tag="available|Group" Content="{l:T Publish_AssignAvailableGroup}"/>
                 <ComboBoxItem Tag="available|AllUsers" Content="{l:T Publish_AssignAvailableAll}"/>

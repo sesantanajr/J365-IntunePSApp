@@ -230,6 +230,7 @@ public class Release320InterfaceTests
             ("batch", batch)
         })
         {
+            window.MaxWidth = Math.Min(window.MaxWidth, 992); // a screen of 1024 px (1280x800 at 125 %), whatever the one of this computer
             window.Show();
             batch.ChkPublish.IsChecked = true;
             Screen.Choose(Tree(window).OfType<ComboBox>().Single(c => c.Items.OfType<ComboBoxItem>().Any(i => i.Tag as string == "required|AllDevices")), "required|AllDevices");
