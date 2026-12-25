@@ -15,22 +15,27 @@ namespace J365.IntunePSApp.Core
         // The variables a path may start with, as the folders they stand for (any profile: the user "?").
         private static readonly (string Name, string Folder)[] Variables =
         {
-            ("SystemDrive", "C:"), ("HOMEDRIVE", "C:"), ("SystemRoot", @"C:\Windows"), ("windir", @"C:\Windows"),
+            ("SystemDrive", "C:"), ("HOMEDRIVE%%HOMEPATH", @"C:\Users\?"), ("HOMEDRIVE", "C:"), ("SystemRoot", @"C:\Windows"), ("windir", @"C:\Windows"),
             ("ProgramFiles", @"C:\Program Files"), ("ProgramW6432", @"C:\Program Files"), ("ProgramFiles(x86)", @"C:\Program Files (x86)"),
             ("CommonProgramFiles", @"C:\Program Files\Common Files"), ("CommonProgramW6432", @"C:\Program Files\Common Files"),
             ("CommonProgramFiles(x86)", @"C:\Program Files (x86)\Common Files"),
             ("ProgramData", @"C:\ProgramData"), ("ALLUSERSPROFILE", @"C:\ProgramData"), ("PUBLIC", @"C:\Users\Public"),
+            ("TEMP", @"C:\Windows\Temp"), ("TMP", @"C:\Windows\Temp"),
             ("USERPROFILE", @"C:\Users\?"), ("APPDATA", @"C:\Users\?\AppData\Roaming"), ("LOCALAPPDATA", @"C:\Users\?\AppData\Local"),
         };
 
         private static readonly Regex Folders = Any(
             @"[A-Z]:",
+            @"[A-Z]:\\(Recovery|Boot|System Volume Information)",
             @"[A-Z]:\\Windows",
-            @"[A-Z]:\\Windows\\(System32|SysWOW64|SysArm32|WinSxS|Installer|Fonts|INF|assembly|servicing|SystemApps|Boot)",
-            @"[A-Z]:\\Windows\\System32\\(drivers|config|DriverStore|Tasks|wbem|WindowsPowerShell)",
+            @"[A-Z]:\\Windows\\(System32|SysWOW64|SysArm32|WinSxS|Installer|Fonts|INF|assembly|servicing|SystemApps|SystemResources|Boot|PolicyDefinitions)",
+            @"[A-Z]:\\Windows\\System32\\(drivers|config|DriverStore|Tasks|wbem|WindowsPowerShell|spool|spool\\drivers|catroot2?|GroupPolicy)",
+            @"[A-Z]:\\Windows\\Microsoft\.NET(\\Framework(64)?)?",
             @"[A-Z]:\\Program Files( \(x86\))?",
-            @"[A-Z]:\\Program Files( \(x86\))?\\(Common Files|WindowsApps|ModifiableWindowsApps)",
+            @"[A-Z]:\\Program Files( \(x86\))?\\(Common Files|WindowsApps|ModifiableWindowsApps|Windows Defender|Windows Defender Advanced Threat Protection|Microsoft Intune Management Extension)",
+            @"[A-Z]:\\Program Files( \(x86\))?\\WindowsPowerShell(\\(Modules|Scripts))?",
             @"[A-Z]:\\ProgramData",
+            @"[A-Z]:\\ProgramData\\Package Cache",
             @"[A-Z]:\\ProgramData\\Microsoft",
             @"[A-Z]:\\ProgramData\\Microsoft\\(Windows|IntuneManagementExtension)",
             @"[A-Z]:\\ProgramData\\Microsoft\\Windows\\Start Menu(\\Programs)?",
@@ -47,11 +52,17 @@ namespace J365.IntunePSApp.Core
             @"HK(LM|CU):\\[^\\]+",
             @"HK(LM|CU):\\SOFTWARE\\(Microsoft|Classes|Policies|Clients|RegisteredApplications)",
             @"HK(LM|CU):\\SOFTWARE\\Policies\\Microsoft",
+            @"HK(LM|CU):\\SOFTWARE\\Microsoft\\(Enrollments|PolicyManager|IntuneManagementExtension|SystemCertificates|Cryptography|Windows Defender|Active Setup(\\Installed Components)?)",
             @"HK(LM|CU):\\SOFTWARE\\(Policies\\)?Microsoft\\Windows( NT)?",
             @"HK(LM|CU):\\SOFTWARE\\Microsoft\\Windows( NT)?\\CurrentVersion",
-            @"HK(LM|CU):\\SOFTWARE\\Microsoft\\Windows( NT)?\\CurrentVersion\\(Uninstall|Run|RunOnce|App Paths|Explorer|Policies|Installer|Fonts|Winlogon|ProfileList)",
+            @"HK(LM|CU):\\SOFTWARE\\Microsoft\\Windows( NT)?\\CurrentVersion\\(Uninstall|Run|RunOnce|App Paths|Explorer|Policies|Installer|Fonts|Winlogon|ProfileList|Image File Execution Options|Component Based Servicing|Shell Extensions|Authentication|Internet Settings|SideBySide|SharedDLLs|Svchost|Windows|Schedule|WINEVT)",
+            @"HK(LM|CU):\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\(Shell Folders|User Shell Folders|Advanced|FileExts|FolderDescriptions|ShellIconOverlayIdentifiers|Browser Helper Objects|MyComputer|Desktop)",
             @"HKLM:\\SYSTEM\\(CurrentControlSet|ControlSet\d+)",
-            @"HKLM:\\SYSTEM\\(CurrentControlSet|ControlSet\d+)\\(Services|Control|Enum|Hardware Profiles|Policies)",
+            @"HKLM:\\SYSTEM\\(CurrentControlSet|ControlSet\d+)\\(Services|Enum|Hardware Profiles|Policies)",
+            // What is directly under Control belongs to Windows, and so do the lists inside these keys.
+            @"HKLM:\\SYSTEM\\(CurrentControlSet|ControlSet\d+)\\Control(\\[^\\]+)?",
+            @"HKLM:\\SYSTEM\\(CurrentControlSet|ControlSet\d+)\\Control\\(Session Manager|Lsa|Class|Print|SafeBoot|Terminal Server)\\[^\\]+",
+            @"HKLM:\\SYSTEM\\(CurrentControlSet|ControlSet\d+)\\Services\\EventLog(\\(Application|System|Security))?",
             @"HKU:\\[^\\]+(\\Software)?",
             @"(HKCR:|HK(LM|CU):\\SOFTWARE\\Classes)\\(\*|CLSID|Interface|TypeLib|AppID|Applications|Directory|Drive|Folder|AllFilesystemObjects|Installer|\.exe|exefile|\.lnk|lnkfile)");
 
@@ -66,7 +77,7 @@ namespace J365.IntunePSApp.Core
             int cut = full.LastIndexOf('\\');
             if (cut < 0) return false;
             string name = full.Substring(cut + 1);
-            return name.IndexOfAny(new[] { '*', '?' }) >= 0 && Names.PatternLetters(Path.GetFileNameWithoutExtension(name)) < 3 && Folders.IsMatch(full.Substring(0, cut));
+            return name.IndexOfAny(new[] { '*', '?' }) >= 0 && Names.PatternLetters(Path.GetFileNameWithoutExtension(name)) < 3 && IsFolder(full.Substring(0, cut));
         }
 
         /// <summary>True for a registry key that holds the settings of Windows or of every application. The key is written "HKLM:\...".</summary>

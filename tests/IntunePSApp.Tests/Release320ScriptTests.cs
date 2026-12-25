@@ -60,6 +60,43 @@ public class Release320ScriptTests
         Assert.Contains("J365-SEC001:3", Rules("$t = @\"\n$( 1\niex $t"));
     }
 
+    // A comment glued to an expression has no space before it: its brace blocked the package, and its quote hid the "exit" below.
+    [Fact]
+    public void A_comment_glued_to_an_expression_is_a_comment()
+    {
+        Assert.Null(PowerShellValidator.QuickCheck("$x = $list[0]#{ old"));
+        Assert.True(PowerShellValidator.HasExit("$x = $list[0]# it's old\nexit 1"));
+        Assert.Empty(Rules("$x = $list[0]# iex $text"));
+        // In a word of a command it is a character like the others.
+        Assert.NotNull(PowerShellValidator.QuickCheck("Get-Item $path#1 | ForEach-Object {"));
+        Assert.True(PowerShellValidator.HasExit("Copy-Item $path#1 $to; exit 1"));
+    }
+
+    /// <summary>One "#" each. Whether it begins a comment depends on what comes before it: the tokenizer of Windows PowerShell answers.</summary>
+    private static readonly string[] Signs =
+    {
+        "$x = $list[0]#c", "$x = 5#c", "$x#c", "$x.y#c", "a#c", "Get-Item a#c", "Get-Item a #c", "$x = 1+#c", "$x = $a -eq#c", "\"a\"#c", "'a'#c", "foo[0]#c",
+        "Write-Output a[0]#c", "$a = @{a=1}#c", "$x = $y.Count#c", "1kb#c", "1.5#c", "0x1F#c", "$x = a#c", "$x=a#c", "$x=$a#c", "$x++#c", "$x = !#c", "$x =#c", "$x=#c", "1..2#c",
+        "[int]#c", "[int]$x = 5#c", "$x -join#c", "$x::y#c", "${a}#c", "$env:TEMP#c", "cmd /c a#c", "cmd /c $a#c", "cmd /c $a[0]#c", "cmd /c \"a\"#c", "cmd /c a=5#c", "cmd -a:5#c",
+        "cmd -a#c", "cmd 5#c", "cmd @a#c", "cmd $a.b#c", "cmd $a.b.c#c", "cmd a.b#c", "cmd a,b#c", "cmd -a:$b#c", "$($a)#c", "@(1)#c", "if ($a) {}#c", "$x *= 2#c", "$x = $a%#c", "$x = $a -f#c",
+        "$x = $a.b()#c", "$x.y($z)#c", "$x[0].y#c", "return $x#c", "return a#c", "throw 'a'#c", "exit 1#c", "& $exe a#c", "& $exe $a#c", "& $exe $a.b#c", ". $x a#c", ".\\a.exe b#c",
+        "cmd (1) a#c", "cmd (1)#c", "cmd { $x } a#c", "cmd { $x#c\n}", "$a | Select-Object b#c", "$a | ForEach-Object { $_#c\n}", "$a | % { cmd b#c\n}", "-not $a#c", "!$a#c", "+1#c", ".5#c",
+        "cmd a `\n $b#c", "cmd a `\r\n $b#c", "cmd a\n$b#c", "$x = @(\n'a'#c\n'b'\n)", "$h = @{\n a = 1#c\n}", "$h = @{a=1#c\n}", "$h = @{ a = cmd b#c\n}", "$h = @{ a = $b; c = $d#c\n}",
+        "if ($a) { cmd b#c\n}", "if ($a -eq 1) { $b#c\n}", "if ($a#c\n) { }", "param([int]$x = 5#c\n)", "foreach ($i in $list#c\n) { }", "foreach ($i in $list) { cmd a#c\n}",
+        "$x = if ($a) { 1 } else { 2 }#c", "$x = foo $y#c", "$x = foo; $y#c", "$x = (foo a#c\n)", "$x = ($y#c\n)", "function foo($a) { $a#c\n}", "$x = 'a' + 'b'#c", "$x -like 'a*'#c", "cmd $x; $y#c", "cmd $(foo a#c\n)",
+    };
+
+    [Fact]
+    public void A_comment_begins_where_PowerShell_says()
+    {
+        string answers = Ps.Run("foreach ($c in @(" + string.Join(", ", Signs.Select(c => "'" + c.Replace("'", "''") + "'")) + """
+)) { $t = $null; $e = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($c, [ref]$t, [ref]$e); [string]@($t | Where-Object { $_.Kind -eq 'Comment' }).Count }
+""");
+        var comments = answers.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(Signs.Length, comments.Length);
+        Assert.Equal(Array.Empty<string>(), Signs.Where((c, i) => (PowerShellValidator.WithoutComments(c) != c) != (comments[i] != "0")).Select(c => c.Replace("\r", "\\r").Replace("\n", "\\n")));
+    }
+
     [Fact]
     public void A_signature_without_the_timestamp_that_was_asked_for_is_told()
     {

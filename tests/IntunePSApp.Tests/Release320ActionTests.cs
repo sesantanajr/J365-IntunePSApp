@@ -505,6 +505,16 @@ finally {{ Remove-Item -Path 'HKCU:\{key}' -Recurse -Force }}";
     [InlineData(@"%USERPROFILE%")]
     [InlineData(@"%APPDATA%")]
     [InlineData(@"%LOCALAPPDATA%\*")]
+    [InlineData(@"%HOMEDRIVE%%HOMEPATH%")]
+    [InlineData(@"%TEMP%\..")]
+    [InlineData(@"C:\Program Files\*\*.exe")]                 // the programs of every application
+    [InlineData(@"C:\ProgramData\Package Cache")]              // what repairs and removes every bundle
+    [InlineData(@"C:\Program Files (x86)\Microsoft Intune Management Extension")]
+    [InlineData(@"C:\Program Files\WindowsPowerShell\Modules")]
+    [InlineData(@"C:\Program Files\Windows Defender")]
+    [InlineData(@"C:\Windows\Microsoft.NET\Framework64")]
+    [InlineData(@"C:\Windows\System32\spool\drivers")]
+    [InlineData(@"C:\Recovery")]
     public void A_folder_of_Windows_or_of_every_program_is_never_deleted(string path)
     {
         Assert.Single(ActionCatalog.Validate(Action("DeleteFolder", true, ("Path", path))));
@@ -520,6 +530,12 @@ finally {{ Remove-Item -Path 'HKCU:\{key}' -Recurse -Force }}";
     [InlineData(@"C:\Windows\Temp\contoso*")]
     [InlineData(@"%SystemRoot%\System32\contoso.dll")]
     [InlineData(@"%LOCALAPPDATA%\Contoso")]
+    [InlineData(@"%TEMP%\*")]
+    [InlineData(@"C:\Program Files\*\contoso.exe")]
+    [InlineData(@"C:\Program Files\Contoso\*\*.log")]
+    [InlineData(@"C:\ProgramData\Package Cache\{11111111-2222-3333-4444-555555555555}")]
+    [InlineData(@"C:\Program Files\WindowsPowerShell\Modules\Contoso")]
+    [InlineData(@"C:\Program Files\Microsoft Office")]
     public void What_belongs_to_the_application_may_be_deleted(string path)
     {
         Assert.Empty(ActionCatalog.Validate(Action("DeleteFolder", true, ("Path", path))));
@@ -536,6 +552,16 @@ finally {{ Remove-Item -Path 'HKCU:\{key}' -Recurse -Force }}";
     [InlineData(@"HKLM:\SOFTWARE\Policies")]
     [InlineData(@"HKCU:\Software")]
     [InlineData(@"HKCR:\CLSID")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Lsa")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e96b-e325-11ce-bfc1-08002be10318}")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Enrollments")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\IntuneManagementExtension")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders")]
     public void A_registry_key_every_program_uses_is_never_removed(string key)
     {
         Assert.Single(ActionCatalog.Validate(Action("RemoveRegistry", true, ("Key", key))));
@@ -549,6 +575,12 @@ finally {{ Remove-Item -Path 'HKCU:\{key}' -Recurse -Force }}";
     [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{11111111-2222-3333-4444-555555555555}")]
     [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\ContosoSvc")]
     [InlineData(@"HKCR:\.contoso")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Control\Print\Monitors\Contoso")]
+    [InlineData(@"HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\Contoso")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Office")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Active Setup\Installed Components\{11111111-2222-3333-4444-555555555555}")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\contoso.exe")]
+    [InlineData(@"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers\Contoso")]
     public void The_registry_keys_of_the_application_may_be_removed(string key)
         => Assert.Empty(ActionCatalog.Validate(Action("RemoveRegistry", true, ("Key", key))));
 

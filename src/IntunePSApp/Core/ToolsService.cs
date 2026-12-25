@@ -424,17 +424,41 @@ namespace J365.IntunePSApp.Core
         /// <summary>The code without the text of its strings and comments: braces and words there are text (-replace '\{', '' is valid). Null when one of them does not end.</summary>
         private static string CodeOnly(string code) => Read(code, keepTexts: false);
 
+        // What another statement follows, on the same line.
+        private static readonly Regex Jump = new(@"\G(return|throw|exit|break|continue)(?=[\s;)}(]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex Number = new(@"\G(0x[0-9a-f]+|\d[\d.]*(e[+-]?\d+)?)[dl]?([kmgtp]b)?(?![\w:\\/])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         private static string Read(string code, bool keepTexts)
         {
             if (string.IsNullOrWhiteSpace(code)) return "";
             int n = code.Length;
             var kept = new StringBuilder(n);
-            // "#" and "<#" begin a comment only where a word begins: a#b, a<#b and `# are words.
-            bool wordBegins = true;
+            // "#" and "<#" begin a comment anywhere in an expression ($list[0]#note), and only where a word begins in a command,
+            // whose words are texts: a#b, $a#b, a<#b and `# are words. The first word of a statement tells one from the other.
+            bool wordBegins = true, statementBegins = true, command = false;
+            bool table = false, keyBegins = false; // inside @{ }, where the first word is the name of a key
+            int word = 0;
+            var around = new Stack<(bool Command, bool Table)>();
             for (int i = 0; i < n; i++)
             {
                 char c = code[i];
                 char next = i + 1 < n ? code[i + 1] : '\0';
+                if (wordBegins) word = i;
+                if (statementBegins && !char.IsWhiteSpace(c) && c is not (';' or '`' or '#') && !(c == '<' && next == '#'))
+                {
+                    var jump = Jump.Match(code, i);
+                    if (jump.Success)
+                    {
+                        kept.Append(jump.Value);
+                        i += jump.Length - 1;
+                        wordBegins = false;
+                        continue;
+                    }
+                    statementBegins = false;
+                    command = !keyBegins && (char.IsLetter(c) || "_&\\/~%?*".Contains(c) || (c == '.' && !char.IsDigit(next)) || (char.IsDigit(c) && !Number.IsMatch(code, i)));
+                }
+                // $a.b and $a[0] are expressions in a command too: what comes after them is another word.
+                bool commentBegins = wordBegins || !command || (code[word] == '$' && code.AsSpan(word, i - word).IndexOfAny('.', '[') > 0);
                 bool hereString = c == '@' && (IsSingleQuote(next) || IsDoubleQuote(next));
                 if (hereString || IsSingleQuote(c) || IsDoubleQuote(c))
                 {
@@ -444,7 +468,7 @@ namespace J365.IntunePSApp.Core
                     else kept.Append('"');
                     i = end; // a text where a word begins is the whole word: what follows it begins another
                 }
-                else if (c == '<' && next == '#' && wordBegins)
+                else if (c == '<' && next == '#' && commentBegins)
                 {
                     int end = code.IndexOf("#>", i + 2, StringComparison.Ordinal);
                     if (end < 0) return null;
@@ -452,15 +476,17 @@ namespace J365.IntunePSApp.Core
                     if (keepTexts) kept.Append('\n', code.AsSpan(i, end - i).Count('\n'));
                     i = end + 1;
                 }
-                else if (c == '#' && wordBegins)
+                else if (c == '#' && commentBegins)
                 {
                     while (i + 1 < n && code[i + 1] != '\n') i++;
                 }
                 else if (c == '`')
                 {
-                    if (keepTexts) kept.Append(code, i, Math.Min(2, n - i));
+                    // At the end of a line, the statement goes on in the next one.
+                    int length = Math.Min(next == '\r' && i + 2 < n && code[i + 2] == '\n' ? 3 : 2, n - i);
+                    if (keepTexts) kept.Append(code, i, length);
                     else kept.Append(' ');
-                    i++;
+                    i += length - 1;
                     wordBegins = next is '\r' or '\n';
                 }
                 else if (c == '$' && next == '{')
@@ -475,6 +501,19 @@ namespace J365.IntunePSApp.Core
                 {
                     kept.Append(c);
                     wordBegins = char.IsWhiteSpace(c) || ";(){}|,&".Contains(c);
+                    if (c is '(' or '{')
+                    {
+                        around.Push((command, table));
+                        table = c == '{' && i > 0 && code[i - 1] == '@';
+                        (statementBegins, keyBegins, command) = (true, table, false);
+                    }
+                    else if (c is ')' or '}')
+                    {
+                        if (around.Count > 0) (command, table) = around.Pop();
+                        statementBegins = false;
+                    }
+                    else if (c is ';' or '\n') (statementBegins, keyBegins) = (true, table);
+                    else if (c == '|' || (c == '=' && !command)) (statementBegins, keyBegins) = (true, false);
                 }
             }
             return kept.ToString();
