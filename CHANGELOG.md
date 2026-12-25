@@ -50,7 +50,7 @@ The largest update of the application so far. Half of it is about trust: the ord
 - What was typed before the installer was chosen, in Settings before visiting another page, or in the package when another version of the application was dropped on it is not lost any more; closing asks about it.
 - The choices of a publication and of a batch stayed enabled while Intune was asked: one changed meanwhile was shown and not published.
 - **The script check reads code and not comments**, and a script signed without the timestamp that was asked for (server out of reach) is told, with the day the signature stops counting.
-- PowerShell code can be read in the dark theme; the CSV reports open in columns with the separator of the country, and a device or user name is never run as a formula.
+- Texts that were cut are read whole: who receives the application and what happens to the existing one, in the batch window, and the titles and labels of the table of installers. PowerShell code can be read in the dark theme; the CSV reports open in columns with the separator of the country, and a device or user name is never run as a formula.
 - An update of the application replaces only the files that came with it (it replaced any `README`, `LICENSE` or `CHANGELOG` beside the executable), and a renamed copy still checks the publisher.
 - With 7-Zip installed, an encrypted installer made it wait for a password, and the package waited with it, without a limit.
 - **Security:** YamlDotNet 18.1.2 (CVE-2026-142212), used by the database builder. A *delete* action that names a drive, Windows, Program Files, a profile or a key such as `HKLM\SOFTWARE` is refused.

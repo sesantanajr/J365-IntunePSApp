@@ -40,8 +40,8 @@ namespace J365.IntunePSApp.Views
             FilterMode.SelectedIndex = 0;
             Times.Children.Add(Pair(_startLabel, AvailableTime, _deadlineLabel, DeadlineTime));
             foreach (UIElement e in new UIElement[] { _timesHint, UtcTime, AutoUpdate, _autoUpdateHint }) Times.Children.Add(e);
-            Devices.Children.Add(Pair(_filterLabel, Filter, _modeLabel, FilterMode));
-            Devices.Children.Add(_filterHint);
+            // One under the other: half of the batch window does not show a whole ID.
+            foreach (UIElement e in new UIElement[] { _filterLabel, Filter, _filterHint, _modeLabel, FilterMode }) Devices.Children.Add(e);
             Translate();
             AvailableTime.TextChanged += (s, e) => OnChanged();
             DeadlineTime.TextChanged += (s, e) => OnChanged();

@@ -78,6 +78,69 @@ public class Release320InterfaceTests
         Assert.True(nameless.Count == 0, nameless.Count + " controls without a name:\n" + string.Join("\n", nameless.Distinct()));
     });
 
+    /// <summary>The choices that do not fit the box that shows them, when no tooltip says the rest.</summary>
+    private static IEnumerable<string> CutChoices(string place, DependencyObject root)
+    {
+        foreach (var box in Tree(root).OfType<ComboBox>().Where(x => x.IsVisible && x.TemplatedParent == null && !x.IsEditable && x.ToolTip == null).ToList())
+        {
+            var shown = Tree(box).OfType<ContentPresenter>().First(p => p.TemplatedParent == box);
+            double room = LayoutInformation.GetLayoutSlot(shown).Width - shown.Margin.Left - shown.Margin.Right;
+            foreach (string choice in box.Items.Cast<object>().Select(i => (i as ContentControl)?.Content as string ?? i as string).Where(t => t != null))
+            {
+                var whole = new TextBlock { Text = choice, FontFamily = box.FontFamily, FontSize = box.FontSize, FontWeight = box.FontWeight };
+                whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                if (whole.DesiredSize.Width > room + 0.5) yield return $"{place}: {box.Name} \"{choice}\" needs {whole.DesiredSize.Width:0} and has {room:0}";
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("pt-BR")]
+    public void A_choice_is_read_whole_in_its_box(string language) => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        var cut = new List<string>();
+        Screen.SignIn();
+        var main = new MainWindow { Width = 1280, Height = 860 };
+        main.Show();
+        await Screen.Idle(400);
+        main.Editor.LoadSettings(new PackageSettings { AppName = "Contoso App" });
+        foreach (string page in new[] { "catalog", "packages", "settings" })
+        {
+            main.Navigate(page);
+            await Screen.Idle(250);
+            cut.AddRange(CutChoices(page, main));
+        }
+        main.Navigate("editor");
+        for (int step = 0; step < 8; step++)
+        {
+            main.Editor.GoStep(step);
+            await Screen.Idle(150);
+            cut.AddRange(CutChoices("editor step " + (step + 1), main));
+        }
+        var batch = new BatchWindow(new[] { new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0" } });
+        foreach (var (place, window) in new (string, Window)[]
+        {
+            ("publication", new PublishDialog(tmp.File(@"Intune\Publish-ToIntune.ps1", "# not run"), "Contoso App 2.0", "Contoso App", "Contoso App", "2.0")),
+            ("batch", batch)
+        })
+        {
+            window.Show();
+            batch.ChkPublish.IsChecked = true;
+            Screen.Choose(Tree(window).OfType<ComboBox>().Single(c => c.Items.OfType<ComboBoxItem>().Any(i => i.Tag as string == "required|AllDevices")), "required|AllDevices");
+            var fields = Screen.Field<AssignmentFields>(window, "_fields");
+            fields.Filter.Text = "7c1f0e52-6a3b-4d8e-9b27-5e4c3a2d1f60";
+            ((UIElement)VisualTreeHelper.GetParent(fields.Devices)).Visibility = Visibility.Visible; // the advanced options of the publication
+            await Screen.Idle(250);
+            cut.AddRange(CutChoices(place, window));
+            Assert.True(fields.Filter.IsVisible && fields.FilterMode.IsVisible, place + " hides the filter.");
+            if (fields.Filter.ExtentWidth > fields.Filter.ViewportWidth) cut.Add($"{place}: the ID of the filter needs {fields.Filter.ExtentWidth:0} and has {fields.Filter.ViewportWidth:0}");
+            window.Close();
+        }
+        Assert.True(cut.Count == 0, cut.Count + " choices do not fit:\n" + string.Join("\n", cut.Distinct()));
+    }, language);
+
     /// <summary>The button of the keyboard and of the screen reader around an element.</summary>
     private static Button ButtonAround(DependencyObject e)
     {

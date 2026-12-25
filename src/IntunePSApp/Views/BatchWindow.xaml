@@ -111,33 +111,23 @@
             <CheckBox x:Name="ChkPublish" Style="{StaticResource Switch}" Content="{l:T Batch_Publish}" FontWeight="SemiBold" Checked="Publish_Changed" Unchecked="Publish_Changed"/>
             <TextBlock x:Name="PublishConnection" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             <StackPanel x:Name="PublishPanel" Visibility="Collapsed">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="18"/>
-                  <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="{l:T Batch_IfExists}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbIfExists">
-                    <ComboBoxItem Tag="Update" Content="{l:T Batch_IfExistsUpdate}"/>
-                    <ComboBoxItem Tag="Supersede" Content="{l:T Batch_IfExistsSupersede}"/>
-                    <ComboBoxItem Tag="CreateNew" Content="{l:T Batch_IfExistsNew}"/>
-                    <ComboBoxItem Tag="Fail" Content="{l:T Batch_IfExistsSkip}"/>
-                  </ComboBox>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <TextBlock Text="{l:T Publish_Assign}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed">
-                    <ComboBoxItem Tag="none|AllUsers" Content="{l:T Publish_AssignNone}"/>
-                    <ComboBoxItem Tag="available|Group" Content="{l:T Publish_AssignAvailableGroup}"/>
-                    <ComboBoxItem Tag="available|AllUsers" Content="{l:T Publish_AssignAvailableAll}"/>
-                    <ComboBoxItem Tag="required|Group" Content="{l:T Publish_AssignRequiredGroup}"/>
-                    <ComboBoxItem Tag="required|AllUsers" Content="{l:T Publish_AssignRequiredUsers}"/>
-                    <ComboBoxItem Tag="required|AllDevices" Content="{l:T Publish_AssignRequiredDevices}"/>
-                  </ComboBox>
-                </StackPanel>
-              </Grid>
+              <!-- One under the other: who receives the application must be read whole -->
+              <TextBlock Text="{l:T Batch_IfExists}" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="CmbIfExists">
+                <ComboBoxItem Tag="Update" Content="{l:T Batch_IfExistsUpdate}"/>
+                <ComboBoxItem Tag="Supersede" Content="{l:T Batch_IfExistsSupersede}"/>
+                <ComboBoxItem Tag="CreateNew" Content="{l:T Batch_IfExistsNew}"/>
+                <ComboBoxItem Tag="Fail" Content="{l:T Batch_IfExistsSkip}"/>
+              </ComboBox>
+              <TextBlock Text="{l:T Publish_Assign}" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed">
+                <ComboBoxItem Tag="none|AllUsers" Content="{l:T Publish_AssignNone}"/>
+                <ComboBoxItem Tag="available|Group" Content="{l:T Publish_AssignAvailableGroup}"/>
+                <ComboBoxItem Tag="available|AllUsers" Content="{l:T Publish_AssignAvailableAll}"/>
+                <ComboBoxItem Tag="required|Group" Content="{l:T Publish_AssignRequiredGroup}"/>
+                <ComboBoxItem Tag="required|AllUsers" Content="{l:T Publish_AssignRequiredUsers}"/>
+                <ComboBoxItem Tag="required|AllDevices" Content="{l:T Publish_AssignRequiredDevices}"/>
+              </ComboBox>
               <StackPanel x:Name="GroupPanel" Visibility="Collapsed">
                 <TextBlock Text="{l:T Publish_Group}" Style="{StaticResource Label}"/>
                 <ComboBox x:Name="TxtGroup" IsEditable="True" FontFamily="{StaticResource MonoFont}"/>
