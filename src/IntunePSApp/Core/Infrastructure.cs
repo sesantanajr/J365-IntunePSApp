@@ -216,6 +216,8 @@ namespace J365.IntunePSApp.Core
                 var limit = DateTime.UtcNow.AddDays(-1);
                 foreach (var f in Directory.GetFiles(Temp)) { try { if (File.GetLastWriteTimeUtc(f) < limit) File.Delete(f); } catch { } }
                 foreach (var d in Directory.GetDirectories(Temp)) { try { if (Directory.GetLastWriteTimeUtc(d) < limit) Directory.Delete(d, true); } catch { } }
+                // Each version of an application downloads to its own folder: nothing else would come back to what was left there.
+                Http.RemoveAbandonedParts(Downloads, "*.part", SearchOption.AllDirectories);
             }
             catch { }
         }

@@ -31,10 +31,12 @@ namespace J365.IntunePSApp.Core
         /// <summary>Files are asked for as they are: a compressed answer has no positions to go on from.</summary>
         private static readonly HttpClient Files = Create(DecompressionMethods.None);
 
-        /// <summary>The wait before the second attempt; the third waits twice as long. The tests shorten it.</summary>
+        /// <summary>The wait before the second attempt; each one after it waits twice as long, up to half a minute. The tests shorten it.</summary>
         internal static TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
         private const int DownloadAttempts = 3;
+        /// <summary>With much already received the server works and the file is wanted: two minutes for the network to come back.</summary>
+        private const int PatientAttempts = 8;
         /// <summary>An attempt that brought at least this much proves that the server works: the attempts count again from the first.</summary>
         private const long WorthwhileBytes = 1L << 20;
         private static readonly TimeSpan Silence = TimeSpan.FromSeconds(60);
@@ -65,8 +67,9 @@ namespace J365.IntunePSApp.Core
                         catch (Exception ex) when (!ct.IsCancellationRequested && MayPass(ex))
                         {
                             if (file.Length >= best + WorthwhileBytes) { best = file.Length; failures = 0; }
-                            if (++failures >= DownloadAttempts) throw;
-                            Log.Warn(T("Log_DownloadRetry", failures, DownloadAttempts - 1, ex.Message));
+                            int attempts = best > 0 ? PatientAttempts : DownloadAttempts;
+                            if (++failures >= attempts) throw;
+                            Log.Warn(T("Log_DownloadRetry", failures, attempts - 1, ex.Message));
                             await Task.Delay(WaitFor(ex, failures), ct);
                         }
                         catch (IOException ex) when (DiskSpace.IsFull(ex) && ex is not DiskSpaceException)
@@ -87,13 +90,15 @@ namespace J365.IntunePSApp.Core
         /// <summary>
         /// True when asking again may work: the line fell, the server is busy or had a problem of its own. An answer such as
         /// 401 or 403, a file that is gone, a certificate that is not trusted or a full disk stay the same however often it is asked.
+        /// A connection cut before it was encrypted has the same name as a refused certificate, and only the cause tells them apart.
         /// </summary>
         internal static bool MayPass(Exception ex) => ex switch
         {
             DownloadGoneException or WebPageException or HashMismatchException => false,
             _ when DiskSpace.IsFull(ex) => false,
             HttpRequestException { StatusCode: HttpStatusCode status } => (int)status is 408 or 425 or 429 || (int)status >= 500,
-            HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError } => false,
+            HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => ex.InnerException is not System.Security.Authentication.AuthenticationException,
+            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } => false,
             HttpRequestException or IOException or TimeoutException or OperationCanceledException => true,
             _ => false
         };
@@ -101,7 +106,7 @@ namespace J365.IntunePSApp.Core
         private static TimeSpan WaitFor(Exception ex, int failures)
         {
             var asked = (ex as RefusedException)?.RetryAfter;
-            return asked > TimeSpan.Zero ? (asked < Silence ? asked.Value : Silence) : RetryDelay * failures;
+            return asked > TimeSpan.Zero ? (asked < Silence ? asked.Value : Silence) : RetryDelay * Math.Min(1 << (failures - 1), 15);
         }
 
         /// <summary>Asks for the file, or for the rest of it, and adds what arrives to <paramref name="file"/>.</summary>
@@ -197,13 +202,19 @@ namespace J365.IntunePSApp.Core
             return Path.GetExtension(name).ToLowerInvariant() is ".html" or ".htm" or ".xml" or ".txt" or ".svg";
         }
 
-        /// <summary>The unfinished files of an application that crashed. Only the old ones: another window may be downloading now.</summary>
         private static void RemoveAbandonedParts(string destination)
+            => RemoveAbandonedParts(Path.GetDirectoryName(destination), Path.GetFileName(destination) + "*.part", SearchOption.TopDirectoryOnly);
+
+        /// <summary>
+        /// The unfinished files of an application that crashed, or that Windows closed. Only those of more than an hour ago:
+        /// another window may be downloading now.
+        /// </summary>
+        internal static void RemoveAbandonedParts(string folder, string pattern, SearchOption where)
         {
             try
             {
-                foreach (string f in Directory.GetFiles(Path.GetDirectoryName(destination), Path.GetFileName(destination) + "*.part"))
-                    if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddDays(-1)) File.Delete(f);
+                foreach (string f in Directory.GetFiles(folder, pattern, where))
+                    try { if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow.AddHours(-1)) File.Delete(f); } catch { }
             }
             catch { }
         }

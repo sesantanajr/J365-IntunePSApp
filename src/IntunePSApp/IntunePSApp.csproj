@@ -61,6 +61,10 @@
     <EmbeddedResource Include="Resources\GenericSetupIcons.txt" LogicalName="GenericSetupIcons.txt" />
     <!-- Curated knowledge shipped inside the executable (the online database carries a newer copy). -->
     <EmbeddedResource Include="..\..\catalog\curated.json" LogicalName="curated.json" />
+    <!-- What the release zip has beside the executable (build.yml, "Pack"): an update replaces these files only where they are
+         still as this version brought them, and never one that somebody wrote or changed. -->
+    <EmbeddedResource Include="..\..\README.md;..\..\README.pt-BR.md;..\..\LICENSE;..\..\NOTICE.md;..\..\THIRD-PARTY-NOTICES.md;..\..\CHANGELOG.md;..\..\SECURITY.md;..\..\CODE_SIGNING_POLICY.md"
+                      LogicalName="Companion/%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>

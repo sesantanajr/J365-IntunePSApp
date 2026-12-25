@@ -238,23 +238,30 @@ namespace J365.IntunePSApp
         /// A package that an earlier session did not get to save (a sign-out, a power cut, a failure) is offered again. Left
         /// for later, it is offered at the next start too. From then on the package of this session is kept aside.
         /// </summary>
-        internal async Task OfferDraftsAsync()
+        /// <param name="project">Only the changes of this project, which is about to be opened; null for those of any package.</param>
+        /// <returns>True when a draft was opened.</returns>
+        internal async Task<bool> OfferDraftsAsync(string project = null)
         {
+            bool opened = false;
             try
             {
-                foreach (var draft in await Task.Run(RecoveryDraft.All))
+                foreach (var draft in (await Task.Run(RecoveryDraft.All)).Where(d => project == null || d.IsOf(project)))
                 {
                     string name = $"{draft.Settings.AppName} {draft.Settings.AppVersion}".Trim();
-                    bool? answer = Ui.Choose(T("Draft_Question", name.Length > 0 ? name : T("Draft_Unnamed"), draft.Kept.ToString("g", Loc.Instance.Culture)),
-                        T("Draft_Open"), T("Draft_Discard"), T("Draft_Later"));
+                    if (name.Length == 0) name = T("Draft_Unnamed");
+                    string kept = draft.Kept.ToString("g", Loc.Instance.Culture);
+                    bool? answer = draft.IsOlderThanProject
+                        ? Ui.Choose(T("Draft_QuestionOlder", name, kept, draft.ProjectSaved.Value.ToString("g", Loc.Instance.Culture), Path.GetFileName(draft.Project)), T("Draft_OpenOlder"), T("Draft_Discard"), T("Draft_Later"))
+                        : Ui.Choose(T("Draft_Question", name, kept), T("Draft_Open"), T("Draft_Discard"), T("Draft_Later"));
                     if (answer == false) { RecoveryDraft.Remove(draft.File); continue; }
-                    if (answer == true) await Editor.OpenDraftAsync(draft);
+                    if (answer == true) opened = await Editor.OpenDraftAsync(draft);
                     break;
                 }
             }
             // A folder that cannot be read, or a draft that cannot be deleted, does not keep the application from starting.
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn(T("Log_DraftFailed", ex.Message)); }
             Editor.StartKeepingDrafts();
+            return opened;
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -274,7 +281,8 @@ namespace J365.IntunePSApp
             if (SetupService.NeedsSetup && !App.HasArg("--no-setup")) await ShowSetupAsync(refresh: false);
             else if (!App.HasArg("--no-update")) _ = BackgroundChecksAsync();
 
-            if (App.FileArg is string file) { Editor.StartKeepingDrafts(); await OpenFileAsync(file); }
+            // The project that was double-clicked may be the one whose changes an earlier session did not get to save.
+            if (App.FileArg is string file) { if (!await OfferDraftsAsync(file)) await OpenFileAsync(file); }
             else await OfferDraftsAsync();
             IsReady = true;
             await OpenRequestedAsync();
@@ -891,8 +899,10 @@ namespace J365.IntunePSApp
                 if (Editor != null && Editor.IsBuilding && !Ui.Confirm(T("Main_ConfirmExitBuilding"), danger: true)) { e.Cancel = true; return; }
                 if (Editor != null && !ConfirmLosses()) { e.Cancel = true; return; }
             }
-            // Closed by the person: what was not saved was given up.
-            if (!_keepDraft) Editor?.GiveUpDraft();
+            // Closed by the person: what was not saved was given up. Nobody asked about the changes of a package that was being
+            // generated: they wait for the next start.
+            if (Editor?.IsBuilding == true) Editor.KeepDraftNow();
+            else if (!_keepDraft) Editor?.GiveUpDraft();
             SavePlacement();
             base.OnClosing(e);
         }

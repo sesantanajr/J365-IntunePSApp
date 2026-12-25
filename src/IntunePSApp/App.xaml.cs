@@ -23,7 +23,7 @@ namespace J365.IntunePSApp
         public static bool HasArg(string name) => CommandLine.Has(Args, name);
 
         /// <summary>The file the application was started with (a double click, a file dropped on its icon), or null.</summary>
-        internal static string FileArg => Args.FirstOrDefault(a => !a.StartsWith('-') && File.Exists(a));
+        internal static string FileArg => Args.FirstOrDefault(a => !a.StartsWith('-') && File.Exists(a)) is string file ? Path.GetFullPath(file) : null;
 
         protected override void OnStartup(StartupEventArgs e)
         {

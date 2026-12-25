@@ -158,6 +158,69 @@ namespace J365.IntunePSApp.Tests
             Assert.InRange(server.Asked.Count, 6, 9);
         }
 
+        // Ten seconds without the network (the Wi-Fi changed, the VPN came back) ended a download of gigabytes and deleted it.
+        [Fact]
+        public async Task A_large_download_waits_for_the_network_to_come_back()
+        {
+            var file = Content(4_000_000);
+            using var server = new ScriptedServer((ctx, n) => n is > 1 and < 7 ? throw new IOException("no network") : ScriptedServer.SendAsync(ctx, file, "\"v1\"", n == 1 ? 2_500_000 : int.MaxValue));
+            await Get(server, Dest(), Hash(file));
+            Assert.Equal(Hash(file), Hashing.Sha256File(Dest()));
+            Assert.Equal(7, server.Asked.Count);
+            Assert.Equal("bytes=2500000-", server.Asked.Last().Range);
+        }
+
+        [Fact]
+        public async Task A_large_download_that_lost_its_server_ends_too()
+        {
+            var file = Content(4_000_000);
+            using var server = new ScriptedServer((ctx, n) => n > 1 ? throw new IOException("gone") : ScriptedServer.SendAsync(ctx, file, "\"v1\"", 2_500_000));
+            await Assert.ThrowsAnyAsync<Exception>(() => Get(server, Dest()));
+            Assert.Equal(8, server.Asked.Count);
+            Assert.Empty(Directory.GetFiles(_tmp.Path));
+        }
+
+        [Fact]
+        public async Task A_connection_cut_while_it_starts_is_asked_again_and_a_certificate_nobody_trusts_is_not()
+        {
+            // A proxy or an antivirus that resets the connection before it is encrypted: 3.1.0 asked again.
+            using var listener = new CuttingListener();
+            await Assert.ThrowsAnyAsync<Exception>(() => Http.DownloadAsync($"https://localhost:{listener.Port}/setup.exe", Dest(), null, CancellationToken.None));
+            Assert.Equal(3, listener.Connections);
+            Assert.False(Http.MayPass(new System.Net.Http.HttpRequestException(System.Net.Http.HttpRequestError.SecureConnectionError, "x", new System.Security.Authentication.AuthenticationException("the certificate is not valid"))));
+        }
+
+        /// <summary>Accepts a connection and closes it before anything is agreed.</summary>
+        private sealed class CuttingListener : IDisposable
+        {
+            private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
+            private int _connections;
+            public int Connections => _connections;
+            public int Port { get; }
+
+            public CuttingListener()
+            {
+                _listener.Start();
+                Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+                _ = Task.Run(async () =>
+                {
+                    while (true)
+                    {
+                        try
+                        {
+                            using var client = await _listener.AcceptTcpClientAsync();
+                            Interlocked.Increment(ref _connections);
+                            await client.GetStream().ReadAtLeastAsync(new byte[512], 1);   // the first words of the client
+                            client.LingerState = new LingerOption(true, 0);     // closed with a reset
+                        }
+                        catch (Exception ex) when (ex is ObjectDisposedException or SocketException or InvalidOperationException) { return; }
+                    }
+                });
+            }
+
+            public void Dispose() => _listener.Stop();
+        }
+
         [Fact]
         public async Task Without_progress_the_download_ends_after_three_attempts()
         {
@@ -274,6 +337,25 @@ namespace J365.IntunePSApp.Tests
             Assert.False(File.Exists(old));
             Assert.True(File.Exists(recent));      // another window may be downloading it now
             Assert.True(File.Exists(other));
+        }
+
+        // Windows signs out in the middle of a download: the next version has another name, and the part stayed for good.
+        [Fact]
+        public void The_unfinished_downloads_of_other_versions_go_when_the_application_starts()
+        {
+            string folder = Path.Combine(AppPaths.Downloads, "Contoso.Test", "1.0", "x64");
+            Directory.CreateDirectory(folder);
+            try
+            {
+                string old = Path.Combine(folder, "setup.exe.0a1b2c3d.part"), recent = Path.Combine(folder, "setup.exe.11111111.part"), installer = Path.Combine(folder, "setup.exe");
+                foreach (var f in new[] { old, recent, installer }) File.WriteAllText(f, "x");
+                foreach (var f in new[] { old, installer }) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddHours(-2));
+                AppPaths.CleanTemp();
+                Assert.False(File.Exists(old));
+                Assert.True(File.Exists(recent));
+                Assert.True(File.Exists(installer));
+            }
+            finally { Directory.Delete(Path.Combine(AppPaths.Downloads, "Contoso.Test"), true); }
         }
     }
 

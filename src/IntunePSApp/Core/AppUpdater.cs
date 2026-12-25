@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -278,8 +279,9 @@ namespace J365.IntunePSApp.Core
 
         /// <summary>
         /// The files that come with the executable in the release zip (README, CHANGELOG, licences) are refreshed when the
-        /// folder already has them (a portable copy unzipped by the user). Nothing new is added to the folder, and a file of
-        /// the same name that belongs to something else (the executable copied into a project) stays as it is.
+        /// folder has them as this version brought them (a portable copy unzipped by the user). Nothing new is added to the
+        /// folder, and a file of the same name that somebody wrote or changed (the executable copied into a project) stays as
+        /// it is: there would be no copy of it.
         /// </summary>
         public static void RefreshCompanionFiles(string zip, string folder)
         {
@@ -290,26 +292,29 @@ namespace J365.IntunePSApp.Core
                 {
                     if (e.Name.Length == 0 || e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase) || e.FullName.Contains('/')) continue;
                     string dest = Path.Combine(folder, e.Name);
-                    if (!CameWithTheApplication(dest)) continue;
+                    if (!CameWithThisVersion(dest)) continue;
                     try { e.ExtractToFile(dest, true); } catch { }
                 }
             }
             catch { }
         }
 
-        /// <summary>
-        /// Every file of the release names the application, or its author in the licence. A README may only mention it further
-        /// down, so there the name has to be at the start (the title or the first image).
-        /// </summary>
-        private static bool CameWithTheApplication(string file)
+        private const string CompanionPrefix = "Companion/";
+
+        /// <summary>The files the release zip has beside the executable; each one is also inside it, to be compared with.</summary>
+        internal static IEnumerable<string> CompanionFiles
+            => typeof(AppUpdater).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(CompanionPrefix, StringComparison.Ordinal)).Select(n => n.Substring(CompanionPrefix.Length));
+
+        /// <summary>True for a file of the release of the running version, byte for byte.</summary>
+        private static bool CameWithThisVersion(string file)
         {
             try
             {
-                if (!File.Exists(file)) return false;
-                using var reader = new StreamReader(file, System.Text.Encoding.UTF8, true);
-                var buffer = new char[Path.GetFileName(file).StartsWith("README", StringComparison.OrdinalIgnoreCase) ? 1000 : 200_000];
-                string text = new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length));
-                return text.Contains("IntunePSApp", StringComparison.OrdinalIgnoreCase) || text.Contains("Jornada 365", StringComparison.OrdinalIgnoreCase);
+                string name = CompanionFiles.FirstOrDefault(n => n.Equals(Path.GetFileName(file), StringComparison.OrdinalIgnoreCase));
+                if (name == null || !File.Exists(file)) return false;
+                using var shipped = typeof(AppUpdater).Assembly.GetManifestResourceStream(CompanionPrefix + name);
+                using var there = File.OpenRead(file);
+                return there.Length == shipped.Length && SHA256.HashData(there).AsSpan().SequenceEqual(SHA256.HashData(shipped));
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
         }

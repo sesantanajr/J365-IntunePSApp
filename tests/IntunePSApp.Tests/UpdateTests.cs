@@ -72,7 +72,7 @@ namespace J365.IntunePSApp.Tests
             // Only files the folder already has are refreshed (a portable copy keeps its README current).
             string folder = Path.Combine(tmp.Path, "portable");
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "README.md"), "# J365 IntunePSApp\nold readme");
+            File.Copy(Path.Combine(Repo.Root, "README.md"), Path.Combine(folder, "README.md"));
             AppUpdater.RefreshCompanionFiles(zip, folder);
             Assert.Equal("new readme", File.ReadAllText(Path.Combine(folder, "README.md")));
             Assert.False(File.Exists(Path.Combine(folder, AppUpdater.ExeName)));

@@ -164,6 +164,69 @@ public sealed class Release320SessionTests : IDisposable
     });
 
     [Fact]
+    public void Changes_older_than_the_project_never_take_its_place() => Screen.Run(async () =>
+    {
+        // "Ask me later", then the project was opened, changed and saved: Ctrl+S on the draft put the old package over it.
+        using var tmp = new TempFolder();
+        string project = tmp.File("project.json");
+        Json.Save(project, new PackageSettings { AppName = "Contoso App", AppVersion = "2.0" });
+        string file = RecoveryDraft.NewFile();
+        RecoveryDraft.Save(file, new PackageSettings { AppName = "Contoso App", AppVersion = "1.0", WelcomeMessage = Message }, project);
+        File.SetLastWriteTime(file, DateTime.Now.AddDays(-3));
+        Screen.Answer = _ => T("Draft_OpenOlder");
+        var main = new MainWindow();
+        await main.OfferDraftsAsync();
+        string When(string f) => File.GetLastWriteTime(f).ToString("g", J365.IntunePSApp.Localization.Loc.Instance.Culture);
+        Assert.Equal(T("Draft_QuestionOlder", "Contoso App 1.0", When(file), When(project), "project.json"), Assert.Single(Screen.Questions));
+        Assert.Equal(Message, main.Editor.TxtWelcome.Text);
+        Assert.Null(Screen.Field<string>(main.Editor, "_projectPath"));
+        Assert.True(main.Editor.HasUnsavedChanges);
+
+        // Newer than the project, they are the changes of that project, as before.
+        File.SetLastWriteTime(project, DateTime.Now.AddDays(-4));
+        Screen.Answer = _ => T("Draft_Open");
+        main = new MainWindow();
+        await main.OfferDraftsAsync();
+        Assert.Equal(project, Screen.Field<string>(main.Editor, "_projectPath"));
+    });
+
+    [Fact]
+    public void A_project_opened_with_a_double_click_offers_its_own_changes() => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        string project = tmp.File("project.json"), other = tmp.File("other.json");
+        foreach (var f in new[] { project, other }) { Json.Save(f, new PackageSettings { AppName = "Contoso App", AppVersion = "1.0" }); File.SetLastWriteTime(f, DateTime.Now.AddDays(-1)); }
+        RecoveryDraft.Save(RecoveryDraft.NewFile(), new PackageSettings { AppName = "Contoso App", AppVersion = "1.0", WelcomeMessage = Message }, project);
+        Screen.Answer = _ => T("Draft_Open");
+        var main = new MainWindow();
+        Assert.False(await main.OfferDraftsAsync(other));     // the changes of another project wait for their turn
+        Assert.Empty(Screen.Questions);
+        Assert.Single(RecoveryDraft.All());
+        main = new MainWindow();
+        Assert.True(await main.OfferDraftsAsync(Path.Combine(tmp.Path, ".", "PROJECT.json")));
+        Assert.Equal(Message, main.Editor.TxtWelcome.Text);
+    });
+
+    [Fact]
+    public void Closing_while_a_package_is_generated_keeps_what_was_not_saved() => Screen.Run(() =>
+    {
+        // The question only spoke of the package being generated, and the text typed for it was deleted with the draft.
+        var main = Window(out var editor);
+        main.Show();
+        editor.TxtName.Text = "Contoso App";
+        editor.TxtWelcome.Text = Message;
+        typeof(EditorView).GetProperty(nameof(EditorView.IsBuilding)).SetValue(editor, true);
+        Screen.Answer = _ => null;
+        main.Close();
+        Assert.True(main.IsVisible);
+        Assert.Equal(T("Main_ConfirmExitBuilding"), Assert.Single(Screen.Questions));
+        Screen.Answer = _ => T("Common_Yes");
+        main.Close();
+        Assert.False(main.IsVisible);
+        Assert.Equal(Message, Assert.Single(RecoveryDraft.All()).Settings.WelcomeMessage);
+    });
+
+    [Fact]
     public void A_draft_that_is_not_wanted_goes_away() => Screen.Run(async () =>
     {
         RecoveryDraft.Save(RecoveryDraft.NewFile(), new PackageSettings { AppName = "Contoso App" }, null);

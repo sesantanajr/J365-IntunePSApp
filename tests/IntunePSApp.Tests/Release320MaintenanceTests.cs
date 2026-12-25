@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using J365.IntunePSApp.Core;
@@ -24,7 +25,10 @@ public class Release320MaintenanceTests
         using var tmp = new TempFolder();
         string zip = Path.Combine(tmp.Path, "release.zip");
         string root = Repo.Root;
-        var names = new[] { "README.md", "README.pt-BR.md", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.md", "CHANGELOG.md", "SECURITY.md", "CODE_SIGNING_POLICY.md" };
+        // The files of the zip, as the workflow of the release packs them: the executable knows each one.
+        string packed = Regex.Match(File.ReadAllText(Path.Combine(root, ".github", "workflows", "build.yml")), @"Copy-Item (README\.md[^\r\n]*) publish/").Groups[1].Value;
+        var names = packed.Split(',', StringSplitOptions.TrimEntries);
+        Assert.Equal(names.Order(), AppUpdater.CompanionFiles.Order());
         using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
             foreach (var n in names)
             {
@@ -39,6 +43,17 @@ public class Release320MaintenanceTests
         File.WriteAllText(Path.Combine(project, "README.md"), "# Contoso packages\r\n\r\n" + new string('x', 1200) + "\r\nMade with J365 IntunePSApp.\r\n");
         AppUpdater.RefreshCompanionFiles(zip, project);
         Assert.All(names, n => Assert.StartsWith("# Contoso packages", File.ReadAllText(Path.Combine(project, n))));
+        // Files that only speak of it, and one of ours where somebody wrote something: an update deleted them without a copy.
+        var theirs = new Dictionary<string, string>
+        {
+            ["README.md"] = "# How we use J365 IntunePSApp at Contoso\r\n\r\nThe executable is in this folder.\r\n",
+            ["CHANGELOG.md"] = "# Changelog\r\n\r\n- 7-Zip 26.06, packaged with J365 IntunePSApp (Jornada 365)\r\n",
+            ["LICENSE"] = File.ReadAllText(Path.Combine(root, "LICENSE")).Replace("Copyright (c) 2026", "Copyright (c) 2026 Contoso, after"),
+            ["NOTICE.md"] = File.ReadAllText(Path.Combine(root, "NOTICE.md")) + "\r\nInstalled by the service desk on 2026-12-01.\r\n"
+        };
+        foreach (var (n, text) in theirs) File.WriteAllText(Path.Combine(project, n), text);
+        AppUpdater.RefreshCompanionFiles(zip, project);
+        Assert.All(theirs, t => Assert.Equal(t.Value, File.ReadAllText(Path.Combine(project, t.Key))));
 
         // A portable copy: the files of this release are recognised and stay current.
         string portable = Path.Combine(tmp.Path, "portable");

@@ -22,6 +22,14 @@ namespace J365.IntunePSApp.Core
         /// <summary>The project it was opened from or saved to; empty when it never had one.</summary>
         public string Project { get; private init; }
         public DateTime Kept { get; private init; }
+        /// <summary>When that project was last saved; null when it is not there any more.</summary>
+        public DateTime? ProjectSaved { get; private init; }
+
+        /// <summary>
+        /// The project was saved after the draft was kept (it was left for later, and the project opened meanwhile): the draft
+        /// is the older of the two, and must not be saved over it without anybody noticing.
+        /// </summary>
+        public bool IsOlderThanProject => ProjectSaved > Kept;
 
         public static string Folder => Path.Combine(AppPaths.Data, "recovery");
 
@@ -48,17 +56,26 @@ namespace J365.IntunePSApp.Core
             {
                 try
                 {
+                    string project = JsonNode.Parse(Json.ReadShared(file))?[ProjectKey]?.GetValue<string>() ?? "";
                     list.Add(new RecoveryDraft
                     {
                         File = file,
                         Settings = PackageBuilder.LoadProject(file),
-                        Project = JsonNode.Parse(Json.ReadShared(file))?[ProjectKey]?.GetValue<string>() ?? "",
-                        Kept = System.IO.File.GetLastWriteTime(file)
+                        Project = project,
+                        Kept = System.IO.File.GetLastWriteTime(file),
+                        ProjectSaved = System.IO.File.Exists(project) ? System.IO.File.GetLastWriteTime(project) : null
                     });
                 }
                 catch (Exception ex) { Log.Warn(T("Log_FileReadFailed", Path.GetFileName(file), ex.Message)); }
             }
             return list.OrderByDescending(d => d.Kept).ToList();
+        }
+
+        /// <summary>True for the changes of this project, however its path was written.</summary>
+        public bool IsOf(string project)
+        {
+            try { return Project.Length > 0 && string.Equals(Path.GetFullPath(Project), Path.GetFullPath(project), StringComparison.OrdinalIgnoreCase); }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return false; }
         }
     }
 }

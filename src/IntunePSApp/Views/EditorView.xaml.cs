@@ -2117,13 +2117,17 @@ namespace J365.IntunePSApp.Views
 
         public Task<bool> LoadProjectAsync(string path) => LoadProjectAsync(path, quiet: false);
 
-        /// <summary>Opens a package that an earlier session did not get to save: it goes on as changes of the project it came from.</summary>
-        internal async Task OpenDraftAsync(RecoveryDraft draft)
+        /// <summary>
+        /// Opens a package that an earlier session did not get to save: it goes on as changes of the project it came from, or as
+        /// a package without a file when that project is newer. False when it could not be opened.
+        /// </summary>
+        internal async Task<bool> OpenDraftAsync(RecoveryDraft draft)
         {
-            if (!await LoadProjectAsync(draft.File, quiet: true, draft)) return;
+            if (!await LoadProjectAsync(draft.File, quiet: true, draft)) return false;
             // The same file until it is saved: nothing is lost if the next session ends the same way.
             _draftFile = draft.File;
             MarkUnsaved();
+            return true;
         }
 
         private bool _opening;
@@ -2146,7 +2150,7 @@ namespace J365.IntunePSApp.Views
                 var (s, rebuild, last, noInstaller) = await AsideAsync(() =>
                 {
                     var project = PackageBuilder.LoadProject(path);
-                    if (draft != null) path = File.Exists(draft.Project) ? draft.Project : null;
+                    if (draft != null) path = File.Exists(draft.Project) && !draft.IsOlderThanProject ? draft.Project : null;
                     return (Settings: project, Rebuild: path != null && !PackageRevision.Matches(Path.GetDirectoryName(path), project), Last: draft != null ? null : PackageBuilder.TryLoadResult(path, project),
                         NoInstaller: !string.IsNullOrEmpty(project.InstallerPath) && !File.Exists(project.InstallerPath));
                 }, T("Ed_OpeningTitle"), path);
