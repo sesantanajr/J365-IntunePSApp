@@ -29,6 +29,8 @@ namespace J365.IntunePSApp.Views
         /// </summary>
         private bool _preparing, _closed;
         private CancellationTokenSource _signInCts;
+        /// <summary>The choices of the last run that decide what is left out (see <see cref="Pending"/>); null before it.</summary>
+        private string _ranWith;
         /// <summary>Every application comes from the Microsoft Store: nothing to build, the window publishes them.</summary>
         private readonly bool _storeOnly;
         /// <summary>
@@ -66,6 +68,7 @@ namespace J365.IntunePSApp.Views
                 CmbAssign.Items.Add(new ComboBoxItem { Tag = assign, Content = PublishTexts.AssignmentLabel(new PublishOptions { AssignIntent = o.AssignIntent, AssignTo = o.AssignTo }).TrimEnd(':', ' ') });
             SelectTag(CmbAssign, assign);
             TxtGroup.Text = o.GroupId;
+            CmbIfExists.SelectionChanged += (s, e) => UpdateButtons();
             if (o.Publish) ChkPublish.IsChecked = true;
             if (_storeOnly)
             {
@@ -107,7 +110,7 @@ namespace J365.IntunePSApp.Views
 
         private static string TagOf(ComboBox c) => (c.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
 
-        private void Existing_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) UpdateExistingHint(); }
+        private void Existing_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) { UpdateExistingHint(); UpdateButtons(); } }
 
         private void Reinstall_Click(object sender, RoutedEventArgs e) => UpdateExistingHint();
 
@@ -160,9 +163,21 @@ namespace J365.IntunePSApp.Views
             PublishConnection.SetResourceReference(TextBlock.ForegroundProperty, ready && !IntuneSubscription.Blocks && (publish || store == 0) ? "Muted" : "Warning");
         }
 
+        private static string Deciding(BatchOptions o) => $"{o.Publish}|{o.IfExists}|{o.ExistingVersions}";
+
+        /// <summary>
+        /// The applications a run would try now. One that was left out is tried again only after a choice that may change the
+        /// answer: the publication, for an application of the Store, or what is done with the installed versions.
+        /// </summary>
+        private List<BatchItem> Pending()
+        {
+            bool changed = _ranWith != null && _ranWith != Deciding(Options());
+            return _items.Where(i => !i.Succeeded && (i.State != BatchState.Skipped || changed)).ToList();
+        }
+
         private void UpdateButtons()
         {
-            int pending = _items.Count(i => !i.Succeeded && i.State != BatchState.Skipped && i.Installer != null);
+            int pending = Pending().Count(i => i.Installer != null);
             bool publish = ChkPublish.IsChecked == true;
             BtnStart.Content = _running ? T("Batch_Running")
                 : _items.Any(i => i.IsFinished) && pending > 0 ? Loc.Count("Batch_Retry", pending)
@@ -170,8 +185,9 @@ namespace J365.IntunePSApp.Views
                 : publish ? Loc.Count("Batch_StartPublish", pending) : Loc.Count("Batch_Start", pending);
             BtnStart.IsEnabled = !_running && !_preparing && pending > 0;
             BtnClose.Content = _running ? T("Common_Cancel") : T("Common_Close");
-            SettingsCard.IsEnabled = !_running;
-            BtnSaveKit.IsEnabled = !_running && _items.Count > 0;
+            // The options were read with the click on Start: until the batch ends, what the window shows is what runs.
+            SettingsCard.IsEnabled = !_running && !_preparing;
+            BtnSaveKit.IsEnabled = !_running && !_preparing && _items.Count > 0;
             BtnOpenFolder.Visibility = _items.Any(i => i.Built) && !_running ? Visibility.Visible : Visibility.Collapsed;
             BtnReport.Visibility = BtnExportCsv.Visibility = _items.Any(i => i.IsFinished) && !_running ? Visibility.Visible : Visibility.Collapsed;
             if (!_items.Any(i => i.IsFinished))
@@ -225,7 +241,7 @@ namespace J365.IntunePSApp.Views
             if (await Task.Run(() => PowerShellPolicy.IsRestricted)) { Ui.Warn(T("Err_PowerShellRestricted")); return false; }
             var publication = o.PublishOptions(IntuneConnection.UsesCertificate);
             if (IntunePublisher.Check(publication) is string problem) { Ui.Warn(T(problem)); return false; }
-            int count = _items.Count(i => !i.Succeeded && i.Installer != null);
+            int count = Pending().Count(i => i.Installer != null);
             string ifExists = (CmbIfExists.SelectedItem as ComboBoxItem)?.Content as string ?? "";
             // What the kit chose and the window does not show is said here: the excluded group and an earlier app uninstalled first.
             if (o.IfExists == "Supersede" && o.SupersedenceType == "Replace") ifExists += "\n" + T("Publish_SupersedeReplace");
@@ -263,16 +279,18 @@ namespace J365.IntunePSApp.Views
                 Core.ExistingVersions.Set(cfg, o.ExistingVersions);
                 ConfigStore.Save();
             }
+            var pending = Pending();
+            _ranWith = Deciding(o);
             _running = true;
             _cts = new CancellationTokenSource();
             UpdateButtons();
             UpdateHints();
             var main = MainWindow.Current;
-            main?.SetStatus(Loc.Count("Batch_Status", _items.Count), true);
+            main?.SetStatus(Loc.Count("Batch_Status", pending.Count), true);
             foreach (var i in _items) i.PropertyChanged += Item_PropertyChanged;
             try
             {
-                await BatchPackager.RunAsync(_items, o, _cts.Token);
+                await BatchPackager.RunAsync(pending, o, _cts.Token);
             }
             catch (Exception ex)
             {
@@ -337,7 +355,7 @@ namespace J365.IntunePSApp.Views
 
         private void OpenInEditor_Click(object sender, RoutedEventArgs e)
         {
-            if (_running || (sender as FrameworkElement)?.Tag is not BatchItem item || !item.CanOpenInEditor) return;
+            if (_running || _preparing || (sender as FrameworkElement)?.Tag is not BatchItem item || !item.CanOpenInEditor) return;
             OpenInEditor = item;
             Close();
         }
@@ -383,7 +401,7 @@ namespace J365.IntunePSApp.Views
 
         private void RemoveItem_Click(object sender, RoutedEventArgs e)
         {
-            if (_running || (sender as FrameworkElement)?.Tag is not BatchItem item || item.State != BatchState.Waiting) return;
+            if (_running || _preparing || (sender as FrameworkElement)?.Tag is not BatchItem item || item.State != BatchState.Waiting) return;
             if (item.App != null) item.App.IsQueued = false;
             _items.Remove(item);
             Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);

@@ -666,6 +666,9 @@
   "Publish_RelatedFound": "Intune already has {1} app(s) named \"{0}...\". Updating the previous version keeps its assignments and replaces its content at once; superseding it creates a new app that moves the devices to this version as you assign it, group by group; another new app starts with no assignment. Choose and click Publish again:",
   "Publish_UpdateSame": "Update \"{0}\" (same version: content and settings are sent again)",
   "Publish_UpdateOlder": "Update \"{0}\" (version {1}) to this version",
+  "Publish_UpdateNewer": "Replace \"{0}\" (version {1}, newer than this package) with this version",
+  "Publish_ConfirmOlder": "Intune has version {1} of \"{0}\", newer than this package ({2}).\n\nPublishing puts the older version in its place, for every device the app is assigned to.\n\nGo back to the older version?",
+  "Publish_GoBack": "Go back to {0}",
   "Publish_CreateNewApp": "Create a new app \"{0}\"",
   "Publish_InAppTitle": "Publishing {0} to Intune",
   "Publish_InAppCancelled": "Publishing cancelled. An app created by this run is removed, and an existing app is left as it was.",
@@ -914,10 +917,14 @@
   "Packages_Instructions": "Instructions",
   "Packages_Folder": "Folder",
   "Packages_Delete": "Move to Recycle Bin",
-  "Packages_DeleteTip": "Delete this package (moves the folder to the Recycle Bin)",
+  "Packages_DeleteForever": "Delete permanently",
+  "Packages_DeleteTip": "Delete this package",
   "Packages_ConfirmDelete": "Move the package \"{0}\" to the Recycle Bin?\n\n{1}",
+  "Packages_ConfirmDeleteForever": "Delete the package \"{0}\" for good?\n\n{1}\n\nThe folder is on the network or on a removable drive, where Windows has no Recycle Bin: the package cannot be restored.",
   "Packages_Deleted": "\"{0}\" was moved to the Recycle Bin.",
+  "Packages_DeletedForever": "\"{0}\" was deleted.",
   "Packages_Deleting": "Moving {0} to the Recycle Bin…",
+  "Packages_DeletingForever": "Deleting {0}…",
   "Packages_NoInstructions": "This package has no instructions file. Generate it again.",
   "Settings_Title": "Settings",
   "Settings_Subtitle": "Language, defaults for new packages, database and dependencies.",
@@ -1827,5 +1834,6 @@
   "Ed_PerUserHintActive": "A package that runs as SYSTEM does not see what a user installed only for themselves (the \"user\" setups of Chrome, Zoom, Teams or VS Code): the old copy would stay next to the new one. The package finds those copies and removes them with a small script that runs as the user who is signed in, never elevated. A newer copy is kept when the choice above keeps newer versions.",
   "Ed_PerUserHintAll": "The same and, besides, Windows runs the script once for every other user at their next sign-in (Active Setup): a shared computer ends up with a single copy. The script stays in Program Files\\J365\\IntunePSApp\\UserCleanup, where only administrators can write. Uninstalling the package removes the per-user copies in the same way.",
   "Ed_PerUserHintIgnore": "Copies installed for one user are left as they are: only what is installed for the whole computer is removed.",
-  "Ed_PerUserHintUserPackage": "This package is installed for the user: it already sees and removes the copies of that user."
+  "Ed_PerUserHintUserPackage": "This package is installed for the user: it already sees and removes the copies of that user.",
+  "Err_OutputUnreachable": "The output folder cannot be reached: {0}. Connect the drive or the network it is on, or choose another folder in Settings."
 }

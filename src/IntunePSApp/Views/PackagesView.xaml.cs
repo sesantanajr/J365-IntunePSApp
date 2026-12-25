@@ -46,6 +46,9 @@ namespace J365.IntunePSApp.Views
                 if (_refreshCts != source || source.IsCancellationRequested) return;
                 RefreshErrorText.Text = T("Packages_LoadFailed", ex.Message);
                 RefreshError.Visibility = Visibility.Visible;
+                // What was read before is out of reach too, and "no package created yet" would be wrong.
+                _all = new List<PackageHistoryItem>();
+                List.Visibility = Empty.Visibility = NoResults.Visibility = FilterBar.Visibility = Visibility.Collapsed;
                 Subtitle.Text = root;
             }
             finally { if (_refreshCts == source) _refreshCts = null; source.Dispose(); }
@@ -211,16 +214,19 @@ namespace J365.IntunePSApp.Views
         {
             var i = Item(sender);
             if (i == null || !Directory.Exists(i.Folder)) return;
-            if (!Ui.Confirm(T("Packages_ConfirmDelete", i.Title, i.Folder), T("Packages_Delete"), T("Common_Cancel"), danger: true)) return;
+            // Recycle Bin, not a permanent delete: the package can be restored. Where Windows has none (a share, a removable
+            // drive), the question says that there is no way back.
+            bool bin = Ui.GoesToRecycleBin(i.Folder);
+            if (!Ui.Confirm(T(bin ? "Packages_ConfirmDelete" : "Packages_ConfirmDeleteForever", i.Title, i.Folder), T(bin ? "Packages_Delete" : "Packages_DeleteForever"), T("Common_Cancel"), danger: true)) return;
             var main = MainWindow.Current;
             List.IsEnabled = false;
-            main.SetStatus(T("Packages_Deleting", i.Title), true);
+            main.SetStatus(T(bin ? "Packages_Deleting" : "Packages_DeletingForever", i.Title), true);
             try
             {
-                // Recycle Bin, not a permanent delete: the package can be restored. The Windows shell does it (on a thread of
-                // the kind it needs), and takes a while with a package of several GB: the window goes on answering.
-                await Ui.OnShellThread(() => FileSystem.DeleteDirectory(i.Folder, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin));
-                main.Toast(T("Packages_Deleted", i.Title), "ok");
+                // The Windows shell does it (on a thread of the kind it needs), and takes a while with a package of several GB:
+                // the window goes on answering.
+                await Ui.OnShellThread(() => FileSystem.DeleteDirectory(i.Folder, UIOption.OnlyErrorDialogs, bin ? RecycleOption.SendToRecycleBin : RecycleOption.DeletePermanently));
+                main.Toast(T(bin ? "Packages_Deleted" : "Packages_DeletedForever", i.Title), "ok");
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Ui.Error(ex.Message); }

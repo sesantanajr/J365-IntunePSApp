@@ -813,10 +813,19 @@ namespace J365.IntunePSApp.Core
         /// <summary>
         /// The packages of an output folder, the most recent first. A package whose project cannot be read is listed with the
         /// reason instead of disappearing. Several are read at a time: on a share each one costs a few round trips.
+        /// A folder that does not exist yet has no packages; one that cannot be reached (the drive disconnected, the server
+        /// off, the access removed) is an error, never an empty list.
         /// </summary>
         public static List<PackageHistoryItem> History(string outputRoot, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(outputRoot) || !Directory.Exists(outputRoot)) return new List<PackageHistoryItem>();
+            if (string.IsNullOrWhiteSpace(outputRoot)) return new List<PackageHistoryItem>();
+            try { File.GetAttributes(outputRoot); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                if (Directory.Exists(Path.GetPathRoot(Path.GetFullPath(outputRoot)))) return new List<PackageHistoryItem>();
+                throw new DirectoryNotFoundException(T("Err_OutputUnreachable", outputRoot));
+            }
+            catch (IOException ex) { throw new IOException(T("Err_OutputUnreachable", outputRoot) + " " + ex.Message, ex); }
             var items = Directory.EnumerateDirectories(outputRoot).AsParallel().WithCancellation(ct).WithDegreeOfParallelism(8)
                 .Select(HistoryItem).Where(i => i != null).ToList();
             // The same application packaged again: only its newest package offers the update.

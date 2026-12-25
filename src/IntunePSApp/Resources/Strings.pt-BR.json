@@ -666,6 +666,9 @@
   "Publish_RelatedFound": "O Intune já tem {1} app(s) chamado(s) \"{0}...\". Atualizar a versão anterior mantém as atribuições dela e troca o conteúdo de uma vez; substituí-la cria um app novo que leva os dispositivos a esta versão conforme você o atribui, grupo a grupo; outro app novo começa sem atribuição. Escolha e clique em Publicar de novo:",
   "Publish_UpdateSame": "Atualizar \"{0}\" (mesma versão: conteúdo e configurações são enviados de novo)",
   "Publish_UpdateOlder": "Atualizar \"{0}\" (versão {1}) para esta versão",
+  "Publish_UpdateNewer": "Trocar \"{0}\" (versão {1}, mais nova que este pacote) por esta versão",
+  "Publish_ConfirmOlder": "O Intune tem a versão {1} de \"{0}\", mais nova que este pacote ({2}).\n\nPublicar coloca a versão mais antiga no lugar dela, para todos os dispositivos a que o app está atribuído.\n\nVoltar para a versão mais antiga?",
+  "Publish_GoBack": "Voltar para {0}",
   "Publish_CreateNewApp": "Criar um app novo \"{0}\"",
   "Publish_InAppTitle": "Publicando {0} no Intune",
   "Publish_InAppCancelled": "Publicação cancelada. Um app criado nesta execução é removido, e um app existente fica como estava.",
@@ -914,10 +917,14 @@
   "Packages_Instructions": "Instruções",
   "Packages_Folder": "Pasta",
   "Packages_Delete": "Mover para a Lixeira",
-  "Packages_DeleteTip": "Excluir este pacote (move a pasta para a Lixeira)",
+  "Packages_DeleteForever": "Excluir definitivamente",
+  "Packages_DeleteTip": "Excluir este pacote",
   "Packages_ConfirmDelete": "Mover o pacote \"{0}\" para a Lixeira?\n\n{1}",
+  "Packages_ConfirmDeleteForever": "Excluir o pacote \"{0}\" definitivamente?\n\n{1}\n\nA pasta fica na rede ou em uma unidade removível, onde o Windows não tem Lixeira: o pacote não poderá ser restaurado.",
   "Packages_Deleted": "\"{0}\" foi movido para a Lixeira.",
+  "Packages_DeletedForever": "\"{0}\" foi excluído.",
   "Packages_Deleting": "Movendo {0} para a Lixeira…",
+  "Packages_DeletingForever": "Excluindo {0}…",
   "Packages_NoInstructions": "Este pacote não tem o arquivo de instruções. Gere novamente.",
   "Settings_Title": "Configurações",
   "Settings_Subtitle": "Idioma, padrões dos novos pacotes, banco de dados e dependências.",
@@ -1827,5 +1834,6 @@
   "Ed_PerUserHintActive": "Um pacote que roda como SYSTEM não enxerga o que um usuário instalou só para si (os instaladores \"de usuário\" do Chrome, Zoom, Teams ou VS Code): a cópia antiga ficaria ao lado da nova. O pacote encontra essas cópias e as remove com um pequeno script que roda como o usuário conectado, nunca elevado. Uma cópia mais nova é mantida quando a escolha acima mantém versões mais novas.",
   "Ed_PerUserHintAll": "O mesmo e, além disso, o Windows executa o script uma vez para cada outro usuário no próximo logon (Active Setup): um computador compartilhado fica com uma única cópia. O script fica em Program Files\\J365\\IntunePSApp\\UserCleanup, onde só administradores gravam. Desinstalar o pacote remove as cópias por usuário do mesmo jeito.",
   "Ed_PerUserHintIgnore": "As cópias instaladas só para um usuário ficam como estão: só o que está instalado para o computador inteiro é removido.",
-  "Ed_PerUserHintUserPackage": "Este pacote é instalado para o usuário: ele já enxerga e remove as cópias desse usuário."
+  "Ed_PerUserHintUserPackage": "Este pacote é instalado para o usuário: ele já enxerga e remove as cópias desse usuário.",
+  "Err_OutputUnreachable": "A pasta de saída não está acessível: {0}. Conecte a unidade ou a rede onde ela fica, ou escolha outra pasta nas Configurações."
 }

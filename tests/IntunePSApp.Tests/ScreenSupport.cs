@@ -79,6 +79,39 @@ namespace J365.IntunePSApp.Tests
 
         public static T Field<T>(object target, string name) => (T)target.GetType().GetField(name, Any).GetValue(target);
 
+        /// <summary>Chooses an item of a list by its code ("required|AllDevices"), as a click on it does.</summary>
+        public static void Choose(ComboBox combo, string tag) => combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == tag);
+
+        /// <summary>Opens a dialog that answers with its result, goes through the steps and returns the answer.</summary>
+        public static bool? ShowDialog(Window dialog, Func<Task> steps)
+        {
+            Exception failure = null;
+            _ = dialog.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(async () =>
+            {
+                try { await steps(); }
+                catch (Exception ex) { failure = ex; }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }));
+            bool? answer = dialog.ShowDialog();
+            if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            return answer;
+        }
+
+        /// <summary>Signed in to a tenant, as after a sign-in in the browser.</summary>
+        public static void SignIn(string account = "admin@contoso.com")
+        {
+            const string tenant = "11111111-2222-3333-4444-555555555555", client = "66666666-7777-8888-9999-000000000000";
+            ConfigStore.Current.IntuneTenantId = tenant;
+            ConfigStore.Current.IntuneClientId = client;
+            var type = typeof(IntuneConnection).GetNestedType("Saved", BindingFlags.NonPublic);
+            var saved = Activator.CreateInstance(type);
+            foreach (var (name, value) in new[] { ("TenantId", tenant), ("ClientId", client), ("Account", account), ("Token", "made-up") }) type.GetProperty(name).SetValue(saved, value);
+            typeof(IntuneConnection).GetField("_saved", Any).SetValue(null, saved);
+            typeof(IntuneConnection).GetField("_current", Any).SetValue(null, null);
+            typeof(IntuneConnection).GetField("_loaded", Any).SetValue(null, true);
+            Assert.True(IntuneConnection.IsSignedIn && !IntuneConnection.NeedsSetup);
+        }
+
         /// <summary>The notices on screen.</summary>
         public static IReadOnlyList<string> Toasts(MainWindow main)
             => main.ToastHost.Children.OfType<Border>().Select(b => All<TextBlock>(b).Last().Text).ToList();
@@ -179,6 +212,12 @@ namespace J365.IntunePSApp.Tests
                     var field = type.GetField(name, Any);
                     var before = field.GetValue(target);
                     _listeners.Add(() => field.SetValue(target, before));
+                }
+                foreach (string name in new[] { "_saved", "_current", "_loaded", "_refusedKey", "_problem" })
+                {
+                    var field = typeof(IntuneConnection).GetField(name, Any);
+                    var before = field.GetValue(null);
+                    _listeners.Add(() => field.SetValue(null, before));
                 }
                 SettingsFrom(null);
                 typeof(App).GetProperty(nameof(App.Args)).SetValue(null, new[] { "--no-setup", "--no-update" });

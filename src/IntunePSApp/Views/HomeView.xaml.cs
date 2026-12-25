@@ -80,7 +80,8 @@ namespace J365.IntunePSApp.Views
         }
 
         private CancellationTokenSource _refreshCts;
-        private List<PackageHistoryItem> _history = new List<PackageHistoryItem>();
+        /// <summary>The packages read last; null until the first reading ends.</summary>
+        private List<PackageHistoryItem> _history;
 
         public void Refresh() => _ = RefreshAsync();
 
@@ -100,23 +101,34 @@ namespace J365.IntunePSApp.Views
                 if (_refreshCts == source) Show(_history = packages);
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { Log.Warn(T("Packages_LoadFailed", ex.Message)); }      // My packages says it on the page
+            catch (Exception ex)
+            {
+                Log.Warn(T("Packages_LoadFailed", ex.Message));
+                if (_refreshCts != source) return;
+                // Not "no package created yet": they are there, out of reach.
+                Show(_history = null);
+                RecentEmpty.Text = ex.Message;
+                RecentEmpty.Visibility = Visibility.Visible;
+            }
             finally { if (_refreshCts == source) _refreshCts = null; source.Dispose(); }
         }
 
-        private void Show(List<PackageHistoryItem> hist)
+        /// <param name="packages">Null while they are not known.</param>
+        private void Show(List<PackageHistoryItem> packages)
         {
+            var hist = packages ?? new List<PackageHistoryItem>();
             var culture = Loc.Instance.Culture;
             var c = CatalogService.Instance;
             StatApps.Text = c.IsLoaded ? c.Apps.Count.ToString("N0", culture) : "—";
             StatAppsSub.Text = c.IsLoaded && c.Generated.HasValue ? T("Home_StatAppsSub", c.Generated.Value.ToLocalTime().ToString("d", culture)) : T("Home_StatAppsMissing");
-            StatPackages.Text = hist.Count.ToString("N0", culture);
+            StatPackages.Text = packages == null ? "—" : hist.Count.ToString("N0", culture);
             StatPackagesSub.Text = T("Home_StatPackagesSub");
             StatPsadt.Text = ToolsService.PsadtVersion ?? "—";
             StatPsadtSub.Text = ToolsService.PsadtVersion != null ? T("Home_StatPsadtSub") : T("Home_StatMissing");
             UpdateIntuneCard();
             Recent.ItemsSource = hist.Take(5).ToList();
-            RecentEmpty.Visibility = hist.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            RecentEmpty.Text = T("Home_RecentEmpty");
+            RecentEmpty.Visibility = packages?.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             Notices.ItemsSource = BuildNotices(hist);
         }
 

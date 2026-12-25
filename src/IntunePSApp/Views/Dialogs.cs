@@ -68,6 +68,19 @@ namespace J365.IntunePSApp.Views
             return done.Task;
         }
 
+        /// <summary>
+        /// A folder of a disk of this computer goes to the Recycle Bin. Windows has none on the network nor on a removable
+        /// drive: there it deletes for good, without a word.
+        /// </summary>
+        internal static bool GoesToRecycleBin(string folder)
+        {
+            string root = Path.GetPathRoot(Path.GetFullPath(folder));
+            // Not a drive letter: a share, by its name.
+            if (root.Length < 2 || root[1] != ':') return false;
+            try { return new DriveInfo(root).DriveType == DriveType.Fixed; }
+            catch (ArgumentException) { return false; }
+        }
+
         public static void SelectTag(ComboBox c, string tag)
         {
             if (c == null) return;
@@ -620,7 +633,7 @@ namespace J365.IntunePSApp.Views
         private readonly ComboBox _group, _ifExists, _assign, _supersedeMode;
         private readonly TextBox _groupName, _command, _excludeGroup;
         private readonly CheckBox _doForeground, _enforceSig;
-        private readonly StackPanel _groupPanel, _connection, _advanced, _matches, _supersedePanel;
+        private readonly StackPanel _choices, _groupPanel, _connection, _advanced, _matches, _supersedePanel;
         private readonly TextBlock _status, _existsNote;
         private readonly Button _publish, _toggleAdvanced;
         private readonly string _script, _displayName, _appName, _appVersion;
@@ -661,17 +674,19 @@ namespace J365.IntunePSApp.Views
             _status = new TextBlock { Style = S("Hint"), Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
             root.Children.Add(_status);
 
-            root.Children.Add(Label(T("Publish_IfExists")));
+            _choices = new StackPanel();
+            root.Children.Add(_choices);
+            _choices.Children.Add(Label(T("Publish_IfExists")));
             _ifExists = new ComboBox();
             foreach (var (tag, key) in new[] { ("Ask", "Publish_ExistsAsk"), ("Update", "Publish_ExistsUpdate"), ("Supersede", "Publish_ExistsSupersede"), ("CreateNew", "Publish_ExistsNew"), ("Fail", "Publish_ExistsFail") })
                 _ifExists.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _ifExists.SelectedIndex = 0;
-            root.Children.Add(_ifExists);
+            _choices.Children.Add(_ifExists);
             _existsNote = new TextBlock { Style = S("Hint"), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
             _existsNote.SetResourceReference(TextBlock.ForegroundProperty, "Warning");
-            root.Children.Add(_existsNote);
+            _choices.Children.Add(_existsNote);
             _matches = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
-            root.Children.Add(_matches);
+            _choices.Children.Add(_matches);
 
             // A new app that supersedes the earlier version: how Intune treats that version on the devices.
             _supersedePanel = new StackPanel { Visibility = Visibility.Collapsed };
@@ -682,9 +697,9 @@ namespace J365.IntunePSApp.Views
             _supersedeMode.SelectedIndex = 0;
             _supersedePanel.Children.Add(_supersedeMode);
             _supersedePanel.Children.Add(new TextBlock { Text = T("Publish_SupersedeHint"), Style = S("Hint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-            root.Children.Add(_supersedePanel);
+            _choices.Children.Add(_supersedePanel);
 
-            root.Children.Add(Label(T("Publish_Assign")));
+            _choices.Children.Add(Label(T("Publish_Assign")));
             _assign = new ComboBox();
             foreach (var (tag, key) in new[]
             {
@@ -694,8 +709,8 @@ namespace J365.IntunePSApp.Views
             })
                 _assign.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _assign.SelectedIndex = 0;
-            root.Children.Add(_assign);
-            root.Children.Add(Hint(T("Publish_AssignHint")));
+            _choices.Children.Add(_assign);
+            _choices.Children.Add(Hint(T("Publish_AssignHint")));
             _groupPanel = new StackPanel { Visibility = Visibility.Collapsed };
             var groupGrid = new Grid();
             groupGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
@@ -715,14 +730,14 @@ namespace J365.IntunePSApp.Views
             groupGrid.Children.Add(grpRight);
             _groupPanel.Children.Add(groupGrid);
             _groupPanel.Children.Add(Hint(T("Publish_GroupNameHint")));
-            root.Children.Add(_groupPanel);
+            _choices.Children.Add(_groupPanel);
 
             // Advanced: the script in its own PowerShell window, or its command to copy (automation), with the connection of
             // this computer.
             _toggleAdvanced = MakeButton(T("Publish_ShowAdvanced"), "GhostButton", (s, e) => ToggleAdvanced(), 0);
             _toggleAdvanced.HorizontalAlignment = HorizontalAlignment.Left;
             _toggleAdvanced.Margin = new Thickness(-8, 14, 0, 0);
-            root.Children.Add(_toggleAdvanced);
+            _choices.Children.Add(_toggleAdvanced);
             _advanced = new StackPanel { Visibility = Visibility.Collapsed };
             _advanced.Children.Add(Label(T("Publish_ExcludeGroup")));
             _excludeGroup = new TextBox { FontFamily = Ui.Font("MonoFont") };
@@ -744,7 +759,7 @@ namespace J365.IntunePSApp.Views
             advancedBar.Children.Add(MakeButton(T("Publish_RunWindow"), "SecondaryButton", (s, e) => RunInWindow(), 0));
             advancedBar.Children.Add(MakeButton(T("Publish_CopyCommand"), "SecondaryButton", (s, e) => { if (Check() is PublishOptions o) { Ui.CopyText(IntunePublisher.CommandLine(_script, o)); Ui.FlashButtonText((Button)s, T("Common_Copied")); } }));
             _advanced.Children.Add(advancedBar);
-            root.Children.Add(_advanced);
+            _choices.Children.Add(_advanced);
 
             // Sticky footer outside ScrollViewer: buttons stay visible even when related apps or advanced options expand.
             var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(24, 14, 24, 18) };
@@ -780,7 +795,7 @@ namespace J365.IntunePSApp.Views
                 }
                 UpdateCommand();
             };
-            _ifExists.SelectionChanged += (s, e) => { _existsNote.Visibility = Visibility.Collapsed; _matches.Visibility = Visibility.Collapsed; UpdateCommand(); };
+            _ifExists.SelectionChanged += (s, e) => { ForgetMatches(); UpdateCommand(); };
             _assign.SelectionChanged += (s, e) => UpdateCommand();
             _supersedeMode.SelectionChanged += (s, e) => UpdateCommand();
             _excludeGroup.TextChanged += (s, e) => UpdateCommand();
@@ -916,6 +931,8 @@ namespace J365.IntunePSApp.Views
             _busy = busy;
             _publish.IsEnabled = !busy;
             _connection.IsEnabled = !busy;
+            // The options were read when Publish was pressed: a choice changed now would not be the one published.
+            _choices.IsEnabled = !busy;
             _status.Text = status ?? "";
             _status.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -926,8 +943,9 @@ namespace J365.IntunePSApp.Views
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
             // A refusal belongs to the connection that met it: another account, the certificate or a new connection is
-            // asked again by the next lookup.
+            // asked again by the next lookup. So do the apps found: an app of one tenant is not in another.
             _refusal = null;
+            ForgetMatches();
             SetBusy(true, setup ? null : T("Publish_SigningIn"));
             try
             {
@@ -1016,16 +1034,29 @@ namespace J365.IntunePSApp.Views
             finally { button.IsEnabled = true; }
         }
 
+        /// <summary>The list of apps goes away: the next click asks Intune again.</summary>
+        private void ForgetMatches()
+        {
+            _existsNote.Visibility = Visibility.Collapsed;
+            _matches.Visibility = Visibility.Collapsed;
+            _matches.Children.Clear();
+            _newer.Clear();
+            _sameProductFound = false;
+        }
+
+        /// <summary>The apps found whose version is newer than the one of this package: updating one of them goes back.</summary>
+        private readonly Dictionary<string, (string Name, string Version)> _newer = new Dictionary<string, (string, string)>();
+
         /// <summary>
         /// The apps of the tenant named like this one: update one of them (a new version keeps its assignments), create a new
         /// app that supersedes the newest earlier version (a gradual rollout), or create another app.
         /// </summary>
         private void ShowMatches(List<(string Id, string Name, string Version, bool SameMark)> found)
         {
+            ForgetMatches();
             _sameProductFound = found.Any(f => f.SameMark);
             _existsNote.Text = T("Publish_RelatedFound", _appName, found.Count) + (found.Any(f => f.SameMark && !string.Equals(f.Name, _displayName, StringComparison.OrdinalIgnoreCase)) ? " " + T("Publish_SameProductNote") : "");
             _existsNote.Visibility = Visibility.Visible;
-            _matches.Children.Clear();
             RadioButton Choice(string tag, string text, bool chosen)
             {
                 var radio = new RadioButton { GroupName = "intuneApp", Tag = tag, Margin = new Thickness(0, 4, 0, 0), IsChecked = chosen, Content = text };
@@ -1039,9 +1070,11 @@ namespace J365.IntunePSApp.Views
             {
                 bool exact = string.Equals(name, _displayName, StringComparison.OrdinalIgnoreCase);
                 // Since 2.5 the name in Intune carries no version: "the same version" is told by the version itself.
-                bool sameVersion = _appVersion.Length > 0 && version.Length > 0 && VersionUtil.Compare(version, _appVersion) == 0;
-                string label = sameMark && !exact ? T("Publish_UpdateSameProduct", name, string.IsNullOrEmpty(version) ? "?" : version)
-                    : sameVersion ? T("Publish_UpdateSame", name) : T("Publish_UpdateOlder", name, string.IsNullOrEmpty(version) ? "?" : version);
+                int order = _appVersion.Length > 0 && version.Length > 0 ? VersionUtil.Compare(version, _appVersion) : -1;
+                if (order > 0) _newer[id] = (name, version);
+                string label = order > 0 ? T("Publish_UpdateNewer", name, version)
+                    : sameMark && !exact ? T("Publish_UpdateSameProduct", name, string.IsNullOrEmpty(version) ? "?" : version)
+                    : order == 0 ? T("Publish_UpdateSame", name) : T("Publish_UpdateOlder", name, string.IsNullOrEmpty(version) ? "?" : version);
                 _matches.Children.Add(Choice(id, label, exact && !preselected));
                 preselected |= exact;
             }
@@ -1092,7 +1125,13 @@ namespace J365.IntunePSApp.Views
                     o.IfExists = "CreateNew";
                 }
                 else if (chosen.StartsWith("supersede:", StringComparison.Ordinal)) { o.IfExists = "Supersede"; o.AppId = chosen.Substring("supersede:".Length); }
-                else { o.IfExists = "Update"; o.AppId = chosen; }
+                else
+                {
+                    if (_newer.TryGetValue(chosen, out var newer)
+                        && !Ui.Confirm(T("Publish_ConfirmOlder", newer.Name, newer.Version, _appVersion), T("Publish_GoBack", _appVersion), T("Common_Cancel"), danger: true)) return;
+                    o.IfExists = "Update";
+                    o.AppId = chosen;
+                }
             }
             else if (o.IfExists == "Ask")
             {
