@@ -103,7 +103,7 @@
                 <CheckBox IsChecked="{Binding IsQueued, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="{l:T Catalog_BatchTip}"
                           IsEnabled="{Binding CanDeploy}" Focusable="False"/>
                 <Border Grid.Column="1" Width="40" Height="40" CornerRadius="10" Background="{Binding AvatarColor}">
-                  <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="SemiBold" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding Initials}" Style="{StaticResource Initials}" FontSize="14"/>
                 </Border>
                 <StackPanel Grid.Column="2" Margin="12,0,8,0" VerticalAlignment="Center">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>

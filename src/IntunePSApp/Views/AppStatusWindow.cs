@@ -33,6 +33,7 @@ namespace J365.IntunePSApp.Views
         private CancellationTokenSource _cts;
         private AppDeployment _status;
         private InstallOutcome? _outcomeFilter;
+        private readonly Dictionary<InstallOutcome, Button> _tiles = new Dictionary<InstallOutcome, Button>();
         private string _searchQuery = "";
 
         public AppStatusWindow(string appId, string title, string tenant = null, AppDeployment sample = null)
@@ -303,10 +304,13 @@ namespace J365.IntunePSApp.Views
             tile.Margin = new Thickness(0);
             button.Click += (s, e) =>
             {
+                bool keyboard = button.IsKeyboardFocused;
                 _outcomeFilter = _outcomeFilter == outcome ? null : outcome;
                 Render();
+                // Everything was drawn again: the keyboard stays on the tile that was pressed.
+                if (keyboard) _tiles[outcome].Focus();
             };
-            return button;
+            return _tiles[outcome] = button;
         }
 
         public static string OutcomeLabel(InstallOutcome outcome) => outcome switch

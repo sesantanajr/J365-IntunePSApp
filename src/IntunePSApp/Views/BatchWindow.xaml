@@ -158,7 +158,7 @@
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <Border Width="34" Height="34" CornerRadius="9" Background="{Binding AvatarColor}" VerticalAlignment="Top">
-                <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="SemiBold" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Initials}" Style="{StaticResource Initials}" FontSize="12.5"/>
               </Border>
               <StackPanel Grid.Column="1" Margin="12,0,10,0">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>

@@ -33,22 +33,42 @@ public class Release320InterfaceTests
 
     private static string NameOf(UIElement e) => new string((UIElementAutomationPeer.CreatePeerForElement(e)?.GetName() ?? "").Where(c => c is not (>= '\uE000' and <= '\uF8FF')).ToArray()).Trim();
 
-    /// <summary>The controls on screen that a screen reader would announce without saying what they are.</summary>
+    /// <summary>
+    /// The controls and the rows on screen that a screen reader would announce without saying what they are. What a row holds
+    /// is made by its template too, and is not a part of a control as the arrow of a scroll bar is.
+    /// </summary>
     private static IEnumerable<string> Nameless(string place, DependencyObject root)
         => Tree(root).OfType<FrameworkElement>()
-            .Where(x => x.IsVisible && x.TemplatedParent == null && x is ButtonBase or TextBoxBase or ComboBox or PasswordBox)
-            .Where(x => NameOf(x) is { Length: 0 } or ['S', 'y', 's', 't', 'e', 'm', '.', ..])
-            .Select(x => $"{place}: {x.GetType().Name} {x.Name} {x.ToolTip as string}".Trim());
+            .Where(x => x.IsVisible && x.TemplatedParent is null or ContentPresenter && x is ButtonBase or TextBoxBase or ComboBox or PasswordBox or ListBoxItem)
+            .Where(x => x is not GridViewColumnHeader { Role: GridViewColumnHeaderRole.Padding })      // the empty space after the last column
+            .Where(x => NameOf(x) is var name && (name.Length == 0 || name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("J365.IntunePSApp.", StringComparison.Ordinal)))
+            .Select(x => $"{place}: {x.GetType().Name} {x.Name} {x.ToolTip as string} {(x.TemplatedParent == null ? "" : "(in a row)")}".Trim());
+
+    /// <summary>A curated application: the page of the database shows it before any search (a search asks the Microsoft Store too).</summary>
+    private static CatalogApp ContosoApp(string version = "1.0") => new CatalogApp
+    {
+        Id = "Contoso.App", Name = "Contoso App", Publisher = "Contoso", Version = version, Extra = new CuratedEntry(),
+        Installers = { new CatalogInstaller { Arch = "x64", Type = "msi", Url = "https://example.com/app.msi", Sha256 = new string('A', 64) } }
+    };
 
     [Fact]
     public void Every_control_says_its_name_to_a_screen_reader() => Screen.Run(async () =>
     {
         using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(ContosoApp("2.0"));
+        Json.Save(tmp.File(@"Packages\Contoso App 1.0\project.json"), new PackageSettings { AppName = "Contoso App", AppVersion = "1.0", CatalogId = "Contoso.App", AppArch = "x64" });
+        ConfigStore.Current.OutputFolder = Path.Combine(tmp.Path, "Packages");
         var nameless = new List<string>();
         var main = new MainWindow { Width = 1400, Height = 900 };
         main.Show();
         await Screen.Idle(400);
         await main.Editor.AnalyzeFileAsync(SampleInstallers.Contoso1);
+        var package = Screen.Collect(main.Editor);
+        package.Actions.Add(new PackageAction { Type = ActionCatalog.All[0].Type });
+        package.ExtraFiles.Add(tmp.File("license.txt", "x"));
+        main.Editor.LoadSettings(package);
+        await main.Packages.RefreshAsync();
+        await main.Home.RefreshAsync();
         foreach (string page in new[] { "home", "catalog", "packages", "settings", "editor" })
         {
             main.Navigate(page);
@@ -61,6 +81,8 @@ public class Release320InterfaceTests
             await Screen.Idle(150);
             nameless.AddRange(Nameless("editor step " + (step + 1), main));
         }
+        // The rows were on the pages: without them there would be nothing to read.
+        Assert.Equal((1, 1, 1, 1), (main.Packages.List.Items.Count, main.Home.Recent.Items.Count, main.Catalog.Results.Items.Count, main.Editor.ActionsList.Items.Count));
         var app = new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0" };
         foreach (var (place, window) in new (string, Window)[]
         {
@@ -76,6 +98,87 @@ public class Release320InterfaceTests
             window.Close();
         }
         Assert.True(nameless.Count == 0, nameless.Count + " controls without a name:\n" + string.Join("\n", nameless.Distinct()));
+    });
+
+    [Fact]
+    public void A_row_and_a_card_are_read_with_everything_they_show() => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(ContosoApp("2.0"));
+        Json.Save(tmp.File(@"Contoso App 1.0\project.json"), new PackageSettings { AppName = "Contoso App", AppVersion = "1.0", AppVendor = "Contoso", CatalogId = "Contoso.App", AppArch = "x64" });
+        ConfigStore.Current.OutputFolder = tmp.Path;
+        var main = new MainWindow { Width = 1400, Height = 900 };
+        main.Show();
+        await main.Packages.RefreshAsync();
+        await main.Home.RefreshAsync();
+        main.Navigate("home");
+        await Screen.Idle(250);
+        // A card said its title and not its number.
+        Assert.StartsWith(T("Home_StatPackages") + ", 1", NameOf(Tree(main.Home.Stats).OfType<Button>().ElementAt(1)));
+
+        main.Navigate("packages");
+        await Screen.Idle(250);
+        // As the screen reader asks for it: through the list.
+        string Row(ListBox list) => UIElementAutomationPeer.CreatePeerForElement(list).GetChildren().Single(p => p.GetAutomationControlType() is AutomationControlType.ListItem or AutomationControlType.DataItem).GetName();
+        var item = (PackageHistoryItem)main.Packages.List.Items[0];
+        string name = Row(main.Packages.List);
+        Assert.StartsWith($"Contoso App, 1.0, {T("Packages_NewVersion")} 2.0, ", name);
+        Assert.DoesNotContain(item.Initials + ",", name.Substring(0, 5));     // a drawing made of letters
+        Assert.DoesNotContain(T("Packages_Damaged"), name);                   // it is in the row, and not on the screen
+        Assert.DoesNotContain(T("Packages_Reopen"), name);                    // the buttons say their names themselves
+        main.Navigate("catalog");
+        await Screen.Idle(400);
+        var app = (CatalogApp)main.Catalog.Results.Items[0];
+        Assert.Equal($"Contoso App, {app.Subtitle}, v2.0, {app.SourceLabel}", Row(main.Catalog.Results));
+        Assert.Equal($"{app.Installers[0].ArchLabel}, {app.Installers[0].TypeLabel}", string.Join(", ", Row(main.Catalog.DInstallers).Split(", ").Take(2)));
+        // What changes in the row changes in the name.
+        var batch = new BatchWindow(new[] { ContosoApp("2.0") });
+        batch.Show();
+        await Screen.Idle(250);
+        var waiting = (BatchItem)batch.Items.Items[0];
+        Assert.StartsWith("Contoso App 2.0, ", Row(batch.Items));
+        Assert.Contains(waiting.StateLabel, Row(batch.Items));
+        waiting.Finish(BatchState.Failed, "The installer is gone.");
+        await Screen.Idle();
+        Assert.Contains(waiting.StateLabel, Row(batch.Items));
+        Assert.Contains("The installer is gone.", Row(batch.Items));
+        batch.Close();
+        main.Close();
+    });
+
+    [Fact]
+    public void A_button_of_a_row_says_which_row_it_belongs_to() => Screen.Run(async () =>
+    {
+        var main = new MainWindow { Width = 1400, Height = 900 };
+        main.Show();
+        await Screen.Idle(300);
+        var actions = ActionCatalog.All.Take(2).Select(a => new PackageAction { Type = a.Type }).ToList();
+        main.Editor.LoadSettings(new PackageSettings { AppName = "Contoso App", Actions = actions });
+        main.Navigate("editor");
+        main.Editor.GoStep(3);
+        await Screen.Idle(300);
+        // The rows of this list are not read by themselves: four equal buttons for each action, and none said of which.
+        var names = Tree(main.Editor.ActionsList).OfType<Button>().Select(NameOf).ToList();
+        Assert.Equal(actions.SelectMany(a => new[] { "Ed_MoveUp", "Ed_MoveDown", "Ed_Edit", "Common_Remove" }.Select(k => T(k) + ", " + a.TypeLabel)), names);
+        main.Close();
+    });
+
+    [Fact]
+    public void A_tile_of_the_status_says_what_it_counts_and_keeps_the_focus() => Screen.Run(async () =>
+    {
+        var window = new AppStatusWindow("app", "Contoso App", null, Status(3));
+        window.Show();
+        await Screen.Idle(300);
+        Button Tile(InstallOutcome outcome) => Tree(window).OfType<Button>().First(b => b.ToolTip as string == T("AppStatus_FilterTip", AppStatusWindow.OutcomeLabel(outcome)));
+        var installed = Tile(InstallOutcome.Installed);
+        Assert.Equal("2, " + AppStatusWindow.OutcomeLabel(InstallOutcome.Installed), NameOf(installed));
+        installed.Focus();
+        Assert.True(installed.IsKeyboardFocused);
+        Screen.Click(installed);
+        await Screen.Idle(200);
+        // The whole window is drawn again: the keyboard went back to its beginning.
+        Assert.True(Tile(InstallOutcome.Installed).IsKeyboardFocused);
+        window.Close();
     });
 
     /// <summary>The choices that do not fit the box that shows them, when no tooltip says the rest.</summary>

@@ -226,7 +226,7 @@
                               </Style>
                             </Border.Style>
                             <Grid>
-                              <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoIcon, Converter={StaticResource BoolToVis}}"/>
+                              <TextBlock Text="{Binding Initials}" Style="{StaticResource Initials}" Visibility="{Binding NoIcon, Converter={StaticResource BoolToVis}}"/>
                               <Image Source="{Binding Icon, Converter={StaticResource PackageIcon}}" Margin="5" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Grid>
                           </Border>
