@@ -1726,13 +1726,13 @@ namespace J365.IntunePSApp.Views
 
         private void OpenFolder_Click(object sender, RoutedEventArgs e)
         {
-            if (_last == null) return;
-            if (File.Exists(_last.IntuneWinFile)) Ui.RevealFile(_last.IntuneWinFile); else Ui.OpenPath(_last.PackageFolder);
+            if (_last != null) Ui.RevealFile(_last.IntuneWinFile, _last.PackageFolder);
         }
 
-        private void OpenInstructions_Click(object sender, RoutedEventArgs e)
+        private async void OpenInstructions_Click(object sender, RoutedEventArgs e)
         {
-            if (_last?.SummaryHtml != null && File.Exists(_last.SummaryHtml)) MainWindow.OpenUrl(_last.SummaryHtml);
+            string instructions = _last?.SummaryHtml;
+            if (await Task.Run(() => File.Exists(instructions))) MainWindow.OpenUrl(instructions);
             else MainWindow.Current.Toast(T("Packages_NoInstructions"), "warn");
         }
 

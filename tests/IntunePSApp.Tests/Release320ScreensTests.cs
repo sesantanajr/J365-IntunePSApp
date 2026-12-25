@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -266,13 +267,23 @@ public class Release320ScreensTests
         void Delete() => typeof(PackagesView).GetMethod("Delete_Click", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .Invoke(main.Packages, new object[] { new Button { Tag = item }, new RoutedEventArgs() });
         Delete();
-        await Screen.Idle();
+        await Screen.Until(() => Screen.Questions.Count > 0, "the question");
+        await Screen.Idle();    // the first click ends before the second one
         Assert.Equal(T("Packages_ConfirmDeleteForever", item.Title, item.Folder), Assert.Single(Screen.Questions));
         Assert.True(File.Exists(project));
         Screen.Answer = _ => T("Packages_DeleteForever");
-        Delete();
-        await Screen.Until(() => !File.Exists(project) && Screen.Toasts(main).Count > 0, "the package to be deleted");
+        // Half of a package would stay on the disk: closing the window meanwhile asks first, and a sign-out waits.
+        int held = 0;
+        void Ended() => Interlocked.Increment(ref held);
+        LongWork.Ended += Ended;
+        try
+        {
+            Delete();
+            await Screen.Until(() => !File.Exists(project) && Screen.Toasts(main).Count > 0, "the package to be deleted");
+        }
+        finally { LongWork.Ended -= Ended; }
         Assert.Equal(T("Packages_DeletedForever", item.Title), Assert.Single(Screen.Toasts(main)));
+        Assert.Equal(1, held);
     });
 
     /// <summary>A drive that does not exist here, as a disconnected one.</summary>

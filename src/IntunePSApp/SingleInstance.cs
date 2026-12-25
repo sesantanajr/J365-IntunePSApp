@@ -83,6 +83,9 @@ namespace J365.IntunePSApp
             File.Move(name + ".tmp", name + ".txt");
         }
 
+        /// <summary>When this process started: what was left before it belongs to an earlier window.</summary>
+        internal static DateTime Started { get; set; } = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
+
         /// <summary>The files left by later starts, in the order they came; each one once.</summary>
         internal static List<string> Take()
         {
@@ -93,8 +96,9 @@ namespace J365.IntunePSApp
                 try
                 {
                     string file = File.ReadAllText(request.FullName, Encoding.UTF8);
-                    // One of a window that ended without looking at it is not opened hours later.
-                    bool recent = DateTime.UtcNow - request.LastWriteTimeUtc < TimeSpan.FromMinutes(1);
+                    // One of a window that ended without looking at it is not opened hours later. One left to this window
+                    // waits as long as it takes: a question of the start may be on the screen for a while.
+                    bool recent = request.LastWriteTimeUtc >= Started || DateTime.UtcNow - request.LastWriteTimeUtc < TimeSpan.FromMinutes(1);
                     request.Delete();
                     if (recent) files.Add(file);
                 }

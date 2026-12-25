@@ -195,11 +195,14 @@ namespace J365.IntunePSApp
             string f = files[0];
             if (!IsSupportedWindowDrop(f)) return;
             e.Handled = true;
+            // A folder may have such a name too.
+            if (!await Task.Run(() => File.Exists(f)) || IsModalOverlayOpen || Editor?.IsBuilding == true) return;
             await OpenFileAsync(f);
         }
 
-        private static bool IsSupportedWindowDrop(string file)
-            => !string.IsNullOrEmpty(file) && File.Exists(file)
+        /// <summary>By the name only: it is asked for every movement of the mouse, and the file may be on a slow server.</summary>
+        internal static bool IsSupportedWindowDrop(string file)
+            => !string.IsNullOrEmpty(file)
                && (file.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)
                 || file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                 || file.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
@@ -207,7 +210,7 @@ namespace J365.IntunePSApp
         /// <summary>Opens a file where it belongs: a batch kit in the catalog, a project or an installer in the editor.</summary>
         internal async Task OpenFileAsync(string file)
         {
-            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && PackageBuilder.IsBatchKit(file))
+            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && await Task.Run(() => PackageBuilder.IsBatchKit(file)))
             {
                 Navigate("catalog");
                 await Catalog.LoadBatchKitFileAsync(file);

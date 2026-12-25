@@ -98,11 +98,7 @@ namespace J365.IntunePSApp.Views
         private void Refresh_Click(object sender, RoutedEventArgs e) => Refresh();
         private void Catalog_Click(object sender, RoutedEventArgs e) => MainWindow.Current.Navigate("catalog");
 
-        private void OpenOutput_Click(object sender, RoutedEventArgs e)
-        {
-            try { Directory.CreateDirectory(ConfigStore.Current.OutputFolder); } catch { }
-            Ui.OpenPath(ConfigStore.Current.OutputFolder);
-        }
+        private void OpenOutput_Click(object sender, RoutedEventArgs e) => Ui.OpenPath(ConfigStore.Current.OutputFolder, create: true);
 
         private static PackageHistoryItem Item(object sender) => (sender as FrameworkElement)?.Tag as PackageHistoryItem;
 
@@ -218,35 +214,46 @@ namespace J365.IntunePSApp.Views
             }
         }
 
-        private void Instructions_Click(object sender, RoutedEventArgs e)
+        private async void Instructions_Click(object sender, RoutedEventArgs e)
         {
             var i = Item(sender);
             if (i == null) return;
-            if (File.Exists(i.SummaryHtml)) MainWindow.OpenUrl(i.SummaryHtml);
+            if (await Task.Run(() => File.Exists(i.SummaryHtml))) MainWindow.OpenUrl(i.SummaryHtml);
             else MainWindow.Current.Toast(T("Packages_NoInstructions"), "warn");
         }
 
         private void Folder_Click(object sender, RoutedEventArgs e)
         {
             var i = Item(sender);
-            if (i == null) return;
-            if (i.IntuneWin != null && File.Exists(i.IntuneWin)) Ui.RevealFile(i.IntuneWin);
-            else Ui.OpenPath(i.Folder);
+            if (i != null) Ui.RevealFile(i.IntuneWin, i.Folder);
         }
+
+        private bool _deleting;
 
         private async void Delete_Click(object sender, RoutedEventArgs e)
         {
             var i = Item(sender);
-            if (i == null || !Directory.Exists(i.Folder)) return;
+            if (i == null || _deleting) return;
+            _deleting = true;
+            try { await DeleteAsync(i); }
+            finally { _deleting = false; }
+        }
+
+        private async Task DeleteAsync(PackageHistoryItem i)
+        {
+            if (!await Task.Run(() => Directory.Exists(i.Folder))) return;
             // Recycle Bin, not a permanent delete: the package can be restored. Where Windows has none (a share, a removable
             // drive), the question says that there is no way back.
             bool bin = Ui.GoesToRecycleBin(i.Folder);
             if (!Ui.Confirm(T(bin ? "Packages_ConfirmDelete" : "Packages_ConfirmDeleteForever", i.Title, i.Folder), T(bin ? "Packages_Delete" : "Packages_DeleteForever"), T("Common_Cancel"), danger: true)) return;
             var main = MainWindow.Current;
+            string status = T(bin ? "Packages_Deleting" : "Packages_DeletingForever", i.Title);
             List.IsEnabled = false;
-            main.SetStatus(T(bin ? "Packages_Deleting" : "Packages_DeletingForever", i.Title), true);
+            main.SetStatus(status, true);
             try
             {
+                // Stopped halfway, it would leave a part of the package: closing the window meanwhile asks first.
+                using var work = LongWork.Begin(status);
                 // The Windows shell does it (on a thread of the kind it needs), and takes a while with a package of several GB:
                 // the window goes on answering.
                 await Ui.OnShellThread(() => FileSystem.DeleteDirectory(i.Folder, UIOption.OnlyErrorDialogs, bin ? RecycleOption.SendToRecycleBin : RecycleOption.DeletePermanently));

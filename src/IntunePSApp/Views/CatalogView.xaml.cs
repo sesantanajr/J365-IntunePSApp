@@ -117,7 +117,7 @@ namespace J365.IntunePSApp.Views
         {
             try
             {
-                var manifest = BatchPackager.LoadManifest(kitPath);
+                var manifest = await Task.Run(() => BatchPackager.LoadManifest(kitPath));   // aside: it may be on a server
                 var apps = new List<CatalogApp>();
                 var missing = new List<string>();
                 foreach (var id in manifest.Apps.Where(i => !string.IsNullOrWhiteSpace(i)))

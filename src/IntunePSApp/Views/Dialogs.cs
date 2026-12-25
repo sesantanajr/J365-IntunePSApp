@@ -181,15 +181,22 @@ namespace J365.IntunePSApp.Views
             try { Clipboard.SetText(text ?? ""); } catch { }
         }
 
-        public static void OpenPath(string path)
-        {
-            try { if (!string.IsNullOrEmpty(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
-        }
+        /// <summary>Opens a page, a file or a folder. Aside, as the next one: a server that does not answer would stop the window for about 20 seconds.</summary>
+        /// <param name="create">A folder that is made when it is not there yet.</param>
+        public static void OpenPath(string path, bool create = false) => _ = OnShellThread(() => Open(path, create));
 
-        /// <summary>Opens Explorer with the file selected.</summary>
-        public static void RevealFile(string file)
+        /// <summary>Opens Explorer with the file selected, or on the folder when there is no such file.</summary>
+        public static void RevealFile(string file, string folder = null) => _ = OnShellThread(() =>
         {
-            try { if (File.Exists(file)) Process.Start("explorer.exe", $"/select,\"{file}\""); } catch { }
+            if (!File.Exists(file)) { Open(folder, false); return; }
+            try { Process.Start("explorer.exe", $"/select,\"{file}\""); } catch { }
+        });
+
+        private static void Open(string path, bool create)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (create) try { Directory.CreateDirectory(path); } catch { }
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
         }
     }
 

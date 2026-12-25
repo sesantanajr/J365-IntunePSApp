@@ -283,6 +283,34 @@ public sealed class Release320SessionTests : IDisposable
     }
 
     [Fact]
+    public void A_file_waits_for_the_window_that_is_open_and_not_for_the_next_one()
+    {
+        using var tmp = new TempFolder();
+        string file = tmp.File("a.json", "{}");
+        void Left(TimeSpan ago)
+        {
+            SingleInstance.Leave(file);
+            foreach (string request in Directory.GetFiles(Path.Combine(AppPaths.Data, "open-requests"))) File.SetLastWriteTimeUtc(request, DateTime.UtcNow - ago);
+        }
+        var before = SingleInstance.Started;
+        try
+        {
+            SingleInstance.Started = DateTime.UtcNow.AddMinutes(-20);
+            // This window waited ten minutes for the answer to a question of its start.
+            Left(TimeSpan.FromMinutes(10));
+            Assert.Equal(file, Assert.Single(SingleInstance.Take()));
+            // Left to a window that ended without looking at it.
+            Left(TimeSpan.FromMinutes(30));
+            Assert.Empty(SingleInstance.Take());
+            // Left to one that was closing just before this one started.
+            SingleInstance.Started = DateTime.UtcNow;
+            Left(TimeSpan.FromSeconds(20));
+            Assert.Equal(file, Assert.Single(SingleInstance.Take()));
+        }
+        finally { SingleInstance.Started = before; }
+    }
+
+    [Fact]
     public void The_open_window_opens_the_file_of_a_second_start() => Screen.Run(async () =>
     {
         using var tmp = new TempFolder();

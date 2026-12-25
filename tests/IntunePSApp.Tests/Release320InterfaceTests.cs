@@ -421,6 +421,39 @@ public class Release320InterfaceTests
         Assert.Equal(Visibility.Collapsed, main.BusyOverlay.Visibility);
     });
 
+    [Fact]
+    public void A_kit_or_a_package_of_a_server_that_does_not_answer_does_not_stop_the_window() => Screen.Run(async () =>
+    {
+        var main = new MainWindow();
+        // One address for each: Windows remembers for a while which server did not answer.
+        string Gone(int host) => $@"\\192.0.2.{host}\share\";
+        void Press(string click, PackageHistoryItem item) => typeof(PackagesView).GetMethod(click, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Invoke(main.Packages, new object[] { new Button { Tag = item }, new RoutedEventArgs() });
+        foreach (var (what, work) in new (string, Action)[]
+        {
+            ("a file opened", () => _ = main.OpenFileAsync(Gone(2) + "kit.json")),
+            ("a kit", () => _ = main.Catalog.LoadBatchKitFileAsync(Gone(3) + "kit.j365batch.json")),
+            ("the instructions of a package", () => Press("Instructions_Click", new PackageHistoryItem { AppName = "Contoso App", Folder = Gone(4), SummaryHtml = Gone(4) + "instructions.html" })),
+            ("the deletion of a package", () => Press("Delete_Click", new PackageHistoryItem { AppName = "Contoso App", Folder = Gone(5) + "Contoso App 1.0" })),
+        })
+        {
+            var worst = await Silence(async () => { work(); await Task.Delay(1000); });
+            Assert.True(worst < TimeSpan.FromSeconds(3), $"The window did not answer for {worst.TotalSeconds:0.0} s: {what}.");
+        }
+        // Nothing is asked about a package that is not there (a kit that could not be read may have said so already).
+        Assert.DoesNotContain(T("Packages_ConfirmDeleteForever", "Contoso App", Gone(5) + "Contoso App 1.0"), Screen.Questions);
+    });
+
+    [Theory]
+    [InlineData("setup.msi", true)]
+    [InlineData("SETUP.EXE", true)]
+    [InlineData("kit.j365batch.json", true)]
+    [InlineData("notes.txt", false)]
+    [InlineData("", false)]
+    public void What_is_dragged_over_the_window_is_judged_by_its_name(string file, bool expected)
+        // Asked for every movement of the mouse: the disk (or the server) is only asked when it is dropped.
+        => Assert.Equal(expected, MainWindow.IsSupportedWindowDrop(file.Length == 0 ? file : @"\\192.0.2.6\share\" + file));
+
     // ------------------------------------------------------------------ settings
 
     [Fact]

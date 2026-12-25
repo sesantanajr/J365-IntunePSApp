@@ -266,7 +266,14 @@ function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null =
         {
             using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\J365\IntunePSApp", true);
             user?.OpenSubKey("Apps", true)?.DeleteSubKeyTree(ScriptGenerator.MarkId(s), false);
-            user?.OpenSubKey("PendingUpdates", true)?.DeleteValue(ScriptGenerator.MarkId(s), false);
+            bool empty = false;
+            using (var pending = user?.OpenSubKey("PendingUpdates", true))
+            {
+                pending?.DeleteValue(ScriptGenerator.MarkId(s), false);
+                empty = pending is { ValueCount: 0, SubKeyCount: 0 };
+            }
+            // Nothing stays on the computer that ran the tests.
+            if (empty) user.DeleteSubKey("PendingUpdates", false);
         }
     }
 
