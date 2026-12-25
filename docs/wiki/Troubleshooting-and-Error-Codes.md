@@ -88,8 +88,8 @@
 | *The project ... was saved again: it is newer than these changes* (recovery draft) | The changes that were kept aside are older than the project on the disk. Opened, they are a package of their own, and the project stays as it is. |
 | *Signed without a timestamp* | The timestamp server did not answer: the devices stop accepting the scripts on the day shown. Generate the package again when it does. |
 | *Project cannot be read* (My packages) | The `project.json` of that package is damaged or in use; the reason is on the card. The files of the package are not touched. |
-| *The settings could not be read and this session started with the default ones* | Another program holds `config.json`. What the file holds is kept: close that program and open the application again. |
-| Exit code `2` on the command line | Nothing was started: a command or an option that does not exist, has no value, is given twice or would have no effect. The message says which one and suggests the right spelling. |
+| *The settings could not be read and this session started with the default ones* | Another program holds `config.json`, or the file is damaged. What it holds is kept: close that program and open the application again, or correct the file (the copy is `config.json.bad-…`). |
+| Exit code `2` on the command line | Nothing was started: a command or an option that does not exist, has no value, is given twice or would have no effect; or settings (`config.json`) that cannot be read. The message says which one and suggests the right spelling. |
 
 ---
 

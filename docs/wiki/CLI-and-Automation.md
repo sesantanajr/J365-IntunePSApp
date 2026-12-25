@@ -26,7 +26,8 @@
 2. **What is not right stops the command before it starts** *(3.2.0)*, with exit code `2` and a message that suggests the right spelling. Before, it was ignored, and a misspelled `--assign-to` could reach everyone:
    - a command or an option that does not exist (`--bacth` → *Did you mean --batch?*), one the command does not use, or one without its value;
    - the same option twice: only one of them would count;
-   - an option without effect: `--filter-mode` without a filter, `--supersedence` without `--if-exists Supersede`, an option of the publication without `--publish`, a group without `--assign`.
+   - an option without effect: `--filter-mode` without a filter, `--supersedence` without `--if-exists Supersede`, an option of the publication without `--publish`, a group without `--assign`;
+   - settings (`config.json`) that cannot be read, in `--build`, `--batch`, `--update-packages` and `--status`: with the default ones, the packages would be looked for in another folder and the answer would be "nothing to update".
 3. **The exit code says whether everything was done.** `0`: everything that was asked for. `1`: something was not, and its line says why. `2`: nothing was started. The exceptions are in each command, below.
 
 The names of earlier documents are accepted: `--output` (now `--out`), `--reinstall-mark` (`--reinstall`) and `--remove-previous any|older|none` (`--existing RemoveAll|KeepNewer|InstallOver`).

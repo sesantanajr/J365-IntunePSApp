@@ -26,7 +26,8 @@ O `J365.IntunePSApp.exe` oferece uma interface completa de linha de comando para
 2. **O que está errado interrompe o comando antes de começar** *(3.2.0)*, com o código de saída `2` e uma mensagem que sugere a escrita correta. Antes era ignorado, e um `--assign-to` com erro de digitação podia chegar a todos:
    - um comando ou uma opção que não existe (`--bacth` → *Você quis dizer --batch?*), uma que o comando não usa ou uma sem o valor dela;
    - a mesma opção duas vezes: só uma delas valeria;
-   - uma opção sem efeito: `--filter-mode` sem um filtro, `--supersedence` sem `--if-exists Supersede`, uma opção da publicação sem `--publish`, um grupo sem `--assign`.
+   - uma opção sem efeito: `--filter-mode` sem um filtro, `--supersedence` sem `--if-exists Supersede`, uma opção da publicação sem `--publish`, um grupo sem `--assign`;
+   - configurações (`config.json`) que não podem ser lidas, em `--build`, `--batch`, `--update-packages` e `--status`: com as padrão, os pacotes seriam procurados em outra pasta e a resposta seria "nada a atualizar".
 3. **O código de saída diz se tudo foi feito.** `0`: tudo o que foi pedido. `1`: algo não foi, e a linha dele diz o motivo. `2`: nada foi iniciado. As exceções estão em cada comando, abaixo.
 
 Os nomes de documentos anteriores são aceitos: `--output` (agora `--out`), `--reinstall-mark` (`--reinstall`) e `--remove-previous any|older|none` (`--existing RemoveAll|KeepNewer|InstallOver`).

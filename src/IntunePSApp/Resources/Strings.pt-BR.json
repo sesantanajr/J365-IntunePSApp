@@ -344,6 +344,7 @@
   "Install_PurgeNo": "Manter minhas configurações",
   "Install_Uninstalled": "O J365 IntunePSApp foi removido deste computador.",
   "Cli_Error": "ERRO: {0}",
+  "Cli_SettingsNotRead": "Nada foi feito: não foi possível ler as configurações, e o comando trabalharia com as padrão. Arquivo: {0}. {1}",
   "Cli_UnknownOption": "Opção desconhecida: {0}. Veja --help.",
   "Cli_UnknownOptionSimilar": "Opção desconhecida: {0}. Você quis dizer {1}?",
   "Cli_OptionNotUsed": "{0} não se aplica a {1}. Veja --help.",

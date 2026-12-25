@@ -13,7 +13,7 @@
 
 ---
 
-O **J365 IntunePSApp** separa estritamente a interface gráfica (`Views/`) do motor de empacotamento (`Core/`), validado a cada alteração por **1.270 testes automatizados no Windows** e análise estática **CodeQL**.
+O **J365 IntunePSApp** separa estritamente a interface gráfica (`Views/`) do motor de empacotamento (`Core/`), validado a cada alteração por **1.273 testes automatizados no Windows** e análise estática **CodeQL**.
 
 ---
 

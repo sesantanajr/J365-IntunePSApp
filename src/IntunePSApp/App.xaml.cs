@@ -403,6 +403,13 @@ namespace J365.IntunePSApp
             Log.Entry += en => log.WriteLine(CommandLine.Plain($"[{en.TimeLabel}] {en.Text}"));
             try
             {
+                _ = ConfigStore.Current;
+                if (ConfigStore.LoadProblem is string unread)
+                {
+                    bool stops = CommandLine.UseSettings.Contains(command);
+                    log.WriteLine(T(stops ? "Cli_SettingsNotRead" : "Main_SettingsNotRead", AppPaths.ConfigFile, unread));
+                    if (stops) return 2;
+                }
                 CatalogService.Instance.LoadAsync().GetAwaiter().GetResult();
 
                 if (command == "--setup")

@@ -42,6 +42,12 @@ namespace J365.IntunePSApp.Core
             ["--uninstall"] = new[] { "--purge", "--quiet" },
         };
 
+        /// <summary>
+        /// The commands that do what the settings say: the company in the package, the folder of the packages, the connection
+        /// to Intune. With the default ones in their place, one of them looked in another folder and found nothing to do.
+        /// </summary>
+        public static readonly string[] UseSettings = { "--build", "--batch", "--update-packages", "--status" };
+
         /// <summary>Options of every command, and those the application passes to itself.</summary>
         public static readonly string[] Global = { "--lang", "--theme", "--no-update", "--no-setup", "--updated", "--installed" };
 

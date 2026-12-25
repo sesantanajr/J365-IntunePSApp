@@ -13,7 +13,7 @@
 
 ---
 
-**J365 IntunePSApp** is engineered around a strict separation between the visual desktop workspace (`Views/`) and a pure, UI-independent packaging engine (`Core/`), verified on every commit by **1,270 automated tests on Windows** and **CodeQL** static analysis.
+**J365 IntunePSApp** is engineered around a strict separation between the visual desktop workspace (`Views/`) and a pure, UI-independent packaging engine (`Core/`), verified on every commit by **1,273 automated tests on Windows** and **CodeQL** static analysis.
 
 ---
 

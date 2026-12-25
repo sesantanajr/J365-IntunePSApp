@@ -88,8 +88,8 @@
 | *O projeto ... foi salvo de novo: ele está mais novo que essas alterações* (rascunho de recuperação) | As alterações guardadas são mais antigas que o projeto em disco. Abertas, elas viram um pacote à parte, e o projeto fica como está. |
 | *Assinado sem carimbo de data/hora* | O servidor de carimbo não respondeu: os dispositivos deixam de aceitar os scripts no dia mostrado. Gere o pacote de novo quando ele responder. |
 | *Projeto não pode ser lido* (Meus pacotes) | O `project.json` desse pacote está danificado ou em uso; o motivo está no cartão. Os arquivos do pacote não são tocados. |
-| *Não foi possível ler as configurações, e esta sessão começou com os valores padrão* | Outro programa segura o `config.json`. O conteúdo do arquivo é mantido: feche esse programa e abra o aplicativo de novo. |
-| Código de saída `2` na linha de comando | Nada foi iniciado: um comando ou uma opção que não existe, está sem valor, foi repetida ou não teria efeito. A mensagem diz qual e sugere a escrita correta. |
+| *Não foi possível ler as configurações, e esta sessão começou com os valores padrão* | Outro programa segura o `config.json`, ou o arquivo está danificado. O conteúdo dele é mantido: feche esse programa e abra o aplicativo de novo, ou corrija o arquivo (a cópia é `config.json.bad-…`). |
+| Código de saída `2` na linha de comando | Nada foi iniciado: um comando ou uma opção que não existe, está sem valor, foi repetida ou não teria efeito; ou configurações (`config.json`) que não podem ser lidas. A mensagem diz qual e sugere a escrita correta. |
 
 ---
 

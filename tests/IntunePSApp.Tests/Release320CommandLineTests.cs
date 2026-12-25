@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using J365.IntunePSApp.Core;
 using J365.IntunePSApp.Localization;
@@ -218,6 +220,52 @@ public class Release320CommandLineTests
         var mode = Over("--filter-mode", "include", "--supersedence", "Replace");
         Assert.Null(mode.Problem);
         Assert.Equal((Pilot, "include", "Replace"), (mode.O.FilterId, mode.O.FilterMode, mode.O.SupersedenceType));
+    }
+
+    // ------------------------------------------------------------------ the program itself
+
+    /// <summary>Starts the program as a scheduled task does, with a data folder of its own.</summary>
+    private static (int Code, string Output, string Error) Start(string data, params string[] args)
+    {
+        var psi = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "J365.IntunePSApp.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string arg in args) psi.ArgumentList.Add(arg);
+        psi.Environment["J365_INTUNEPSAPP_DATA"] = data;
+        using var program = Process.Start(psi);
+        var output = program.StandardOutput.ReadToEndAsync();
+        var error = program.StandardError.ReadToEndAsync();
+        if (!program.WaitForExit(120000)) { program.Kill(true); Assert.Fail("The command did not end."); }
+        return (program.ExitCode, output.Result, error.Result);
+    }
+
+    [Theory]
+    [InlineData("--update-packages", "all", "--check")]
+    [InlineData("--batch", "7zip.7zip")]
+    public void Settings_that_cannot_be_read_stop_a_command_that_works_with_them(params string[] args)
+    {
+        // The default ones took their place without a word: the packages were looked for in another folder, there was none
+        // to update, and the exit code was 0.
+        using var tmp = new TempFolder();
+        string settings = tmp.File("config.json", "{ \"CompanyName\": \"Contoso\", \"OutputFolder\": ");
+        for (int night = 1; night <= 2; night++)
+        {
+            var (code, output, error) = Start(tmp.Path, args);
+            Assert.Equal(2, code);
+            Assert.Contains(settings, output + error);
+        }
+        Assert.Single(Directory.GetFiles(tmp.Path, "config.json.bad-*"));      // the same file is not kept again every night
+    }
+
+    [Fact]
+    public void A_command_without_use_for_the_settings_says_that_they_were_not_read_and_works()
+    {
+        using var tmp = new TempFolder();
+        string settings = tmp.File("config.json", "{ \"CompanyName\": \"Contoso\", \"OutputFolder\": ");
+        var (code, output, error) = Start(tmp.Path, "--audit", tmp.File("script.ps1", "Get-Date"));
+        Assert.Equal((0, ""), (code, error));
+        (code, output, error) = Start(tmp.Path, "--analyze", SampleInstallers.Contoso1);
+        Assert.Equal(0, code);
+        Assert.Equal("Contoso App", JsonDocument.Parse(output).RootElement.GetProperty("appName").GetString());
+        Assert.Contains(settings, error);
     }
 
     // ------------------------------------------------------------------ kits

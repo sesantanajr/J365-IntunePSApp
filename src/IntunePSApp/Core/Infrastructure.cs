@@ -94,10 +94,22 @@ namespace J365.IntunePSApp.Core
         {
             try
             {
+                if (IsAside(path)) return true;
                 string aside = path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
                 File.Copy(path, aside, true);
                 Log.Warn(T("Log_FileKeptAside", aside));
                 return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>A scheduled command finds the same damaged file every night: one copy of it is enough.</summary>
+        private static bool IsAside(string path)
+        {
+            try
+            {
+                byte[] damaged = File.ReadAllBytes(path);
+                return Directory.GetFiles(Path.GetDirectoryName(path), Path.GetFileName(path) + ".bad-*").Any(f => File.ReadAllBytes(f).AsSpan().SequenceEqual(damaged));
             }
             catch { return false; }
         }
