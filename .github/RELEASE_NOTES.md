@@ -34,7 +34,7 @@ A **3.2.0** é a maior atualização do aplicativo até agora. Metade dela é co
 **Correções no aplicativo**
 
 - A linha de comando recusa a opção que não conhece, repetida ou sem efeito (antes a ignorava, e o pacote ia para a pasta padrão), e um comando escrito errado não abre mais a janela.
-- Um arquivo de configurações ocupado por outro programa não é mais trocado pelos valores padrão.
+- Um arquivo de configurações ocupado por outro programa não é mais trocado pelos valores padrão, e um comando que não consegue lê-lo para com o motivo (antes, *Atualizar todos* pela linha de comando olhava a pasta padrão e respondia que não havia nada a atualizar).
 - Um servidor que não responde não congela mais a janela.
 - *Excluir* em uma ação pronta recusa unidades, pastas do Windows, perfis e chaves como `HKLM\SOFTWARE`.
 
@@ -76,7 +76,7 @@ A **3.2.0** é a maior atualização do aplicativo até agora. Metade dela é co
 **Fixed in the application**
 
 - The command line refuses an option it does not know, that is given twice or that has no effect (it used to ignore it, and the package went to the default folder), and a misspelled command no longer opens the window.
-- A settings file held by another program is no longer replaced with the default values.
+- A settings file held by another program is no longer replaced with the default values, and a command that cannot read it stops with the reason (the update of every package, on the command line, looked in the default folder and answered that there was nothing to update).
 - A server that does not answer no longer freezes the window.
 - *Delete* in a ready-made action refuses drives, Windows folders, profiles and keys such as `HKLM\SOFTWARE`.
 
