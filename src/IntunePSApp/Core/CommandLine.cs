@@ -13,7 +13,7 @@ namespace J365.IntunePSApp.Core
     public static class CommandLine
     {
         private static readonly string[] None = Array.Empty<string>();
-        private static readonly string[] Package = { "--mode", "--company", "--existing", "--peruser", "--reinstall", "--out", "--native" };
+        private static readonly string[] Package = { "--mode", "--company", "--existing", "--peruser", "--reinstall", "--update-only", "--install-time", "--disk-space", "--out", "--native" };
         /// <summary>What only a publication uses.</summary>
         private static readonly string[] Publication = { "--if-exists", "--supersedence", "--assign", "--assign-to", "--group", "--exclude-group" };
 
@@ -42,7 +42,7 @@ namespace J365.IntunePSApp.Core
         private static readonly HashSet<string> Flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "--help", "-h", "/?", "--version", "--setup", "--update-catalog", "--update", "--install", "--uninstall",
-            "--reinstall", "--native", "--publish", "--user", "--force", "--check", "--desktop-shortcut", "--quiet", "--purge",
+            "--reinstall", "--update-only", "--native", "--publish", "--user", "--force", "--check", "--desktop-shortcut", "--quiet", "--purge",
             "--no-update", "--no-setup", "--updated", "--installed"
         };
 
@@ -171,8 +171,17 @@ namespace J365.IntunePSApp.Core
             return null;
         }
 
-        /// <summary>The choices of a package on the command line (--mode, --existing, --peruser): what is wrong with them, or null.</summary>
-        public static string PackageProblem(string[] args) => Apply(new BatchOptions(), args, publication: false);
+        /// <summary>A whole number from 1 to <paramref name="most"/>; the text of what is wrong otherwise.</summary>
+        private static string Number(string[] args, string option, Action<int> set, int most)
+        {
+            if (Value(args, option) is not string value) return null;
+            if (!int.TryParse(value, out int number) || number < 1 || number > most) return T("Cli_OptionNumber", option, value, 1, most);
+            set(number);
+            return null;
+        }
+
+        /// <summary>The choices of one package (--mode, --existing, --peruser, the requirements): what is wrong with them, or null.</summary>
+        public static string ApplyPackage(BatchOptions o, string[] args) => Apply(o, args, publication: false);
 
         /// <summary>The options of the command line over those of the batch. Returns what is wrong, in the language of the interface, or null.</summary>
         public static string Apply(BatchOptions o, string[] args) => Apply(o, args, publication: true);
@@ -181,7 +190,10 @@ namespace J365.IntunePSApp.Core
         {
             string problem = Choose(args, "--mode", v => o.DeployMode = DeployModes.Normalize(v), DeployModes.All, OldModes)
                 ?? Choose(args, "--existing", v => o.ExistingVersions = v, ExistingVersions.All)
-                ?? Choose(args, "--peruser", v => o.PerUserCopies = v, PerUserCopies.All);
+                ?? Choose(args, "--peruser", v => o.PerUserCopies = v, PerUserCopies.All)
+                ?? Number(args, "--install-time", v => o.MaxInstallMinutes = v, PackageBuilder.LongestInstallMinutes)
+                ?? Number(args, "--disk-space", v => o.MinimumFreeDiskMB = v, int.MaxValue);
+            if (Has(args, "--update-only")) o.UpdateOnly = true;
             if (problem != null || !publication) return problem;
             if (Value(args, "--company") is string company) o.CompanyName = company;
             if (Value(args, "--out") is string output) o.OutputRoot = output;

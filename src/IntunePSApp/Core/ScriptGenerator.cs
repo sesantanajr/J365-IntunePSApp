@@ -2218,6 +2218,121 @@ exit 0");
             return Ascii(sb.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"));
         }
 
+        /// <summary>What the script of the requirement writes where the package may install.</summary>
+        public const string RequirementMet = "Installed";
+
+        /// <summary>
+        /// How the versions of the application that are already installed are recognised, whatever they are: the names of the
+        /// removal and of the detection, the uninstall keys (product code), the family of the MSI and the file of the detection.
+        /// </summary>
+        private static (List<string> Names, List<string> Keys, string PackedFamily, string File) InstalledCopies(PackageSettings s)
+        {
+            bool byName = s.DetectionMethod is "Registry" or "RegistryAndFile", byFile = s.DetectionMethod is "File" or "RegistryAndFile";
+            return (
+                new[] { s.UninstallPattern, byName ? s.DetectionNamePattern : "" }.Where(p => Names.PatternLetters(p) >= 2).Select(p => p.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                new[] { MsiCode(s), s.DetectionMethod == "ProductCode" ? s.MsiProductCode?.Trim() : "" }.Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                RemovalFamily(s) is string family ? MsiReader.PackedGuid(family) : "",
+                byFile ? (s.DetectionFilePath ?? "").Trim() : "");
+        }
+
+        /// <summary>Something tells whether the application is already installed: what a package that only updates needs.</summary>
+        public static bool KnowsInstalledCopies(PackageSettings s)
+        {
+            var (names, keys, family, file) = InstalledCopies(s);
+            return names.Count > 0 || keys.Count > 0 || family.Length > 0 || file.Length > 0;
+        }
+
+        /// <summary>Line of the script by which the publication finds the requirement of an earlier package in the app.</summary>
+        internal const string RequirementMark = "# J365 requirement: only where the application is already installed";
+
+        /// <summary>
+        /// The requirement of a package that only updates (<see cref="PackageSettings.UpdateOnly"/>), in ASCII: writes
+        /// "Installed" where some version of the application already is, whatever its version. It is known by the names of
+        /// the removal and of the detection, by the product code, by the family of the MSI and by the file of the detection.
+        /// Intune compares the text, so the script always ends with 0 and writes nothing else.
+        /// </summary>
+        public static string RequirementScript(PackageSettings s)
+        {
+            bool user = s.InstallBehavior == "User";
+            var (names, keys, packedFamily, file) = InstalledCopies(s);
+            var sb = new StringBuilder();
+            sb.AppendLine("<#");
+            sb.AppendLine("    Requirement script - Microsoft Intune (Win32 app)");
+            sb.AppendLine($"    Application : {Comment($"{s.AppName} {s.AppVersion}")}");
+            sb.AppendLine($"    Generated   : {DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} by {AppInfo.Name} ({AppInfo.RepoUrl})");
+            sb.AppendLine("    In Intune   : Requirements > Configure additional requirement rules > Script");
+            sb.AppendLine("                  - Run script as 32-bit process on 64-bit clients: No");
+            sb.AppendLine($"                  - Run this script using the logged on credentials: {(user ? "Yes" : "No")}");
+            sb.AppendLine($"                  - Output data type: String, Operator: Equals, Value: {RequirementMet}");
+            sb.AppendLine("    Result      : where no version of the application is installed, Intune answers \"Not applicable\" and");
+            sb.AppendLine("                  installs nothing: the package only updates.");
+            sb.AppendLine("#>");
+            sb.AppendLine(RequirementMark);
+            sb.AppendLine("$ErrorActionPreference = 'SilentlyContinue'");
+            sb.AppendLine($"$NamePatterns = @({string.Join(", ", names.Select(n => Lit(AsciiWildcard(n))))})");
+            sb.AppendLine($"$UninstallKeys = @({string.Join(", ", keys.Select(k => Lit(Ascii(k))))})");
+            sb.AppendLine($"$UpgradeCodePacked = {Lit(packedFamily)}");
+            sb.AppendLine($"$FilePath = {(file.Length > 0 ? $"[Environment]::ExpandEnvironmentVariables({AsciiExpression(file)})" : "''")}");
+            sb.AppendLine(@"
+function Test-InstalledApps($Base, [string]$Path)
+{
+    $list = $Base.OpenSubKey($Path)
+    if (-not $list) { return $false }
+    try
+    {
+        foreach ($sub in $list.GetSubKeyNames())
+        {
+            if ($UninstallKeys -contains $sub) { return $true }
+            # An entry that cannot be read says nothing about the others.
+            try { $entry = $list.OpenSubKey($sub) } catch { continue }
+            if (-not $entry) { continue }
+            try { $name = [string]$entry.GetValue('DisplayName') } finally { $entry.Close() }
+            foreach ($pattern in $NamePatterns) { if ($name -and $name -like $pattern) { return $true } }
+        }
+    }
+    finally { $list.Close() }
+    return $false
+}
+
+function Test-Family($Base, [string]$Path)
+{
+    # Windows Installer lists here every installed version of the MSI, whatever its name.
+    if (-not $UpgradeCodePacked) { return $false }
+    $family = $Base.OpenSubKey($Path + $UpgradeCodePacked)
+    if (-not $family) { return $false }
+    try { return @($family.GetValueNames() | Where-Object { $_ -match '^[0-9A-Fa-f]{32}$' }).Count -gt 0 } finally { $family.Close() }
+}
+
+function Test-Application
+{
+    if ($FilePath -and (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $true }
+    $uninstall = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+    foreach ($view in [Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)
+    {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        try { if (Test-InstalledApps $base $uninstall) { return $true } } finally { $base.Close() }
+    }
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try { if ((Test-Family $base 'SOFTWARE\Classes\Installer\UpgradeCodes\') -or (Test-Family $base 'SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\')) { return $true } }
+    finally { $base.Close() }" + (user ? @"
+    # The package installs for the user: so do the versions before it.
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Default)
+    try { if ((Test-InstalledApps $base $uninstall) -or (Test-Family $base 'Software\Microsoft\Installer\UpgradeCodes\')) { return $true } } finally { $base.Close() }" : "") + (RemovesUserCopies(s) ? @"
+    # Copies installed for one user, of everyone who is signed in: the package replaces them with one for the computer.
+    $users = [Microsoft.Win32.Registry]::Users
+    foreach ($sid in $users.GetSubKeyNames())
+    {
+        if ($sid -notmatch '^S-1-(5-21|12-1)(-\d+)+$') { continue }
+        try { if (Test-InstalledApps $users ($sid + '\' + $uninstall)) { return $true } } catch { continue }
+    }" : "") + @"
+    return $false
+}
+
+if (Test-Application) { Write-Output '" + RequirementMet + @"' } else { Write-Output 'NotInstalled' }
+exit 0");
+            return Ascii(sb.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"));
+        }
+
         /// <summary>Keeps the text 100% ASCII (accents are removed; any other character becomes the replacement).</summary>
         public static string Ascii(string text, char replacement = '?')
         {

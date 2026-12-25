@@ -61,6 +61,7 @@ namespace J365.IntunePSApp.Views
             SelectTag(CmbMode, o.DeployMode);
             SelectTag(CmbExisting, o.ExistingVersions ?? Core.ExistingVersions.Of(cfg));
             ChkReinstall.IsChecked = o.ForceReinstall;
+            ChkUpdateOnly.IsChecked = o.UpdateOnly;
             SelectTag(CmbIfExists, o.IfExists);
             // The publication of the kit: an assignment that is not in the list (uninstall ones) joins it, never becomes another.
             string assign = o.AssignIntent == "none" ? "none|AllUsers" : o.AssignIntent + "|" + o.AssignTo;
@@ -128,11 +129,14 @@ namespace J365.IntunePSApp.Views
             if (ReinstallHint != null) ReinstallHint.Text = T(ChkReinstall.IsChecked == true ? "Batch_ReinstallOn" : "Batch_ReinstallHint");
         }
 
+        /// <summary>An application of the Store left out for this choice may be tried again without it.</summary>
+        private void UpdateOnly_Click(object sender, RoutedEventArgs e) => UpdateButtons();
+
         private void Mode_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) UpdateHints(); }
 
         private void Publish_Changed(object sender, RoutedEventArgs e) { UpdatePublish(); UpdateButtons(); }
 
-        private void Assign_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) UpdatePublish(); }
+        private void Assign_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) { UpdatePublish(); UpdateButtons(); } }
 
         private void UpdateHints()
         {
@@ -141,7 +145,9 @@ namespace J365.IntunePSApp.Views
             ModeHint.Text = T(ScriptGenerator.IsSilent(probe) ? "Ed_ModeHintSilent" : "Ed_ModeHintNotify")
                 + " " + T("Ed_NotifyEffective", EditorView.NotifyLabel(PackageBuilder.IntuneNotifications(probe)));
             var cfg = ConfigStore.Current;
-            DefaultsHint.Text = T("Batch_DefaultsHint", string.IsNullOrWhiteSpace(cfg.AccentColor) ? "—" : cfg.AccentColor, cfg.DialogStyle, cfg.OutputFolder);
+            DefaultsHint.Text = T("Batch_DefaultsHint", string.IsNullOrWhiteSpace(cfg.AccentColor) ? "—" : cfg.AccentColor, cfg.DialogStyle, cfg.OutputFolder)
+                + (_start.MaxInstallMinutes > 0 ? " " + T("Batch_KitTime", _start.MaxInstallMinutes) : "")
+                + (_start.MinimumFreeDiskMB > 0 ? " " + T("Batch_KitDisk", _start.MinimumFreeDiskMB) : "");
             ListTitle.Text = T("Batch_ListTitle", _items.Count);
             UpdateExistingHint();
         }
@@ -163,7 +169,7 @@ namespace J365.IntunePSApp.Views
             PublishConnection.SetResourceReference(TextBlock.ForegroundProperty, ready && !IntuneSubscription.Blocks && (publish || store == 0) ? "Muted" : "Warning");
         }
 
-        private static string Deciding(BatchOptions o) => $"{o.Publish}|{o.IfExists}|{o.ExistingVersions}";
+        private static string Deciding(BatchOptions o) => $"{o.Publish}|{o.IfExists}|{o.ExistingVersions}|{o.UpdateOnly}|{o.AssignIntent == "uninstall"}";
 
         /// <summary>
         /// The applications a run would try now. One that was left out is tried again only after a choice that may change the
@@ -210,6 +216,7 @@ namespace J365.IntunePSApp.Views
             o.DeployMode = DeployModes.Normalize(TagOf(CmbMode));
             o.ExistingVersions = Core.ExistingVersions.Normalize(TagOf(CmbExisting));
             o.ForceReinstall = ChkReinstall.IsChecked == true;
+            o.UpdateOnly = ChkUpdateOnly.IsChecked == true;
             o.Publish = ChkPublish.IsChecked == true;
             o.IfExists = TagOf(CmbIfExists);
             o.AssignIntent = assign[0];

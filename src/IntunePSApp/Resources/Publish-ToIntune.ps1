@@ -279,6 +279,16 @@ function Find-AppsWithMark([string]$Line)
     return $found
 }
 
+function Test-OwnRequirement($Rule)
+{
+    # The requirement "only where the application is already installed" of an earlier package, among those of the app.
+    if ([string]$Rule.'@odata.type' -ne '#microsoft.graph.win32LobAppPowerShellScriptRequirement') { return $false }
+    # Without the text of the script, the name the packages give it.
+    if (-not $Rule.scriptContent) { return [string]$Rule.displayName -like 'Requirement_*.ps1' }
+    try { return [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$Rule.scriptContent)).Contains('# J365 requirement: only where the application is already installed') }
+    catch { return $false }
+}
+
 function Get-AppLabel($App)
 {
     $name = [string]$App.displayName
@@ -867,6 +877,13 @@ try
     {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw ('File not found: ' + $file) }
     }
+    # Only in a package that updates and never installs where the application is missing.
+    $requirement = $null
+    if (-not [string]::IsNullOrWhiteSpace([string]$app.requirementScript))
+    {
+        $requirement = Join-Path $here $app.requirementScript
+        if (-not (Test-Path -LiteralPath $requirement -PathType Leaf)) { throw ('File not found: ' + $requirement) }
+    }
     $icon = $null
     if (-not [string]::IsNullOrWhiteSpace([string]$app.icon))
     {
@@ -935,6 +952,8 @@ try
     if (@('showAll', 'showReboot', 'hideAll') -notcontains $notifications) { $notifications = 'showAll' }
     $maximumMinutes = 60
     if ([int]$app.maximumInstallationTimeInMinutes -ge 1 -and [int]$app.maximumInstallationTimeInMinutes -le 1440) { $maximumMinutes = [int]$app.maximumInstallationTimeInMinutes }
+    $minimumDisk = 0
+    if ([int]$app.minimumFreeDiskSpaceInMB -gt 0) { $minimumDisk = [int]$app.minimumFreeDiskSpaceInMB }
 
     # A group is what the assignment is for: without -AssignTo it is the target. An app meant for a group never goes to
     # everyone, and a group with nothing to do is a mistake that is told before anything is sent.
@@ -979,6 +998,9 @@ try
     Write-Host ('  Install context : ' + $experience)
     Write-Host ('  Architecture    : ' + $allowedArchitectures)
     Write-Host ('  Minimum Windows : ' + $app.minimumSupportedWindowsRelease)
+    if ($minimumDisk) { Write-Host ('  Free disk space : ' + $minimumDisk + ' MB') }
+    if ($requirement) { Write-Host ('  Installs        : only where the application is already installed (' + $app.requirementScript + ')') }
+    if ($maximumMinutes -ne 60) { Write-Host ('  Install time    : up to ' + $maximumMinutes + ' minutes') }
     Write-Host ('  Detection       : ' + $app.detectionScript)
     Write-Host ('  Icon            : ' + $iconLabel)
     if ($extraReturnCodes.Count -gt 0) { Write-Host ('  Return codes    : default + ' + ($extraReturnCodes -join ', ') + ' (success)') }
@@ -1172,6 +1194,23 @@ try
             @{ returnCode = 1641; type = 'hardReboot' }, @{ returnCode = 1618; type = 'retry' }
         ) + @($extraReturnCodes | ForEach-Object { @{ returnCode = $_; type = 'success' } })
     }
+    if ($minimumDisk) { $body['minimumFreeDiskSpaceInMB'] = $minimumDisk }
+    $requirementRules = @()
+    if ($requirement)
+    {
+        $requirementRules = @([ordered]@{
+            '@odata.type'         = '#microsoft.graph.win32LobAppPowerShellScriptRequirement'
+            displayName           = [string]$app.requirementScript
+            detectionType         = 'string'
+            operator              = 'equal'
+            detectionValue        = 'Installed'
+            enforceSignatureCheck = [bool]$EnforceSignatureCheck
+            runAs32Bit            = $false
+            runAsAccount          = $experience
+            scriptContent         = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($requirement))
+        })
+        $body['requirementRules'] = $requirementRules
+    }
     if ([string]$app.informationUrl -match '^https?://') { $body['informationUrl'] = [string]$app.informationUrl }
     # Optional fields are omitted for old packages, preserving existing tenant metadata on update.
     foreach ($field in 'developer', 'owner')
@@ -1203,8 +1242,26 @@ try
                 $body[$scriptField] = $null
                 Write-Note ('The app has an ' + $(if ($scriptField -eq 'activeInstallScript') { 'install' } else { 'uninstall' }) + ' script of its own, used instead of the command line: it is replaced by the command of this package.')
             }
+            # The requirements added in the admin center stay; only the one of an earlier package gives way.
+            $known = @($whole.requirementRules | Where-Object { $_ })
+            $others = @($known | Where-Object { -not (Test-OwnRequirement $_) })
+            if ($requirement -or $others.Count -lt $known.Count) { $body['requirementRules'] = @($others + $requirementRules) }
+            if (-not $requirement -and $others.Count -lt $known.Count) { Write-Note 'The app was installed only where the application was already installed. This package does not ask for that: from now on every device of the assignments gets it.' }
+            # What this package leaves at the default is not taken from the app.
+            if (-not $minimumDisk -and [int]$whole.minimumFreeDiskSpaceInMB -gt 0) { Write-Note ('The app still asks for ' + [int]$whole.minimumFreeDiskSpaceInMB + ' MB of free disk space.') }
+            if ($maximumMinutes -eq 60 -and [int]$whole.installExperience.maxRunTimeInMinutes -gt 60)
+            {
+                $maximumMinutes = [int]$whole.installExperience.maxRunTimeInMinutes
+                $body['installExperience']['maxRunTimeInMinutes'] = $maximumMinutes
+                Write-Note ('The app keeps its ' + $maximumMinutes + ' minutes for the installation.')
+            }
         }
-        catch { Write-Note ('The scripts of the app could not be read: ' + $_.Exception.Message) }
+        catch
+        {
+            # Sent without knowing them, the requirement of this package would erase those of the app.
+            if ($requirement) { throw ('The requirements of the app could not be read, so nothing was changed: ' + $_.Exception.Message) }
+            Write-Note ('The settings of the app could not be read: ' + $_.Exception.Message)
+        }
     }
 
     Assert-NotCancelled

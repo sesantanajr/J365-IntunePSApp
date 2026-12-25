@@ -207,7 +207,8 @@ internal sealed class IntuneGraphMock : IDisposable
                 foreach (var p in JsonNode.Parse(body)!.AsObject().ToList()) changed[p.Key] = p.Value?.DeepClone();
             if (tail.Length == 0 && (method == "PATCH" || method == "DELETE")) { Reply(ctx, 204); return; }
             if (tail == "/microsoft.graph.win32LobApp/contentVersions" && method == "POST") { Reply(ctx, 201, "{\"id\":\"1\"}"); return; }
-            if (tail == "/microsoft.graph.win32LobApp/contentVersions/1/files" && method == "POST") { Reply(ctx, 201, "{\"id\":\"file-1\"}"); return; }
+            // Every file starts waiting for its upload address, also in the second publication of a test.
+            if (tail == "/microsoft.graph.win32LobApp/contentVersions/1/files" && method == "POST") { _committed = false; Reply(ctx, 201, "{\"id\":\"file-1\"}"); return; }
             if (tail == "/microsoft.graph.win32LobApp/contentVersions/1/files/file-1" && method == "GET")
             {
                 Reply(ctx, 200, new JsonObject { ["uploadState"] = _committed ? "commitFileSuccess" : "azureStorageUriRequestSuccess", ["azureStorageUri"] = Base + "/blob/content?sv=1" }.ToJsonString());

@@ -58,6 +58,12 @@ namespace J365.IntunePSApp.Core
         public bool ForceReinstall { get; set; }
         /// <summary>The round of that reinstall, one for the whole batch (set when it starts).</summary>
         public string ReinstallRound { get; set; } = "";
+        /// <summary>Every package only updates: devices without the application are left alone (<see cref="PackageSettings.UpdateOnly"/>).</summary>
+        public bool UpdateOnly { get; set; }
+        /// <summary>Minutes of <see cref="PackageSettings.MaxInstallMinutes"/> for every package; 0 keeps what each one has.</summary>
+        public int MaxInstallMinutes { get; set; }
+        /// <summary>MB of <see cref="PackageSettings.MinimumFreeDiskMB"/> for every package; 0 keeps what each one has.</summary>
+        public int MinimumFreeDiskMB { get; set; }
 
         public static BatchOptions FromConfig(AppConfig c) => new BatchOptions
         {
@@ -87,6 +93,9 @@ namespace J365.IntunePSApp.Core
             if (Choice(kit.AssignTo, CommandLine.Targets) is string target) AssignTo = target;
             else if (GroupId.Length > 0) AssignTo = "Group";
             if (!string.IsNullOrWhiteSpace(kit.ExcludeGroupId)) ExcludeGroupId = kit.ExcludeGroupId.Trim();
+            UpdateOnly = kit.UpdateOnly;
+            if (kit.MaxInstallMinutes > 0) MaxInstallMinutes = kit.MaxInstallMinutes;
+            if (kit.MinimumFreeDiskMB > 0) MinimumFreeDiskMB = kit.MinimumFreeDiskMB;
         }
 
         /// <summary>
@@ -274,22 +283,32 @@ namespace J365.IntunePSApp.Core
                 s.ReinstallRound = string.IsNullOrWhiteSpace(o.ReinstallRound) ? ScriptGenerator.NewReinstallRound() : o.ReinstallRound.Trim();
             }
             if (o.SignScripts) s.SignScripts = true;
+            ApplyRequirements(s, o);
+        }
+
+        /// <summary>What Intune asks before it installs, where the batch (or the command line) says it; the rest stays as the package has it.</summary>
+        public static void ApplyRequirements(PackageSettings s, BatchOptions o)
+        {
+            if (o.UpdateOnly) s.UpdateOnly = true;
+            if (o.MaxInstallMinutes > 0) s.MaxInstallMinutes = o.MaxInstallMinutes;
+            if (o.MinimumFreeDiskMB > 0) s.MinimumFreeDiskMB = o.MinimumFreeDiskMB;
         }
 
         /// <summary>
         /// Why a package must not be built without someone looking at it: the errors the editor would show, an .exe whose
         /// silent switches are unknown (it would wait for clicks on every device), and a program name that also matches
-        /// other applications of the database (they would be uninstalled, and they would satisfy the detection).
+        /// other applications of the database (they would be uninstalled, and they would satisfy the detection; in a package
+        /// that only updates, they would pass for the application).
         /// </summary>
         public static List<string> Blockers(PackageSettings s, ValidationResult v, CatalogApp app)
         {
             var list = new List<string>(v?.Errors ?? new List<string>());
             if (s.InstallerType == "EXE" && string.IsNullOrWhiteSpace(s.InstallArgs)) list.Add(T("Batch_NoSilentArgs"));
             bool curatedPattern = !string.IsNullOrWhiteSpace(app?.Extra?.NamePattern);
-            if (s.RemovePreviousVersions && !curatedPattern && CatalogService.Instance.IsLoaded)
+            if ((s.RemovePreviousVersions || s.UpdateOnly) && !curatedPattern && CatalogService.Instance.IsLoaded)
             {
                 var others = CatalogService.Instance.OthersMatching(s.UninstallPattern, s.CatalogId);
-                if (others.Count > 0) list.Add(T("Batch_OthersMatch", s.UninstallPattern, string.Join(", ", others)));
+                if (others.Count > 0) list.Add(T(s.RemovePreviousVersions ? "Batch_OthersMatch" : "Batch_OthersMatchUpdate", s.UninstallPattern, string.Join(", ", others)));
             }
             return list;
         }
@@ -489,6 +508,8 @@ namespace J365.IntunePSApp.Core
         private static async Task PublishStoreAsync(BatchItem item, AppConfig cfg, BatchOptions o, CancellationToken ct)
         {
             if (o?.Publish != true) { item.Finish(BatchState.Skipped, T("Batch_StoreNeedsPublish")); return; }
+            // Intune has no requirement script for these: "only where it already is" would be everyone.
+            if (o.UpdateOnly && o.AssignIntent != "uninstall") { item.Finish(BatchState.Skipped, T("Batch_StoreNoUpdateOnly")); return; }
             item.Update(BatchState.Publishing, T("Batch_StoreReading"), 0, measured: false);
             try
             {
@@ -570,7 +591,10 @@ namespace J365.IntunePSApp.Core
                 AssignIntent = o?.AssignIntent ?? "",
                 AssignTo = o?.AssignTo ?? "",
                 GroupId = o?.GroupId ?? "",
-                ExcludeGroupId = o?.ExcludeGroupId ?? ""
+                ExcludeGroupId = o?.ExcludeGroupId ?? "",
+                UpdateOnly = o?.UpdateOnly == true,
+                MaxInstallMinutes = o?.MaxInstallMinutes ?? 0,
+                MinimumFreeDiskMB = o?.MinimumFreeDiskMB ?? 0
             };
             Json.Save(path, manifest);
         }
@@ -596,6 +620,8 @@ namespace J365.IntunePSApp.Core
             Known(nameof(m.SupersedenceType), m.SupersedenceType, CommandLine.SupersedenceTypes);
             Known(nameof(m.AssignIntent), m.AssignIntent, CommandLine.Intents);
             Known(nameof(m.AssignTo), m.AssignTo, CommandLine.Targets);
+            if (m.MaxInstallMinutes < 0 || m.MaxInstallMinutes > PackageBuilder.LongestInstallMinutes)
+                throw new InvalidDataException(T("Batch_KitValue", nameof(m.MaxInstallMinutes), m.MaxInstallMinutes, $"1-{PackageBuilder.LongestInstallMinutes}"));
             return m;
         }
     }

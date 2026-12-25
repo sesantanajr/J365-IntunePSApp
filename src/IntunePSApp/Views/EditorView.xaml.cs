@@ -134,6 +134,8 @@ namespace J365.IntunePSApp.Views
                 SelectTag(CmbMinOs, s.MinimumOs);
                 ChkWaitChildren.IsChecked = s.WaitForChildProcesses;
                 TxtExtraCodes.Text = s.ExtraSuccessCodes;
+                TxtInstallTime.Text = s.MaxInstallMinutes == 0 ? "" : s.MaxInstallMinutes.ToString();
+                TxtFreeDisk.Text = s.MinimumFreeDiskMB == 0 ? "" : s.MinimumFreeDiskMB.ToString();
                 SelectMode(s.DeployMode);
                 TxtCountdown.Text = s.CloseAppsCountdown.ToString();
                 ChkBlock.IsChecked = s.BlockExecution;
@@ -151,6 +153,7 @@ namespace J365.IntunePSApp.Views
                 // A project that asks for a reinstall without a round (edited by hand) gets one before it is shown as saved.
                 if (s.ForceReinstall && string.IsNullOrWhiteSpace(s.ReinstallRound)) s.ReinstallRound = ScriptGenerator.NewReinstallRound();
                 ChkReinstall.IsChecked = s.ForceReinstall;
+                ChkUpdateOnly.IsChecked = s.UpdateOnly;
                 TxtPattern.Text = s.UninstallPattern;
                 TxtUninstallArgs.Text = s.UninstallExeArgs;
                 RbDetName.IsChecked = s.DetectionMethod == "Registry";
@@ -200,7 +203,7 @@ namespace J365.IntunePSApp.Views
                 var s = Collect();
                 // The output folder comes from Settings: changing it there is not an edit of this package.
                 s.OutputRoot = null;
-                return System.Text.Json.JsonSerializer.Serialize(s, Json.Options) + "\n" + TxtCountdown.Text + "|" + TxtRestart.Text;
+                return System.Text.Json.JsonSerializer.Serialize(s, Json.Options) + "\n" + string.Join("|", TxtCountdown.Text, TxtRestart.Text, TxtInstallTime.Text, TxtFreeDisk.Text);
             }
             catch { return null; }
         }
@@ -414,6 +417,8 @@ namespace J365.IntunePSApp.Views
             s.MinimumOs = TagOf(CmbMinOs);
             s.WaitForChildProcesses = ChkWaitChildren.IsChecked == true;
             s.ExtraSuccessCodes = TxtExtraCodes.Text.Trim();
+            s.MaxInstallMinutes = Optional(TxtInstallTime.Text) ?? 0;
+            s.MinimumFreeDiskMB = Optional(TxtFreeDisk.Text) ?? 0;
             s.DeployMode = SelectedMode;
             s.CloseAppsCountdown = Int(TxtCountdown.Text, 300);
             s.BlockExecution = ChkBlock.IsChecked == true;
@@ -432,6 +437,7 @@ namespace J365.IntunePSApp.Views
             // The round comes with the package (it starts when the option is turned on): collecting does not start another.
             s.ForceReinstall = ChkReinstall.IsChecked == true;
             if (!s.ForceReinstall) s.ReinstallRound = "";
+            s.UpdateOnly = ChkUpdateOnly.IsChecked == true;
             s.UninstallPattern = TxtPattern.Text.Trim();
             s.UninstallExeArgs = TxtUninstallArgs.Text.Trim();
             s.DetectionMethod = RbDetCode.IsChecked == true ? "ProductCode" : RbDetFile.IsChecked == true ? "File" : RbDetComposite.IsChecked == true ? "RegistryAndFile" : "Registry";
@@ -463,6 +469,9 @@ namespace J365.IntunePSApp.Views
         }
 
         private static int Int(string t, int def) => int.TryParse((t ?? "").Trim(), out int n) ? n : def;
+
+        /// <summary>A number that may be left out: 0 for an empty field, null for what is not a number above zero.</summary>
+        private static int? Optional(string t) => string.IsNullOrWhiteSpace(t) ? 0 : int.TryParse(t.Trim(), out int n) && n > 0 ? n : null;
 
         private static void SelectTag(ComboBox c, string tag)
         {
@@ -1425,6 +1434,7 @@ namespace J365.IntunePSApp.Views
         {
             var s = Collect();
             (bool Detected, bool NoMark, string Output) r;
+            bool? required = null;
             // PowerShell takes a few seconds: the button waits for it, so repeated clicks do not start runs that overwrite
             // each other's result.
             var button = sender as Button;
@@ -1435,7 +1445,12 @@ namespace J365.IntunePSApp.Views
             DetResultText.SetResourceReference(TextBlock.ForegroundProperty, "InfoText");
             _detectionText = () => T("Ed_DetTesting");
             DetResultText.Text = _detectionText();
-            try { r = await Task.Run(() => PackageBuilder.TestDetection(s)); }
+            try
+            {
+                r = await Task.Run(() => PackageBuilder.TestDetection(s));
+                // Not installed yet: what decides then is the requirement.
+                if (s.UpdateOnly && !r.Detected) required = await Task.Run(() => PackageBuilder.MeetsRequirement(s));
+            }
             catch (Exception ex)
             {
                 if (test != _detectionTest) return;
@@ -1450,20 +1465,24 @@ namespace J365.IntunePSApp.Views
             DetResultText.SetResourceReference(TextBlock.ForegroundProperty, r.Detected ? "SuccessText" : "WarningText");
             _detectionText = () => r.Detected ? T("Ed_Detected", Regex.Replace(r.Output, @"^Detected:\s*", ""))
                 : r.NoMark ? (ScriptGenerator.Reinstalls(s) ? T("Ed_DetectedNoRound", ScriptGenerator.RoundLabel(s.ReinstallRound)) : T("Ed_DetectedNoMark", ScriptGenerator.MarkDisplayPath(s)))
-                : T("Ed_NotDetected");
+                : T("Ed_NotDetected") + (required == false ? " " + T("Ed_RequirementNotMet") : "");
             DetResultText.Text = _detectionText();
         }
 
         private void ViewDetection_Click(object sender, RoutedEventArgs e)
             => new TextViewerWindow(T("Ed_DetectionTitle"), ScriptGenerator.DetectionScript(Collect()), installBehavior: TagOf(CmbBehavior)) { Owner = Window.GetWindow(this) }.ShowDialog();
 
+        private void ViewRequirement_Click(object sender, RoutedEventArgs e)
+            => new TextViewerWindow(T("Ed_RequirementTitle"), ScriptGenerator.RequirementScript(Collect()), installBehavior: TagOf(CmbBehavior)) { Owner = Window.GetWindow(this) }.ShowDialog();
+
         // ------------------------------------------------------------------ review and build
 
         private IEnumerable<string> NumericInputErrors()
         {
-
             if (!int.TryParse(TxtCountdown.Text, out _)) yield return T("Val_CloseCountdown");
             if (ChkRestart.IsChecked == true && !int.TryParse(TxtRestart.Text, out _)) yield return T("Val_RestartCountdown");
+            if (Optional(TxtInstallTime.Text) == null) yield return T("Val_InstallTime");
+            if (Optional(TxtFreeDisk.Text) == null) yield return T("Val_FreeDisk");
         }
 
         private void BuildSummary()
@@ -1484,7 +1503,8 @@ namespace J365.IntunePSApp.Views
                 Tuple.Create(T("Ed_IntuneNotify"), NotifyLabel(PackageBuilder.IntuneNotifications(s)) + (PackageBuilder.RestartBehavior(s) == "suppress" ? T("Rev_V_NoRestart") : "")),
                 Tuple.Create(T("Rev_Previous"), (!s.RemovePreviousVersions ? T("Rev_V_Keeps")
                     : T(s.KeepNewerVersion ? "Rev_V_Removes" : "Rev_V_RemovesAll", s.UninstallPattern) + T(s.InstallIfRemovalFails ? "Rev_V_RemovesOrOver" : "Rev_V_RemovesOrStops"))
-                    + (ScriptGenerator.Reinstalls(s) ? T("Rev_V_Reinstall", ScriptGenerator.RoundLabel(s.ReinstallRound)) : "")),
+                    + (ScriptGenerator.Reinstalls(s) ? T("Rev_V_Reinstall", ScriptGenerator.RoundLabel(s.ReinstallRound)) : "")
+                    + (s.UpdateOnly ? T("Rev_V_UpdateOnly") : "")),
                 Tuple.Create(T("Rev_Actions"), s.Actions.Count == 0 ? T("Rev_V_None") : string.Join("; ", s.Actions.Select(a => a.TypeLabel))),
                 Tuple.Create(T("Rev_Detection"), s.DetectionMethod switch { "File" => s.DetectionFilePath, "ProductCode" => s.MsiProductCode, "RegistryAndFile" => $"{s.DetectionNamePattern} + {s.DetectionFilePath}", _ => s.DetectionNamePattern } + (s.DetectionCheckVersion ? $"  ≥ {s.DetectionVersion}" : "") + (s.DetectionRequireMark ? T("Rev_V_Mark") : "")),
                 Tuple.Create(T("Rev_Branding"), $"{(string.IsNullOrEmpty(s.CompanyName) ? T("Rev_V_NoCompany") : s.CompanyName)} · {s.DialogStyle} · {s.AccentColor}"),

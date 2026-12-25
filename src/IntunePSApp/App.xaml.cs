@@ -402,7 +402,8 @@ namespace J365.IntunePSApp
         {
             string input = Arg("--build");
             if (string.IsNullOrWhiteSpace(input) || !File.Exists(input)) { Console.WriteLine(T("Cli_BuildUsage")); return 2; }
-            if (CommandLine.PackageProblem(Args) is string wrong) { Console.WriteLine(wrong); return 2; }
+            var o = new BatchOptions();
+            if (CommandLine.ApplyPackage(o, Args) is string wrong) { Console.WriteLine(wrong); return 2; }
             PackageSettings s;
             bool project = input.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
             if (project) s = PackageBuilder.LoadProject(input);
@@ -424,11 +425,13 @@ namespace J365.IntunePSApp
                 s.ForceReinstall = true;
                 if (string.IsNullOrWhiteSpace(s.ReinstallRound)) s.ReinstallRound = ScriptGenerator.NewReinstallRound();
             }
+            BatchPackager.ApplyRequirements(s, o);
             var outDir = Arg("--out");
             if (!string.IsNullOrWhiteSpace(outDir)) s.OutputRoot = outDir;
             var r = PackageBuilder.BuildAsync(s, HasArg("--native"), CancellationToken.None).GetAwaiter().GetResult();
             Console.WriteLine();
             Console.WriteLine(T("Cli_Result", r.PackageFolder, r.IntuneWinFile, r.DetectionScript, r.InstallCommand, r.UninstallCommand));
+            if (r.RequirementScript != null) Console.WriteLine(T("Cli_ResultRequirement", r.RequirementScript));
             return 0;
         }
 

@@ -78,6 +78,9 @@ namespace J365.IntunePSApp.Tests
             => view.GetType().GetMethod(handler, Any).Invoke(view, new object[] { view, new RoutedEventArgs(ButtonBase.ClickEvent, view) });
 
         public static T Field<T>(object target, string name) => (T)target.GetType().GetField(name, Any).GetValue(target);
+        /// <summary>The package as the editor would generate it now, and what it says of the numbers that were typed.</summary>
+        public static PackageSettings Collect(EditorView editor) => (PackageSettings)typeof(EditorView).GetMethod("Collect", Any).Invoke(editor, null);
+        public static List<string> InputErrors(EditorView editor) => ((IEnumerable<string>)typeof(EditorView).GetMethod("NumericInputErrors", Any).Invoke(editor, null)).ToList();
 
         /// <summary>Chooses an item of a list by its code ("required|AllDevices"), as a click on it does.</summary>
         public static void Choose(ComboBox combo, string tag) => combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == tag);

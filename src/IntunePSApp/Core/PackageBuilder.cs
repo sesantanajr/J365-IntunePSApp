@@ -32,6 +32,7 @@ namespace J365.IntunePSApp.Core
         public const string InstructionsTxt = "Intune-Instructions.txt";
         public const string AppIcon = "AppIcon.png";
         public const string DetectionPrefix = "Detection_";
+        public const string RequirementPrefix = "Requirement_";
 
         private const string LegacyPackageDir = "Pacote_PSADT";
         private const string LegacyProjectFile = "projeto.json";
@@ -53,6 +54,13 @@ namespace J365.IntunePSApp.Core
         {
             string dir = Path.Combine(folder, IntuneDir);
             return Directory.Exists(dir) ? Directory.GetFiles(dir, "*.intunewin").FirstOrDefault() : null;
+        }
+
+        /// <summary>The script of the requirement of a package that only updates; null in the others.</summary>
+        public static string FindRequirement(string folder)
+        {
+            string dir = Path.Combine(folder, IntuneDir);
+            return Directory.Exists(dir) ? Directory.GetFiles(dir, RequirementPrefix + "*.ps1").FirstOrDefault() : null;
         }
 
         public static string FindDetection(string folder)
@@ -84,6 +92,9 @@ namespace J365.IntunePSApp.Core
         public string IntuneWinFile { get; set; }
         public string IntuneWinSha256 { get; set; }
         public string DetectionScript { get; set; }
+        /// <summary>Script of the requirement of a package that only updates; absent in the others.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RequirementScript { get; set; }
         public string Icon { get; set; }
         public string InstallCommandLine { get; set; }
         public string UninstallCommandLine { get; set; }
@@ -91,7 +102,11 @@ namespace J365.IntunePSApp.Core
         public string RestartBehavior { get; set; } = "basedOnReturnCode";
         /// <summary>Toasts of the assignment: hideAll for a silent package, showAll for one that notifies.</summary>
         public string Notifications { get; set; } = "showAll";
-        public int MaximumInstallationTimeInMinutes { get; set; } = 60;
+        public int MaximumInstallationTimeInMinutes { get; set; } = PackageBuilder.DefaultInstallMinutes;
+        /// <summary>Free disk space the device needs; absent when the package does not ask for any.</summary>
+        [JsonPropertyName("minimumFreeDiskSpaceInMB")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int MinimumFreeDiskSpaceInMB { get; set; }
         public bool AllowAvailableUninstall { get; set; } = true;
         public string Architecture { get; set; }
         public string MinimumSupportedWindowsRelease { get; set; }
@@ -102,6 +117,12 @@ namespace J365.IntunePSApp.Core
     /// <summary>Orchestrates a build: PSADT template + installer + actions + branding + detection + .intunewin + instructions.</summary>
     public static class PackageBuilder
     {
+        /// <summary>Minutes Intune gives an installation when the package asks for nothing else.</summary>
+        public const int DefaultInstallMinutes = 60;
+        /// <summary>The most Intune accepts: 24 hours.</summary>
+        public const int LongestInstallMinutes = 1440;
+        public static int InstallMinutes(PackageSettings s) => s.MaxInstallMinutes > 0 ? s.MaxInstallMinutes : DefaultInstallMinutes;
+
         public static readonly string[] MinimumOsOptions = { "W10_1607", "W10_1809", "W10_1909", "W10_2004", "W10_21H2", "W10_22H2", "W11_21H2", "W11_22H2", "W11_23H2", "W11_24H2", "W11_25H2" };
 
         private static readonly JsonSerializerOptions MetadataJson = new JsonSerializerOptions(Json.Options) { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -240,6 +261,12 @@ namespace J365.IntunePSApp.Core
             foreach (var p in s.ProcessesToClose) if (!Regex.IsMatch(p, @"^[\w\.\-\+ ]+$")) v.Errors.Add(T("Val_ProcessName", p));
             if (s.CloseAppsCountdown < 0 || s.CloseAppsCountdown > 3000) v.Errors.Add(T("Val_CloseCountdown"));
             if (s.RestartPrompt && (s.RestartCountdown < 60 || s.RestartCountdown > 86400)) v.Errors.Add(T("Val_RestartCountdown"));
+            if (s.MaxInstallMinutes < 0 || s.MaxInstallMinutes > LongestInstallMinutes) v.Errors.Add(T("Val_InstallTime"));
+            if (s.MinimumFreeDiskMB < 0) v.Errors.Add(T("Val_FreeDisk"));
+            if (s.UpdateOnly && !ScriptGenerator.KnowsInstalledCopies(s)) v.Errors.Add(T("Val_UpdateOnly"));
+            // The time of Intune runs while the package waits for the applications to be closed.
+            int wait = ScriptGenerator.IsSilent(s) || s.ProcessesToClose.Count == 0 ? 0 : (s.CloseAppsCountdown + 59) / 60;
+            if (wait * 4 > InstallMinutes(s) * 3) v.Warnings.Add(T("Val_Warn_InstallTime", wait, InstallMinutes(s)));
             if (!string.IsNullOrWhiteSpace(s.LogoPath) && !File.Exists(s.LogoPath)) v.Errors.Add(T("Val_LogoMissing", s.LogoPath));
             if (!string.IsNullOrWhiteSpace(s.AppIconPath) && !File.Exists(s.AppIconPath)) v.Errors.Add(T("Val_IconMissing", s.AppIconPath));
             if (!string.IsNullOrWhiteSpace(s.AccentColor) && !Regex.IsMatch(s.AccentColor.Trim(), "^#?[0-9A-Fa-f]{6}$")) v.Errors.Add(T("Val_AccentColor"));
@@ -589,9 +616,18 @@ namespace J365.IntunePSApp.Core
                 var detErr = await Task.Run(() => PowerShellValidator.Validate(detPath), ct);
                 if (detErr.Length > 0) throw new InvalidDataException(T("Err_DetectionSyntax", detErr[0]));
                 Log.Ok(T("Log_DetectionOk", Path.GetFileName(detPath)));
+                string reqPath = null;
+                if (s.UpdateOnly)
+                {
+                    reqPath = Path.Combine(intuneDir, PackageLayout.RequirementPrefix + name + ".ps1");
+                    File.WriteAllText(reqPath, ScriptGenerator.RequirementScript(s), Encoding.ASCII);
+                    var reqErrors = await Task.Run(() => PowerShellValidator.Validate(reqPath), ct);
+                    if (reqErrors.Length > 0) throw new InvalidDataException(T("Err_ScriptSyntax") + "\n" + string.Join("\n", reqErrors.Take(5)));
+                    Log.Ok(T("Log_RequirementOk", Path.GetFileName(reqPath)));
+                }
 
                 // The scripts that run on the devices are signed before they are sealed in the .intunewin.
-                if (s.SignScripts) await SignDeviceScriptsAsync(new[] { scriptPath, detPath, userCleanupPath }.Where(f => f != null), check.Warnings, ct);
+                if (s.SignScripts) await SignDeviceScriptsAsync(new[] { scriptPath, detPath, reqPath, userCleanupPath }.Where(f => f != null), check.Warnings, ct);
 
                 Log.Step(T("Log_CreatingIntuneWin"));
                 bp.Begin("intunewin", T("Log_CreatingIntuneWin"));
@@ -617,6 +653,7 @@ namespace J365.IntunePSApp.Core
                     IntuneWinSize = size,
                     Sha256 = sha,
                     DetectionScript = detPath,
+                    RequirementScript = reqPath,
                     AppIcon = icon,
                     InstallCommand = cmds.Install,
                     UninstallCommand = cmds.Uninstall,
@@ -670,6 +707,9 @@ namespace J365.IntunePSApp.Core
                 IntuneWinFile = Path.GetFileName(r.IntuneWinFile),
                 IntuneWinSha256 = r.Sha256,
                 DetectionScript = Path.GetFileName(r.DetectionScript),
+                RequirementScript = r.RequirementScript == null ? null : Path.GetFileName(r.RequirementScript),
+                MaximumInstallationTimeInMinutes = InstallMinutes(s),
+                MinimumFreeDiskSpaceInMB = s.MinimumFreeDiskMB,
                 Icon = r.AppIcon != null ? Path.GetFileName(r.AppIcon) : "",
                 InstallCommandLine = r.InstallCommand,
                 UninstallCommandLine = r.UninstallCommand,
@@ -914,6 +954,7 @@ namespace J365.IntunePSApp.Core
                     Sha256 = savedMeta?.IntuneWinSha256,
                     PsadtVersion = savedMeta?.PsadtVersion,
                     DetectionScript = PackageLayout.FindDetection(dir),
+                    RequirementScript = PackageLayout.FindRequirement(dir),
                     AppIcon = PackageLayout.FindIcon(dir),
                     InstallCommand = cmds.Install,
                     UninstallCommand = cmds.Uninstall,
@@ -935,18 +976,25 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public static (bool Detected, bool NoMark, string Output) TestDetection(PackageSettings s)
         {
+            var (exitCode, output) = RunDeviceScript(ScriptGenerator.DetectionScript(s));
+            bool detected = exitCode == 0 && output.Length > 0;
+            return (detected, !detected && output.StartsWith(ScriptGenerator.NoMarkPrefix, StringComparison.Ordinal), output);
+        }
+
+        /// <summary>Runs the requirement of a package that only updates: true when this computer has some version of the application.</summary>
+        public static bool MeetsRequirement(PackageSettings s) => RunDeviceScript(ScriptGenerator.RequirementScript(s)).Output == ScriptGenerator.RequirementMet;
+
+        /// <summary>Runs on this computer a script the package gives to Intune. A run that took too long has no output and no exit code.</summary>
+        private static (int? ExitCode, string Output) RunDeviceScript(string text)
+        {
             PowerShellPolicy.EnsureFullLanguage();
-            string tmp = Path.Combine(AppPaths.Temp, $"detection_{Guid.NewGuid():N}.ps1");
-            File.WriteAllText(tmp, ScriptGenerator.DetectionScript(s), Encoding.ASCII);
+            string tmp = Path.Combine(AppPaths.Temp, $"device_{Guid.NewGuid():N}.ps1");
+            File.WriteAllText(tmp, text, Encoding.ASCII);
             try
             {
                 // Our own freshly generated script: the execution policy is bypassed for this single process only.
-                var psi = ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{tmp}\"");
-                var run = ToolsService.RunPowerShell(psi);
-                string output = run.Output.Trim();
-                bool detected = !run.TimedOut && run.ExitCode == 0 && output.Length > 0;
-                bool noMark = !detected && !run.TimedOut && output.StartsWith(ScriptGenerator.NoMarkPrefix, StringComparison.Ordinal);
-                return (detected, noMark, output);
+                var run = ToolsService.RunPowerShell(ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{tmp}\""));
+                return run.TimedOut ? (null, "") : (run.ExitCode, run.Output.Trim());
             }
             finally { try { File.Delete(tmp); } catch { } }
         }

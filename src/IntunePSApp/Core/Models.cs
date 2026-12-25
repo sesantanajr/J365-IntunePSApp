@@ -292,6 +292,17 @@ namespace J365.IntunePSApp.Core
         /// <summary>When the reinstall was asked for (UTC, yyyy-MM-ddTHH:mm:ssZ): the round the mark must carry. Packages
         /// generated again with the same round do not reinstall again; a new round does.</summary>
         public string ReinstallRound { get; set; } = "";
+        // Requirements. Left out of the project while they are not used: the text of the settings identifies the package
+        // (PackageRevision), and one made before 3.2 must not look outdated.
+        /// <summary>Minutes Intune waits for the installation (1 to 1440). 0: the default of Intune, <see cref="PackageBuilder.DefaultInstallMinutes"/>.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MaxInstallMinutes { get; set; }
+        /// <summary>Free space, in MB, the system drive needs for Intune to install the application. 0: not asked.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MinimumFreeDiskMB { get; set; }
+        /// <summary>
+        /// Intune installs the package only where some version of the application already is: the application can be assigned
+        /// to every device, and those that never had it stay without it ("not applicable").
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UpdateOnly { get; set; }
         // Output
         public string OutputRoot { get; set; } = "";
 
@@ -487,6 +498,8 @@ namespace J365.IntunePSApp.Core
         public long IntuneWinSize { get; set; }
         public string Sha256 { get; set; }
         public string DetectionScript { get; set; }
+        /// <summary>The script of the requirement "only where it is already installed"; null for a package without it.</summary>
+        public string RequirementScript { get; set; }
         public string AppIcon { get; set; }
         public string InstallCommand { get; set; }
         public string UninstallCommand { get; set; }
@@ -787,5 +800,9 @@ namespace J365.IntunePSApp.Core
         public string AssignTo { get; set; } = "";
         public string GroupId { get; set; } = "";
         public string ExcludeGroupId { get; set; } = "";
+        // Requirements of every package (3.2), only when the kit uses them.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UpdateOnly { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MaxInstallMinutes { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MinimumFreeDiskMB { get; set; }
     }
 }
