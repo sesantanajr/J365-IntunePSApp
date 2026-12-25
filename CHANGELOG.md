@@ -40,10 +40,12 @@ The largest update of the application so far. Half of it is about trust: the ord
 - **An x64 package updated the ARM64 app of the same name** (and the one of the whole computer, the one of each user), and took it away from its devices. Only an app for the same devices and the same kind of user is an earlier version now; the others are named and left as they are, and the publication window shows them last, with what they are for.
 - When the search for an earlier app of the same product failed, a second app was created with a note about it. Now nothing is created, and the search by name reads every page of the answer.
 - A line that falls while the app is created no longer leaves an empty app behind, nor removes one that is not of this publication; when Intune does not say whether something was changed, the result says that. The result is saved as soon as the content is active, so closing the window in the last steps does not leave an app the package knows nothing about, and a cancel at that point waits for the supersedence and the assignment.
-- A line that falls after the upload no longer throws the upload away; cancelling removes the app that was created even when Intune asks to wait, and names what could not be removed; the result says when the assignment or the supersedence failed, and when the updated app has no assignment at all.
+- A line that falls after the upload no longer throws the upload away; cancelling removes the app that was created even when Intune asks to wait, and names what could not be removed; the result says when the assignment or the supersedence failed, and when the updated app has no assignment at all. An app that already has assignments is no longer told to be assigned to a pilot group: the new version is on its way to who has them.
 - Large packages travel four blocks at a time in Windows PowerShell 5.1 too (it was one).
 - A chain of supersedence that already has the 10 apps Intune accepts is told before anything is created.
 - **Roles activated with Privileged Identity Management after the sign-in** count from the next request (they were refused for up to an hour), and *Disconnect* during the renewal of the session no longer writes the new session back to the disk.
+
+- The size of an upload is written as the language of the window writes it (`48,2 MB` in Portuguese).
 
 **Application**
 

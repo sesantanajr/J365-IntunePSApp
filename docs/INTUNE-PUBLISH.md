@@ -146,7 +146,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 7. Optionally assigns it, with the excluded group, the start, the deadline and the filter. An updated app keeps its assignments, and the output says when it has none.
 8. Writes `publish-result.json` in the same folder: status (`published`, `failed`, `cancelled`), app id, tenant (`tenantId` and, since 3.2.0, its ID in `tenantGuid`), link to the admin center, the supersedence and the assignment (each with `failed: ...` when Intune refused it), or the error. Exit codes: `0` published or validated, `1` failed, `2` cancelled. Since 3.2.0 the file is written as soon as the content is active, before the supersedence and the assignment (`finishing` while they are being made): a window closed in that moment no longer leaves an app in Intune that the package knows nothing about. `unsure` (`created` or `updated`) means that Intune did not answer whether the change was made.
 
-Afterwards: open the link (or the [Intune admin center](https://intune.microsoft.com) > *Apps > Windows*), review the app and assign it to a pilot group before a broad deployment.
+Afterwards: open the link (or the [Intune admin center](https://intune.microsoft.com) > *Apps > Windows*), review the app and assign it to a pilot group before a broad deployment. An app that was updated keeps its assignments, so the new version is already on its way to who has them: the output says which of the two it is.
 
 ## A new version: update or supersede, and follow the installation (2.8)
 
@@ -393,7 +393,7 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 7. Opcionalmente atribui, com o grupo excluído, o início, o prazo e o filtro. Um app atualizado mantém as atribuições dele, e a saída avisa quando ele não tem nenhuma.
 8. Grava o `publish-result.json` na mesma pasta: situação (`published`, `failed`, `cancelled`), ID do app, tenant (`tenantId` e, desde a 3.2.0, o ID dele em `tenantGuid`), link para o centro de administração, a substituição e a atribuição (cada uma com `failed: ...` quando o Intune a recusou) ou o erro. Códigos de saída: `0` publicado ou validado, `1` falhou, `2` cancelado. Desde a 3.2.0 o arquivo é gravado assim que o conteúdo fica ativo, antes da substituição e da atribuição (`finishing` enquanto elas são feitas): uma janela fechada nesse momento não deixa mais no Intune um app que o pacote desconhece. `unsure` (`created` ou `updated`) quer dizer que o Intune não respondeu se a alteração foi feita.
 
-Depois: abra o link (ou o [centro de administração do Intune](https://intune.microsoft.com) > *Aplicativos > Windows*), revise o aplicativo e atribua a um grupo piloto antes de uma implantação ampla.
+Depois: abra o link (ou o [centro de administração do Intune](https://intune.microsoft.com) > *Aplicativos > Windows*), revise o aplicativo e atribua a um grupo piloto antes de uma implantação ampla. Um app atualizado mantém as atribuições dele, então a versão nova já está a caminho de quem as tem: a saída diz qual dos dois é o caso.
 
 ## Uma versão nova: atualizar ou substituir, e acompanhar a instalação (2.8)
 

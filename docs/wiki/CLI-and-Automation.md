@@ -15,7 +15,7 @@
 
 `J365.IntunePSApp.exe` includes a full headless CLI for scripting, scheduled tasks, and CI/CD pipelines (GitHub Actions, Azure DevOps, GitLab CI).
 
-## Two Rules Before Anything Else
+## Three Rules Before Anything Else
 
 1. **End the line with `| Out-Host`.** PowerShell does not wait for a program that has a window. The pipe makes it wait, and only then is `$LASTEXITCODE` that of the application:
 
@@ -27,7 +27,7 @@
    - a command or an option that does not exist (`--bacth` → *Did you mean --batch?*), one the command does not use, or one without its value;
    - the same option twice: only one of them would count;
    - an option without effect: `--filter-mode` without a filter, `--supersedence` without `--if-exists Supersede`, an option of the publication without `--publish`, a group without `--assign`.
-3. **The exit code says whether everything was done.** `0`: everything that was asked for. `1`: something was not, and its line says why. `2`: nothing was started. The table of each command, below, has the exceptions.
+3. **The exit code says whether everything was done.** `0`: everything that was asked for. `1`: something was not, and its line says why. `2`: nothing was started. The exceptions are in each command, below.
 
 The names of earlier documents are accepted: `--output` (now `--out`), `--reinstall-mark` (`--reinstall`) and `--remove-previous any|older|none` (`--existing RemoveAll|KeepNewer|InstallOver`).
 

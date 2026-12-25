@@ -373,11 +373,18 @@ namespace J365.IntunePSApp.Core
             if (step.StartsWith("Updating the settings", StringComparison.Ordinal)) return T("Publish_StepUpdating");
             if (step.StartsWith("Preparing the new version", StringComparison.Ordinal)) return T("Publish_StepPreparing");
             if (step.StartsWith("Creating the app", StringComparison.Ordinal)) return T("Publish_StepCreating");
-            if (step.StartsWith("Uploading", StringComparison.Ordinal)) return T("Publish_StepUploading", Regex.Match(step, @"[\d.,]+ MB").Value);
+            if (step.StartsWith("Uploading", StringComparison.Ordinal)) return T("Publish_StepUploading", Megabytes(step));
             if (step.StartsWith("Waiting for Intune", StringComparison.Ordinal)) return T("Publish_StepCommitting");
             if (step.StartsWith("Superseding", StringComparison.Ordinal)) return T("Publish_StepSuperseding");
             if (step.StartsWith("Assigning", StringComparison.Ordinal)) return T("Publish_StepAssigning");
             return step;
+        }
+
+        /// <summary>The size in a step of the script, which writes its numbers with a point in every country, as this language writes it.</summary>
+        private static string Megabytes(string step)
+        {
+            string size = Regex.Match(step, @"[\d.,]+(?= MB)").Value;
+            return (double.TryParse(size, NumberStyles.Float, CultureInfo.InvariantCulture, out double mb) ? mb.ToString("#,##0.#", Instance.Culture) : size) + " MB";
         }
 
         /// <summary>"7-Zip 25.01": the name and the version of an app, once (names made before 2.5 carry the version).</summary>

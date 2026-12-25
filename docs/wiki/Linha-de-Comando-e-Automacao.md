@@ -15,7 +15,7 @@
 
 O `J365.IntunePSApp.exe` oferece uma interface completa de linha de comando para scripts, tarefas agendadas e esteiras de CI/CD (GitHub Actions, Azure DevOps, GitLab CI).
 
-## Duas Regras Antes de Tudo
+## Três Regras Antes de Tudo
 
 1. **Termine a linha com `| Out-Host`.** O PowerShell não espera um programa que tem janela. O pipe o faz esperar, e só então o `$LASTEXITCODE` é o do aplicativo:
 

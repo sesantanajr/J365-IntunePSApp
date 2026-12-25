@@ -464,7 +464,7 @@ namespace J365.IntunePSApp.Views
                     BatchState.Published => T("Ed_PublishCreated", _items[k].App?.Name, "contoso.onmicrosoft.com"),
                     BatchState.Done => T("Batch_Built", (_items[k].App?.Name ?? "app") + ".intunewin"),
                     BatchState.Warning => _updating ? T("PkgUpdate_OtherSwitches", "/S /AllUsers", "/S") : T("Batch_GuessedName", (_items[k].App?.Name ?? "App") + "*"),
-                    BatchState.Publishing => T("Publish_StepUploading", "48.2 MB"),
+                    BatchState.Publishing => PublishTexts.StepText("Uploading 48.2 MB to Intune..."),
                     BatchState.Building => T("Log_CreatingIntuneWin"),
                     BatchState.Skipped => _updating ? T("PkgUpdate_OtherFormat", "MSI", "EXE") : T("Batch_NoSilentArgs"),
                     _ => ""

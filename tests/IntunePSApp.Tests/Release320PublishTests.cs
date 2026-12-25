@@ -475,6 +475,26 @@ public class Release320PublishTests
         }
     }
 
+    [Theory]
+    [InlineData("assigned", "", "It keeps its assignments")]
+    [InlineData("assigned", " -AssignIntent available", "It keeps its assignments")]
+    [InlineData("nobody", "", "It has no assignment")]
+    [InlineData("unknown", "", "check who has it")]
+    public void The_advice_after_an_update_says_who_gets_the_new_version(string there, string assign, string advice)
+    {
+        // "Assign it to a pilot group before a broad deployment" was said of every app, also of one its devices were already getting.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.0"));
+        if (there == "assigned") mock.Assignments = new JsonArray(new JsonObject { ["id"] = "a1", ["intent"] = "required" });
+        if (there == "unknown") mock.Interfere = (method, path, before) => path.EndsWith("/assignments", StringComparison.Ordinal) ? 403 : 0;
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update" + assign);
+        Assert.True(exit == 0, output);
+        Assert.False(r.IsPartial, output);      // nobody asked for an assignment, or the app has one
+        string steps = output.Substring(output.IndexOf("Next steps", StringComparison.Ordinal));
+        Assert.Contains(advice, steps);
+        Assert.Equal(there == "nobody", steps.Contains("pilot group"));
+    }
+
     // ------------------------------------------------------------------ what the update leaves in the app
 
     [Fact]

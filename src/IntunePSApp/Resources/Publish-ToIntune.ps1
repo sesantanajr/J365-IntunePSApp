@@ -1823,14 +1823,24 @@ try
     }
 
     # ------------------------------------------------------------ assignment (new apps only)
+    # An update never assigns: the administrator may have removed the assignments on purpose. How many the app has, $null when
+    # that could not be read: without an assignment asked for it is only for the advice at the end, and not worth a wait.
+    $assignedCount = $null
+    if ($script:Result.action -ne 'created')
+    {
+        try
+        {
+            $assignedNow = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '/assignments') -NoRetry:($AssignIntent -eq 'none')
+            if ($assignedNow -and $assignedNow.PSObject.Properties['value']) { $assignedCount = @($assignedNow.value).Count }
+        }
+        catch { $assignedCount = $null }
+    }
     if ($AssignIntent -ne 'none')
     {
         if ($script:Result.action -ne 'created')
         {
-            # An update never assigns: the administrator may have removed the assignments on purpose. An app that nobody gets is told.
-            $assignedNow = $null
-            try { $assignedNow = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '/assignments') } catch { $assignedNow = $null }
-            if ($assignedNow -and $assignedNow.PSObject.Properties['value'] -and @($assignedNow.value).Count -eq 0)
+            # An app that nobody gets is told.
+            if ($assignedCount -eq 0)
             {
                 Write-Note 'The existing app has no assignment, and an update does not add one (-AssignIntent only applies to a new app). Assign it in the Intune admin center.'
                 $script:Result.assignment = 'none'
@@ -1915,7 +1925,17 @@ try
     Write-Host ''
     Write-Host 'Next steps' -ForegroundColor White
     Write-Host '  1. Open the link above (or https://intune.microsoft.com > Apps > Windows) and review the app.'
-    if ($script:Result.assignment -and $script:Result.assignment -notlike 'failed*') { Write-Host '  2. Follow the installation status of the assignment before widening it.' }
+    if ($script:Result.action -ne 'created')
+    {
+        if ($assignedCount -eq 0) { Write-Host '  2. It has no assignment: assign it to a pilot group before a broad deployment.' }
+        elseif ($assignedCount)
+        {
+            Write-Host '  2. It keeps its assignments, so this version is already on its way: a required one installs at the next check of'
+            Write-Host '     each device. Follow the installation status.'
+        }
+        else { Write-Host '  2. An update keeps the assignments of the app: check who has it, and follow the installation status.' }
+    }
+    elseif ($script:Result.assignment -and $script:Result.assignment -notlike 'failed*') { Write-Host '  2. Follow the installation status of the assignment before widening it.' }
     else { Write-Host '  2. Assign it to a pilot group before a broad deployment.' }
     if ($script:Result.supersededAppId -and -not $script:Result.supersedence)
     {
