@@ -172,6 +172,26 @@ namespace J365.IntunePSApp.Core
             }, ct);
 
         /// <summary>Token endpoint of a tenant (also the audience of a client assertion).</summary>
+        /// <summary>
+        /// The id of the tenant a domain belongs to, as the sign-in service tells anyone; empty when the domain has none or no
+        /// answer arrives. An id is answered as it is.
+        /// </summary>
+        public static async Task<string> TenantOfAsync(string tenant, CancellationToken ct)
+        {
+            tenant = (tenant ?? "").Trim();
+            if (tenant.Length == 0 || IntunePublisher.IsGuid(tenant)) return tenant;
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            try
+            {
+                using var resp = await Http.Client.GetAsync($"{LoginUrl}/{Uri.EscapeDataString(tenant)}/v2.0/.well-known/openid-configuration", cts.Token);
+                if (!resp.IsSuccessStatusCode) return "";
+                string issuer = JsonNode.Parse(await resp.Content.ReadAsStringAsync(cts.Token))?["issuer"]?.GetValue<string>();
+                return Regex.Match(issuer ?? "", "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", RegexOptions.IgnoreCase).Value;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException) { return ""; }
+        }
+
         public static string TokenUrl(string tenant) => $"{LoginUrl}/{Uri.EscapeDataString(tenant)}/oauth2/v2.0/token";
 
         /// <summary>
@@ -522,6 +542,20 @@ namespace J365.IntunePSApp.Core
         /// <summary>The account of the last user sign-in (also the hint of the next one).</summary>
         public static string UserAccount => Load()?.Account ?? "";
         public static string SessionTenant => UsesCertificate ? TenantId : Load()?.TenantId ?? "";
+
+        /// <summary>
+        /// Whether something was published in the tenant of this connection. Null when that cannot be told: a tenant has several
+        /// domains, so a domain says it only when it is the very same one.
+        /// </summary>
+        /// <param name="tenant">The id of the connected tenant, as the sign-in says it.</param>
+        public static bool? IsHere(PublishResult published, string tenant = null)
+        {
+            static List<string> Known(params string[] names) => names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+            var there = Known(published?.TenantId, published?.TenantGuid);
+            var here = Known(TenantId, string.IsNullOrWhiteSpace(tenant) ? SessionTenant : tenant);
+            if (there.Any(t => here.Contains(t, StringComparer.OrdinalIgnoreCase))) return true;
+            return there.Any(IntunePublisher.IsGuid) && here.Any(IntunePublisher.IsGuid) ? false : null;
+        }
 
         /// <summary>
         /// "J365-CONNECT tenant=... client=...": the two values another technician needs to use the same registration

@@ -748,6 +748,14 @@ namespace J365.IntunePSApp.Core
         public bool NoIcon => !HasIcon;
         /// <summary>The last publication of the package to Intune that went through (Intune\publish-result.json), or null.</summary>
         public PublishResult Publication { get; set; }
+        /// <summary>
+        /// The app of Intune the next version belongs to: the publication of this package or, while it has none, the one of the
+        /// package it came from. An update that was refused, that failed or that was only generated forgets neither the app nor
+        /// its tenant.
+        /// </summary>
+        public PublishResult Origin { get; set; }
+        /// <summary>Made by an update that was to publish it, and not in Intune yet.</summary>
+        public bool AwaitsPublication { get; set; }
         public bool IsPublished => Publication?.IsPublished == true && Guid.TryParse(Publication.AppId, out _);
         public bool CanPublish => !string.IsNullOrEmpty(IntuneWin) && System.IO.File.Exists(IntuneWin)
             && !string.IsNullOrEmpty(Folder) && System.IO.File.Exists(System.IO.Path.Combine(Folder, PackageLayout.IntuneDir, PackageLayout.MetadataFile));

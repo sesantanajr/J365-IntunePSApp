@@ -893,6 +893,10 @@ namespace J365.IntunePSApp.Core
             {
                 var ordered = same.OrderByDescending(i => VersionUtil.Key(i.PackagedVersion), StringComparer.Ordinal).ThenByDescending(i => i.Date).ToList();
                 foreach (var older in ordered.Skip(1)) older.NewerPackage = ordered[0].AppVersion;
+                // Never published, and no update says where it came from (made in the editor, or before 3.2): the app is the one
+                // of the other versions here.
+                var known = ordered.FirstOrDefault(i => i.Origin != null)?.Origin;
+                foreach (var i in ordered) i.Origin ??= known;
             }
             return items.OrderByDescending(i => i.Date).ToList();
         }
@@ -905,6 +909,9 @@ namespace J365.IntunePSApp.Core
                 proj = PackageLayout.FindProject(dir);
                 if (proj == null) return null;
                 var s = ReadProject(proj);
+                string intune = Path.Combine(dir, PackageLayout.IntuneDir);
+                var published = IntunePublisher.LastPublished(intune);
+                var origin = IntunePublisher.ReadOrigin(intune);
                 return new PackageHistoryItem
                 {
                     Folder = dir,
@@ -922,7 +929,9 @@ namespace J365.IntunePSApp.Core
                     SummaryHtml = PackageLayout.FindInstructions(dir),
                     Icon = PackageLayout.FindIcon(dir),
                     LatestVersion = NewerCatalogVersion(s),
-                    Publication = IntunePublisher.LastPublished(Path.Combine(dir, PackageLayout.IntuneDir))
+                    Publication = published,
+                    Origin = published ?? origin.Published,
+                    AwaitsPublication = published == null && origin.Publish
                 };
             }
             catch (Exception ex)

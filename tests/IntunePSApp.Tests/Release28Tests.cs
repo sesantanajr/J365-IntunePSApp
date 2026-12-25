@@ -35,6 +35,8 @@ internal sealed class IntuneGraphMock : IDisposable
     /// <summary>Answers "displayName eq '...'" with the apps of that name only, as Intune does (off: every app, as before 3.0.6).</summary>
     public bool FilterByName { get; set; }
     public bool RefuseRelationships { get; set; }
+    /// <summary>403 to a list of every app (a search by name still answers).</summary>
+    public bool RefuseWholeList { get; set; }
     /// <summary>What the line does to a request: an HTTP status answered instead of the tenant's, <see cref="Drop"/>,
     /// <see cref="DropAnswer"/>, <see cref="CutAnswer"/> or 0 (nothing). Receives the method, the path and how many requests of both came before.</summary>
     public Func<string, string, int, int> Interfere { get; set; }
@@ -46,6 +48,10 @@ internal sealed class IntuneGraphMock : IDisposable
     public const int CutAnswer = -3;
     /// <summary>What the tenant says of an app that was just created ("processing" until Intune has read it from the Store).</summary>
     public string PublishingState { get; set; } = "published";
+    /// <summary>The access token given out (a JWT when a test needs its claims).</summary>
+    public string AccessToken { get; set; } = "mock-access";
+    /// <summary>How many apps each page of a list has.</summary>
+    public int PageSize { get; set; } = int.MaxValue;
     /// <summary>How long each access token is said to last.</summary>
     public int TokenSeconds { get; set; } = 3600;
     /// <summary>How long the storage takes to accept a block, and the most blocks it received at the same time.</summary>
@@ -127,7 +133,7 @@ internal sealed class IntuneGraphMock : IDisposable
 
         if (path.EndsWith("/oauth2/v2.0/token"))
         {
-            Reply(ctx, 200, new JsonObject { ["token_type"] = "Bearer", ["access_token"] = "mock-access", ["refresh_token"] = "mock-refresh-2", ["expires_in"] = TokenSeconds }.ToJsonString());
+            Reply(ctx, 200, new JsonObject { ["token_type"] = "Bearer", ["access_token"] = AccessToken, ["refresh_token"] = "mock-refresh-2", ["expires_in"] = TokenSeconds }.ToJsonString());
             return;
         }
         // "Azure Storage": the signed upload address of the content, and the download of an exported report.
@@ -159,15 +165,16 @@ internal sealed class IntuneGraphMock : IDisposable
             return;
         }
         string auth = req.Headers["Authorization"] ?? "";
-        if (auth != "Bearer mock-access") { Reply(ctx, 401, Error("InvalidAuthenticationToken", "no token")); return; }
+        if (auth != "Bearer " + AccessToken) { Reply(ctx, 401, Error("InvalidAuthenticationToken", "no token")); return; }
 
         const string apps = "/beta/deviceAppManagement/mobileApps";
         const string reports = "/beta/deviceManagement/reports/";
         string method = req.HttpMethod;
-        if (path == apps && method == "GET")
+        if ((path == apps || path == apps + "/microsoft.graph.win32LobApp") && method == "GET")
         {
             var listed = Existing.AsEnumerable();
             int eq = query.IndexOf("displayName eq '", StringComparison.Ordinal);
+            if (RefuseWholeList && eq < 0) { Reply(ctx, 403, Error("Forbidden", "The list is refused.")); return; }
             if (FilterByName && eq >= 0)
             {
                 string rest = query.Substring(eq + "displayName eq '".Length);
@@ -180,7 +187,22 @@ internal sealed class IntuneGraphMock : IDisposable
                 }
                 listed = listed.Where(a => string.Equals((string)a["displayName"], name.ToString(), StringComparison.OrdinalIgnoreCase));
             }
-            Reply(ctx, 200, new JsonObject { ["value"] = new JsonArray(listed.Select(a => (JsonNode)a.DeepClone()).ToArray()) }.ToJsonString());
+            // Like Microsoft Graph: only the properties of $select, a page at a time.
+            var select = System.Text.RegularExpressions.Regex.Match(query, @"[?&]\$select=([^&]+)");
+            JsonNode Shown(JsonObject a)
+            {
+                var copy = (JsonObject)a.DeepClone();
+                if (select.Success)
+                    foreach (string other in copy.Select(p => p.Key).Except(select.Groups[1].Value.Split(',')).Where(k => k is not ("id" or "@odata.type")).ToList()) copy.Remove(other);
+                return copy;
+            }
+            var skip = System.Text.RegularExpressions.Regex.Match(query, @"[?&]\$skiptoken=(\d+)");
+            int from = skip.Success ? int.Parse(skip.Groups[1].Value) : 0;
+            var all = listed.ToList();
+            var answer = new JsonObject { ["value"] = new JsonArray(all.Skip(from).Take(PageSize).Select(Shown).ToArray()) };
+            if ((long)from + PageSize < all.Count)
+                answer["@odata.nextLink"] = Base + req.Url.AbsolutePath + System.Text.RegularExpressions.Regex.Replace(req.Url.Query, @"[&]\$skiptoken=\d+", "") + "&$skiptoken=" + (from + PageSize);
+            Reply(ctx, 200, answer.ToJsonString());
             return;
         }
         if (path == apps && method == "POST")
@@ -354,9 +376,9 @@ public class Release28Tests
     }
 
     /// <summary>Publish-ToIntune.ps1 in Windows PowerShell 5.1, as the application runs it (no window, the session handed over).</summary>
-    internal static (int ExitCode, string Output, PublishResult Result) Publish(string script, IntuneGraphMock mock, string arguments, string powerShell = null)
+    internal static (int ExitCode, string Output, PublishResult Result) Publish(string script, IntuneGraphMock mock, string arguments, string powerShell = null, string tenant = Tenant)
     {
-        var psi = ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -TenantId {Tenant} -ClientId {Client} -Force -GraphUrl \"{mock.Base}\" -LoginUrl \"{mock.Base}/login\" {arguments}");
+        var psi = ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -TenantId {tenant} -ClientId {Client} -Force -GraphUrl \"{mock.Base}\" -LoginUrl \"{mock.Base}/login\" {arguments}");
         if (powerShell != null) psi.FileName = powerShell;
         psi.Environment["J365_GRAPH_REFRESH_TOKEN"] = "mock-refresh";
         var run = ToolsService.RunPowerShell(psi, 180000);
@@ -419,7 +441,9 @@ public class Release28Tests
         Assert.True(r.SupersedenceFailed);
         Assert.Contains("too many nodes", r.Supersedence);
         Assert.Single(mock.Requests("GET", "/mobileApps/1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83"));
-        Assert.Empty(mock.Requests("GET", "$filter="));
+        // The one list by name is made right before the creation, to know afterwards which app is its own (3.2.0).
+        Assert.Single(mock.Requests("GET", "$filter="));
+        Assert.True(mock.Calls.FindIndex(c => c.Path.Contains("$filter=")) == mock.Calls.FindIndex(c => c.Method == "POST" && c.Path.EndsWith("/mobileApps")) - 1);
         // The complete app stays.
         Assert.Empty(mock.Requests("DELETE", "/mobileApps/"));
         Assert.Contains("Properties > Supersedence", output);

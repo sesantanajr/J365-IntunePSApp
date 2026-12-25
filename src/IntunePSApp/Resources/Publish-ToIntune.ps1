@@ -194,13 +194,18 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $resultPath = Join-Path $here 'publish-result.json'
 $script:Token = $null
 $script:CreatedAppId = $null
-# True while it is not known whether Intune made the change of an app (its answer was lost).
-$script:Unsure = $false
+# An answer of the last request to Microsoft Graph was lost, or was an error of the service: what was asked may be done.
+$script:AnswerLost = $false
+$Interrupted = 'The publication was interrupted before it finished.'
 $script:Result = [ordered]@{
-    schema = 2; status = 'failed'; action = ''; appId = ''; displayName = ''; appVersion = ''; tenantId = ''
+    schema = 2; status = 'failed'; action = ''; appId = ''; displayName = ''; appVersion = ''; tenantId = ''; tenantGuid = ''
     portalUrl = ''; assignment = ''; error = ''; utc = ''
     # A new app that supersedes an earlier version: that app, the type (update or replace), and a failure of the link.
     supersededAppId = ''; supersededName = ''; supersededVersion = ''; supersedenceType = ''; supersedence = ''
+    # created or updated: Intune did not say whether it did that. True while the last steps run: nothing stops them any more.
+    unsure = ''; finishing = $false
+    # What the package asked for: a value that is another one in Intune by the next update was changed there.
+    package = $null
     # In the result of a publication that did not go through: the last one of this package that did.
     published = $null
 }
@@ -225,10 +230,19 @@ function Save-Result([string]$Status, [string]$ErrorText)
     $script:Result.utc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     try
     {
-        $json = [pscustomobject]$script:Result | ConvertTo-Json -Depth 4
+        $json = [pscustomobject]$script:Result | ConvertTo-Json -Depth 6
         [System.IO.File]::WriteAllText($resultPath, $json, (New-Object System.Text.UTF8Encoding($false)))
     }
     catch { Write-Note ('The result file could not be written: ' + $_.Exception.Message) }
+}
+
+# The app of this publication. One that this run created is removed when it does not end.
+function Set-ResultApp([string]$Action, [string]$Id)
+{
+    $script:Result.action = $Action
+    $script:Result.appId = $Id
+    $script:Result.portalUrl = 'https://intune.microsoft.com/#view/Microsoft_Intune_Apps/SettingsMenu/~/0/appId/' + $Id
+    if ($Action -eq 'created') { $script:CreatedAppId = $Id }
 }
 
 # Stops at a safe point when J365 IntunePSApp asked to cancel: the catch block then removes an app created by this run.
@@ -281,35 +295,121 @@ function Get-J365VersionKey([string]$Version)
     return ($key + [regex]::Replace($rest, '[0-9]+', { param($d) $d.Value.TrimStart('0').PadLeft(18, '0') }))
 }
 
-# "7-Zip" (25.01), or "7-Zip 25.01" when the name already carries the version (apps made before 2.5).
+# Every item of a list of Microsoft Graph, page after page.
+function Get-GraphList([string]$Path)
+{
+    $base = $GraphUrl.TrimEnd('/') + '/beta'
+    $items = @()
+    for ($page = 0; $Path -and $page -lt 100; $page++)
+    {
+        $data = Invoke-Graph -Method 'GET' -Path $Path
+        $items += @($data.value | Where-Object { $_ })
+        $next = [string]$data.'@odata.nextLink'
+        $Path = if ($next.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) { $next.Substring($base.Length) } else { '' }
+    }
+    return $items
+}
+
+# The Win32 apps of the tenant with this name.
+function Find-AppsNamed([string]$Name)
+{
+    $filter = "isof('microsoft.graph.win32LobApp') and displayName eq '" + $Name.Replace("'", "''") + "'"
+    return (Get-GraphList ('/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString($filter)))
+}
+
 function Find-AppsWithMark([string]$Line)
 {
     # The Win32 apps of the tenant whose notes name the same package mark (the line "J365 package mark: ...", written since
-    # 3.0.6): the same product under another name. Uses OData type-cast with $select first to reduce Graph bandwidth by ~90%,
-    # falling back seamlessly to isof() if a proxy or national cloud rejects the cast.
-    $found = @()
-    $base = $GraphUrl.TrimEnd('/') + '/beta'
-    $path = '/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=id,displayName,displayVersion,notes,createdDateTime&$top=999'
-    $usedFallback = $false
-    for ($page = 0; $path -and $page -lt 100; $page++)
+    # 3.0.6): the same product under another name. The OData type-cast with $select makes the answer about 90% smaller; a
+    # proxy or a national cloud that rejects it gets isof().
+    $select = 'id,displayName,displayVersion,notes,createdDateTime,allowedArchitectures,applicableArchitectures,installExperience,supersededAppCount,supersedingAppCount'
+    try { $all = @(Get-GraphList ('/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=' + $select + '&$top=999')) }
+    catch
     {
-        try { $data = Invoke-Graph -Method 'GET' -Path $path }
-        catch
-        {
-            if ($page -eq 0 -and -not $usedFallback)
-            {
-                $usedFallback = $true
-                $path = '/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString("isof('microsoft.graph.win32LobApp')") + '&$top=999'
-                $data = Invoke-Graph -Method 'GET' -Path $path
-            }
-            else { throw }
-        }
-        $found += @($data.value | Where-Object { @(([string]$_.notes) -split "`n" | ForEach-Object { $_.Trim() }) -contains $Line })
-        $next = [string]$data.'@odata.nextLink'
-        $path = if ($next -and $next.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) { $next.Substring($base.Length) } else { $null }
+        if ($_.Exception.Message -eq $CancelledMessage) { throw }
+        $all = @(Get-GraphList ('/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString("isof('microsoft.graph.win32LobApp')") + '&$top=999'))
     }
-    return $found
+    return ($all | Where-Object { @(([string]$_.notes) -split "`n" | ForEach-Object { $_.Trim() }) -contains $Line })
 }
+
+# The architectures an app is offered to, as a list; an app made by hand may have them in the older property, or in none.
+function Get-Architectures($App)
+{
+    foreach ($field in 'allowedArchitectures', 'applicableArchitectures')
+    {
+        $list = @(([string]$App.$field) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'none' })
+        if ($list.Count -gt 0) { return $list }
+    }
+}
+
+# True for an app of the devices and of the kind of user (the computer, or who is signed in) this package is for. The x64 and
+# the ARM64 packages of a product have the same name and the same mark, and one never takes the place of the other. An app
+# that does not say its devices may be for these.
+function Test-SameTarget($App)
+{
+    $account = [string]$App.installExperience.runAsAccount
+    if ($account -and $account -ne $experience) { return $false }
+    $theirs = @(Get-Architectures $App)
+    if ($theirs.Count -eq 0 -or $theirs -contains 'neutral') { return $true }
+    # An app for x64 devices can also be offered to ARM64 ones: an ARM64 package would leave the first without it.
+    if ($allowedArchitectures -eq 'arm64') { return @($theirs | Where-Object { $_ -ne 'arm64' }).Count -eq 0 }
+    return @($allowedArchitectures -split ',' | Where-Object { $theirs -contains $_ }).Count -gt 0
+}
+
+# "7-Zip" 25.01 (arm64, system): an app with the devices and the account it is for.
+function Get-TargetLabel($App)
+{
+    return ((Get-AppLabel $App) + ' (' + ((@(((Get-Architectures $App) -join ','), [string]$App.installExperience.runAsAccount) | Where-Object { $_ }) -join ', ') + ')')
+}
+
+# What this computer last published to an app, as the package asked for it. Looked for in this package, in the one it was
+# made from, and in the packages next to it.
+function Get-LastSent([string]$Id)
+{
+    $sent = $null
+    $when = [datetime]::MinValue
+    $files = @($resultPath, (Join-Path $here 'publish-origin.json'))
+    # Only in the folder of a package: a copy of this one somewhere else has no packages next to it.
+    $package = Split-Path -Parent $here
+    if ($package -and [System.IO.File]::Exists((Join-Path $package 'project.json')))
+    {
+        try { $files += @(Get-ChildItem -LiteralPath (Split-Path -Parent $package) -Directory | ForEach-Object { Join-Path $_.FullName 'Intune\publish-result.json' }) } catch { }
+    }
+    foreach ($file in $files)
+    {
+        try
+        {
+            if (-not [System.IO.File]::Exists($file)) { continue }
+            $result = [System.IO.File]::ReadAllText($file) | ConvertFrom-Json
+            foreach ($publication in $result, $result.published)
+            {
+                if (-not $publication -or $publication.status -ne 'published' -or [string]$publication.appId -ne $Id) { continue }
+                $utc = ([datetime]$publication.utc).ToUniversalTime()
+                if ($utc -le $when) { continue }
+                $values = $publication.package
+                # The results of versions before 3.2 do not have it: the metadata of that package says the same.
+                if (-not $values -and $file -notlike '*publish-origin.json') { $values = [System.IO.File]::ReadAllText((Join-Path (Split-Path -Parent $file) 'intune-app.json')) | ConvertFrom-Json }
+                if ($values) { $sent = $values; $when = $utc }
+            }
+        }
+        catch { }
+    }
+    return $sent
+}
+
+# True for a setting that is to stay as it is in Intune. When it is known what the last package asked for: it was changed in
+# the admin center since, and this package asks for nothing new. When it is not: this package leaves it at the default.
+function Test-Kept([string]$There, [string]$Asked, [string]$Default, [string]$Before)
+{
+    if (-not $There -or $There -eq $Asked) { return $false }
+    if ($Before) { return ($There -ne $Before -and ($Asked -eq $Before -or $Asked -eq $Default)) }
+    return ($Asked -eq $Default)
+}
+
+# Intune may give a text back with other line ends.
+function Test-SameText([string]$Left, [string]$Right) { return ($Left.Replace("`r`n", "`n").Trim() -ceq $Right.Replace("`r`n", "`n").Trim()) }
+
+function Test-Signed([string]$Base64) { return [System.Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($Base64)).Contains('# SIG # Begin signature block') }
 
 function Test-OwnRequirement($Rule)
 {
@@ -321,6 +421,7 @@ function Test-OwnRequirement($Rule)
     catch { return $false }
 }
 
+# "7-Zip" (25.01), or "7-Zip 25.01" when the name already carries the version (apps made before 2.5).
 function Get-AppLabel($App)
 {
     $name = [string]$App.displayName
@@ -414,9 +515,25 @@ function Set-Token($Response)
     $script:Token = @{
         AccessToken  = [string]$Response.access_token
         RefreshToken = [string]$Response.refresh_token
-        ExpiresAt    = (Get-Date).AddSeconds([int]$Response.expires_in)
+        ExpiresAt    = [datetime]::UtcNow.AddSeconds([int]$Response.expires_in)
         RenewAfter   = [datetime]::MinValue
     }
+}
+
+# The id of the tenant that was signed in to: the domain that was typed says nothing to a connection made with the id.
+function Get-TenantGuid
+{
+    $guid = '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$'
+    if ($TenantId -match $guid) { return $TenantId }
+    try
+    {
+        $claims = ($script:Token.AccessToken -split '\.')[1].Replace('-', '+').Replace('_', '/')
+        $claims = $claims.PadRight($claims.Length + (4 - $claims.Length % 4) % 4, '=')
+        $id = [string]([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($claims)) | ConvertFrom-Json).tid
+        if ($id -match $guid) { return $id }
+    }
+    catch { }
+    return ''
 }
 
 # -Once: a renewal made before it is needed is not insisted on (the current access still works and the next request asks again).
@@ -482,15 +599,15 @@ function Connect-WithBrowser
         Write-Note 'A browser window opens for the sign-in. This script waits up to 5 minutes.'
         Start-Process $authorize
 
-        $deadline = (Get-Date).AddMinutes(5)
+        $deadline = [datetime]::UtcNow.AddMinutes(5)
         $answer = $null
-        while ((Get-Date) -lt $deadline)
+        while ([datetime]::UtcNow -lt $deadline)
         {
             $pending = $listener.BeginGetContext($null, $null)
             while (-not $pending.AsyncWaitHandle.WaitOne(1000))
             {
                 Assert-NotCancelled
-                if ((Get-Date) -ge $deadline) { throw 'The sign-in was not completed within 5 minutes (was the browser window closed?).' }
+                if ([datetime]::UtcNow -ge $deadline) { throw 'The sign-in was not completed within 5 minutes (was the browser window closed?).' }
             }
             $context = $listener.EndGetContext($pending)
             $qs = $context.Request.QueryString
@@ -540,8 +657,8 @@ function Connect-WithDeviceCode
     Write-Host ('  ' + $data.message) -ForegroundColor White
     Write-Host ''
     $interval = [Math]::Max(1, [int]$data.interval)
-    $deadline = (Get-Date).AddSeconds([int]$data.expires_in)
-    while ((Get-Date) -lt $deadline)
+    $deadline = [datetime]::UtcNow.AddSeconds([int]$data.expires_in)
+    while ([datetime]::UtcNow -lt $deadline)
     {
         Wait-Seconds $interval
         $token = Invoke-TokenRequest @{ grant_type = 'urn:ietf:params:oauth:grant-type:device_code'; client_id = $ClientId; device_code = $data.device_code } -AllowPending
@@ -625,8 +742,8 @@ function Connect-WithCertificate([switch]$Once)
 function Get-AccessToken
 {
     if (-not $script:Token) { throw 'Not signed in.' }
-    $left = ($script:Token.ExpiresAt - (Get-Date)).TotalSeconds
-    if ($left -lt 300 -and ($left -le 60 -or (Get-Date) -ge $script:Token.RenewAfter))
+    $left = ($script:Token.ExpiresAt - [datetime]::UtcNow).TotalSeconds
+    if ($left -lt 300 -and ($left -le 60 -or [datetime]::UtcNow -ge $script:Token.RenewAfter))
     {
         $early = $left -gt 60
         try
@@ -639,7 +756,7 @@ function Get-AccessToken
         catch
         {
             if (-not $early) { throw }
-            $script:Token.RenewAfter = (Get-Date).AddSeconds(20)
+            $script:Token.RenewAfter = [datetime]::UtcNow.AddSeconds(20)
             Write-Note ('The sign-in was not renewed yet, the current one still works: ' + $_.Exception.Message)
         }
     }
@@ -656,6 +773,7 @@ function Invoke-Graph
     # time-out may come after Intune created it, and a second request would create a second app.
     param([string]$Method, [string]$Path, $Body, [switch]$NoRetry, [switch]$Repeatable)
 
+    $script:AnswerLost = $false
     $again = -not $NoRetry -and ($Method -ne 'POST' -or $Repeatable)
     $url = $GraphUrl.TrimEnd('/') + '/beta' + $Path
     $bytes = $null
@@ -667,6 +785,7 @@ function Invoke-Graph
         catch
         {
             # No answer at all (network, proxy, time-out).
+            $script:AnswerLost = $true
             if (-not $again -or $attempt -ge 6) { throw }
             Write-Note ($_.Exception.Message + ' - trying again in ' + (5 * $attempt) + ' s...')
             Wait-Seconds (5 * $attempt)
@@ -675,8 +794,10 @@ function Invoke-Graph
         if ($answer.Status -ge 200 -and $answer.Status -lt 300)
         {
             if ([string]::IsNullOrWhiteSpace($answer.Text)) { return $null }
-            return ($answer.Text | ConvertFrom-Json)
+            # An answer that arrives cut says nothing of what was done.
+            try { return ($answer.Text | ConvertFrom-Json) } catch { $script:AnswerLost = $true; throw }
         }
+        if ($answer.Status -ge 500) { $script:AnswerLost = $true }
         # Throttling and temporary service errors are retried, as Microsoft Graph asks (what can be repeated, also after a 500).
         $retry = ($answer.Status -eq 429) -or (-not $NoRetry -and @(502, 503, 504) -contains $answer.Status) -or ($again -and $answer.Status -eq 500)
         if ($retry -and $attempt -lt 6)
@@ -726,8 +847,8 @@ function Invoke-Graph
 # Waits until Intune finishes a step of the content file (uploadState ends with Success).
 function Wait-FileState([string]$FilePath, [string]$Stage, [int]$Minutes)
 {
-    $deadline = (Get-Date).AddMinutes($Minutes)
-    while ((Get-Date) -lt $deadline)
+    $deadline = [datetime]::UtcNow.AddMinutes($Minutes)
+    while ([datetime]::UtcNow -lt $deadline)
     {
         Assert-NotCancelled
         $file = Invoke-Graph -Method 'GET' -Path $FilePath
@@ -756,12 +877,12 @@ function Wait-Published([string]$Id)
 # 7 minutes old, and at once after Azure Storage refused it.
 function Update-UploadAddress([switch]$Force)
 {
-    if (-not $Force -and ((Get-Date) - $script:SasIssued).TotalMinutes -lt 7) { return }
+    if (-not $Force -and ([datetime]::UtcNow - $script:SasIssued).TotalMinutes -lt 7) { return }
     $null = Invoke-Graph -Method 'POST' -Path ($script:FilePath + '/renewUpload') -Body @{} -Repeatable
     $renewed = Wait-FileState -FilePath $script:FilePath -Stage 'azureStorageUriRenewal' -Minutes 10
     if ([string]::IsNullOrWhiteSpace([string]$renewed.azureStorageUri)) { throw 'Intune did not return an upload address (azureStorageUri).' }
     $script:SasUri = [string]$renewed.azureStorageUri
-    $script:SasIssued = Get-Date
+    $script:SasIssued = [datetime]::UtcNow
 }
 
 # One PUT to Azure Storage. A dropped network or a busy service is asked again: up to 8 attempts, 5 to 30 s apart (or
@@ -846,21 +967,28 @@ function Complete-Upload([string]$FilePath, $Body)
     }
 }
 
-# The one change that makes the new content (and, on an update, the new settings) active. When Intune does not answer it,
-# the app itself says whether the change was made.
+# The one change that makes the new content (and, on an update, the new settings) active.
 function Set-App([string]$Id, $Body, [string]$VersionId)
 {
     $path = '/deviceAppManagement/mobileApps/' + $Id
-    try { $null = Invoke-Graph -Method 'PATCH' -Path $path -Body $Body; return }
+    # Until there is an answer, nobody knows: also when the computer is turned off now.
+    if ($script:Result.action -eq 'updated') { $script:Result.unsure = 'updated' }
+    Save-Result 'failed' $Interrupted
+    $failure = ''
+    try { $null = Invoke-Graph -Method 'PATCH' -Path $path -Body $Body }
     catch
     {
-        if ($_.Exception.Message -match 'answered HTTP 4\d\d') { throw }
         $failure = $_.Exception.Message
+        # A refusal of the only request that was sent changed nothing. After an answer that was lost, the refusal may be of the
+        # request sent again, and only the app itself says whether the first one was done.
+        if ($script:AnswerLost)
+        {
+            try { $there = Invoke-Graph -Method 'GET' -Path $path } catch { throw $failure }
+            if ([string]$there.committedContentVersion -eq $VersionId) { $failure = '' }
+        }
     }
-    $script:Unsure = $true
-    $made = ([string](Invoke-Graph -Method 'GET' -Path $path).committedContentVersion -eq $VersionId)
-    $script:Unsure = $false
-    if (-not $made) { throw $failure }
+    $script:Result.unsure = ''
+    if ($failure) { throw $failure }
 }
 
 # The order of two versions, as the package and the application compare them: below 0, 0 or above 0. A version without a
@@ -922,6 +1050,13 @@ try
     }
     $script:Result.displayName = [string]$app.displayName
     $script:Result.appVersion = [string]$app.appVersion
+
+    # ------------------------------------------------------------ options that say nothing by themselves
+    # Left out without a word, each of them would publish something else: to every device instead of those of a filter, or over
+    # an app when a new one was asked for.
+    if ($AppId -and @('CreateNew', 'Fail') -contains $IfExists) { throw ('-AppId is the app to update or to supersede, and -IfExists ' + $IfExists + ' does neither: use -IfExists Update or Supersede, or remove -AppId.') }
+    if ($PSBoundParameters.ContainsKey('SupersedenceType') -and @('Supersede', 'Ask') -notcontains $IfExists) { throw '-SupersedenceType belongs to -IfExists Supersede.' }
+    if ($PSBoundParameters.ContainsKey('FilterMode') -and -not $FilterId) { throw '-FilterMode needs -FilterId, the ID of the assignment filter: without it, every device of the assignment gets the app.' }
 
     $intuneWin = Join-Path $here $app.intuneWinFile
     $detection = Join-Path $here $app.detectionScript
@@ -1115,6 +1250,7 @@ try
         $appSession = $null
     }
     elseif ($DeviceCode) { Connect-WithDeviceCode } else { Connect-WithBrowser }
+    $script:Result.tenantGuid = Get-TenantGuid
     if ($CertificateThumbprint) { Write-Ok ('Connected to ' + $TenantId + ' as the application (certificate of this computer)') }
     else { Write-Ok ('Signed in to ' + $TenantId) }
 
@@ -1145,9 +1281,8 @@ try
     }
     else {
     Write-Step 'Looking for an app with the same name...'
-    $filter = "isof('microsoft.graph.win32LobApp') and displayName eq '" + ([string]$app.displayName).Replace("'", "''") + "'"
-    $found = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString($filter))
-    $existing = @($found.value)
+    $found = @(Find-AppsNamed ([string]$app.displayName))
+    $existing = @($found | Where-Object { Test-SameTarget $_ })
     $targetId = $null
     # No app of this name: an app of the same product under another name (same package mark) is the same question. Two apps
     # installing one product on the same devices compete for Windows Installer and satisfy each other's detection.
@@ -1157,10 +1292,24 @@ try
     {
         try
         {
-            $existing = @(Find-AppsWithMark $markLine)
+            $marked = @(Find-AppsWithMark $markLine | Where-Object { @($found | ForEach-Object { [string]$_.id }) -notcontains [string]$_.id })
+            $existing = @($marked | Where-Object { Test-SameTarget $_ })
             $sameProduct = $existing.Count -gt 0
+            $found += $marked
         }
-        catch { Write-Note ('Could not look for apps of the same product: ' + $_.Exception.Message) }
+        catch
+        {
+            if ($_.Exception.Message -eq $CancelledMessage) { throw }
+            # Without the list, a second app of the product could be created: only who asked for a new one gets it.
+            if ($IfExists -ne 'CreateNew' -and ($Force -or $IfExists -ne 'Ask')) { throw ('The apps of Intune could not be listed, to know whether this product is already there under another name. Nothing was created. ' + $_.Exception.Message) }
+            Write-Note ('Could not look for apps of the same product: ' + $_.Exception.Message)
+        }
+    }
+    if ($existing.Count -eq 0 -and $found.Count -gt 0)
+    {
+        $others = ($found | ForEach-Object { Get-TargetLabel $_ }) -join ', '
+        if ($IfExists -eq 'Fail' -and @($found | Where-Object { [string]$_.displayName -eq [string]$app.displayName }).Count -gt 0) { throw ('An app named "' + $app.displayName + '" already exists, for other devices or for another kind of user: ' + $others + '. Use -IfExists CreateNew.') }
+        Write-Note ('This product is in Intune for other devices or for another kind of user, and that app is left as it is: ' + $others + '.')
     }
     if ($existing.Count -gt 0)
     {
@@ -1218,7 +1367,7 @@ try
     }
     else
     {
-        Write-Ok 'No app with this name yet.'
+        if ($found.Count -eq 0) { Write-Ok 'No app with this name yet.' }
         if ($IfExists -eq 'Supersede') { Write-Note 'There is no earlier version to supersede: the app is created without supersedence.' }
     }
     }
@@ -1309,48 +1458,132 @@ try
     }
     if ([string]$app.privacyInformationUrl -match '^https?://') { $body['privacyInformationUrl'] = [string]$app.privacyInformationUrl }
     if ($icon) { $body['largeIcon'] = [ordered]@{ type = 'image/png'; value = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($icon)) } }
-    elseif ($targetId)
-    {
-        # Without an icon in the package, the update keeps the icon of the app: a change without largeIcon removes it.
-        try
-        {
-            $kept = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '?$select=largeIcon')
-            if ($kept.largeIcon -and $kept.largeIcon.value) { $body['largeIcon'] = [ordered]@{ type = [string]$kept.largeIcon.type; value = [string]$kept.largeIcon.value } }
-        }
-        catch { Write-Note ('The icon of the app could not be read: ' + $_.Exception.Message) }
-    }
+
+    # What the package asks for, so the next update knows what was changed in the admin center since.
+    $script:Result.package = [ordered]@{ displayName = [string]$app.displayName; description = $description; publisher = $publisher; extraSuccessCodes = $extraReturnCodes }
+    foreach ($field in 'developer', 'owner', 'informationUrl', 'privacyInformationUrl', 'restartBehavior', 'minimumSupportedWindowsRelease') { $script:Result.package[$field] = [string]$app.$field }
+
     if ($targetId)
     {
-        # An app made in the admin center can be installed or removed by a script, which wins over the command lines: it is
-        # detached, or the devices would keep running it instead of this package.
+        # What was chosen for the app in the admin center stays, unless this package asks for something else. Without knowing
+        # what is there, the change would undo it: nothing is sent.
         try
         {
             $whole = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + $targetId)
-            foreach ($scriptField in 'activeInstallScript', 'activeUninstallScript')
+            # Without an icon in the package, the update keeps the icon of the app: a change without largeIcon removes it.
+            if (-not $icon)
             {
-                if ($null -eq $whole.$scriptField) { continue }
-                $body[$scriptField] = $null
-                Write-Note ('The app has an ' + $(if ($scriptField -eq 'activeInstallScript') { 'install' } else { 'uninstall' }) + ' script of its own, used instead of the command line: it is replaced by the command of this package.')
-            }
-            # The requirements added in the admin center stay; only the one of an earlier package gives way.
-            $known = @($whole.requirementRules | Where-Object { $_ })
-            $others = @($known | Where-Object { -not (Test-OwnRequirement $_) })
-            if ($requirement -or $others.Count -lt $known.Count) { $body['requirementRules'] = @($others + $requirementRules) }
-            if (-not $requirement -and $others.Count -lt $known.Count) { Write-Note 'The app was installed only where the application was already installed. This package does not ask for that: from now on every device of the assignments gets it.' }
-            # What this package leaves at the default is not taken from the app.
-            if (-not $minimumDisk -and [int]$whole.minimumFreeDiskSpaceInMB -gt 0) { Write-Note ('The app still asks for ' + [int]$whole.minimumFreeDiskSpaceInMB + ' MB of free disk space.') }
-            if ($maximumMinutes -eq 60 -and [int]$whole.installExperience.maxRunTimeInMinutes -gt 60)
-            {
-                $maximumMinutes = [int]$whole.installExperience.maxRunTimeInMinutes
-                $body['installExperience']['maxRunTimeInMinutes'] = $maximumMinutes
-                Write-Note ('The app keeps its ' + $maximumMinutes + ' minutes for the installation.')
+                $there = (Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '?$select=largeIcon')).largeIcon
+                if ($there -and $there.value) { $body['largeIcon'] = [ordered]@{ type = [string]$there.type; value = [string]$there.value } }
             }
         }
         catch
         {
-            # Sent without knowing them, the requirement of this package would erase those of the app.
-            if ($requirement) { throw ('The requirements of the app could not be read, so nothing was changed: ' + $_.Exception.Message) }
-            Write-Note ('The settings of the app could not be read: ' + $_.Exception.Message)
+            if ($_.Exception.Message -eq $CancelledMessage) { throw }
+            throw ('The settings of the app could not be read, so nothing was changed: ' + $_.Exception.Message)
+        }
+        $sent = Get-LastSent $targetId
+        $kept = @()
+
+        # Its texts. The name of an earlier version ("7-Zip 24.09") was not chosen by anyone.
+        $texts = [ordered]@{ displayName = 'name'; description = 'description'; publisher = 'publisher'; developer = 'developer'; owner = 'owner'; informationUrl = 'information URL'; privacyInformationUrl = 'privacy URL' }
+        $replaced = @()
+        foreach ($field in $texts.Keys)
+        {
+            $there = [string]$whole.$field
+            if (-not $body.Contains($field) -or (Test-SameText $there $body[$field])) { continue }
+            $versioned = $field -eq 'displayName' -and $whole.displayVersion -and $there.EndsWith([string]$whole.displayVersion)
+            if ($sent -and $sent.$field -and -not (Test-SameText $there ([string]$sent.$field)) -and -not $versioned)
+            {
+                if ($there) { $body[$field] = $there } else { $body.Remove($field) }
+                $kept += $texts[$field]
+            }
+            elseif ($field -eq 'displayName') { Write-Note ('The app "' + $there + '" is renamed to "' + $body[$field] + '".') }
+            elseif ($there -and -not $sent) { $replaced += $texts[$field] }
+        }
+        $script:Result.displayName = [string]$body['displayName']
+        if ($replaced.Count -gt 0) { Write-Note ('Replaced by what this package says: ' + ($replaced -join ', ') + '.') }
+        $added = @(([string]$whole.notes) -split "`n" | ForEach-Object { $_.TrimEnd() } | Where-Object { $_ -notmatch '^\s*(Packaged with|J365 package mark:)' }) -join "`n"
+        if ($added.Trim())
+        {
+            $body['notes'] = ([string]$body['notes'] + "`n" + $added.Trim()).Trim()
+            $kept += 'the lines added to its notes'
+        }
+
+        # Its requirements and how it is installed.
+        $there = [string]$whole.minimumSupportedWindowsRelease
+        if (Test-Kept $there $minimumRelease '1607' $releases[[string]$sent.minimumSupportedWindowsRelease])
+        {
+            $body['minimumSupportedWindowsRelease'] = $there
+            $kept += 'minimum Windows (' + $there + ')'
+        }
+        $there = [string]$whole.installExperience.deviceRestartBehavior
+        if (Test-Kept $there $restart 'basedOnReturnCode' ([string]$sent.restartBehavior))
+        {
+            $restart = $there
+            $body['installExperience']['deviceRestartBehavior'] = $restart
+            $kept += 'device restart (' + $restart + ')'
+        }
+        if ($maximumMinutes -eq 60 -and [int]$whole.installExperience.maxRunTimeInMinutes -gt 60)
+        {
+            $maximumMinutes = [int]$whole.installExperience.maxRunTimeInMinutes
+            $body['installExperience']['maxRunTimeInMinutes'] = $maximumMinutes
+            $kept += $maximumMinutes.ToString() + ' minutes for the installation'
+        }
+        # No package is for x64 and ARM64 at once: only the admin center offers an x64 application to the devices that emulate it.
+        $there = @(Get-Architectures $whole)
+        if ($there.Count -gt 1 -and $there -contains 'arm64' -and $allowedArchitectures -ne 'arm64')
+        {
+            $body['allowedArchitectures'] = $allowedArchitectures + ',arm64'
+            $kept += 'ARM64 devices'
+        }
+        if ($whole.allowAvailableUninstall -eq $false -and $body['allowAvailableUninstall'])
+        {
+            $body['allowAvailableUninstall'] = $false
+            $kept += 'no uninstallation from the Company Portal'
+        }
+        # The return codes of an app made some other way belong to its own commands.
+        if (([string]$whole.notes).StartsWith('Packaged with'))
+        {
+            $asked = @($sent.extraSuccessCodes | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ })
+            foreach ($code in @($whole.returnCodes | Where-Object { $_ -and $_.type }))
+            {
+                $number = [int]$code.returnCode
+                if ($extraReturnCodes -contains $number) { continue }
+                $standard = $body['returnCodes'] | Where-Object { $_.returnCode -eq $number } | Select-Object -First 1
+                if ($standard)
+                {
+                    if ($standard.type -eq [string]$code.type) { continue }
+                    $standard.type = [string]$code.type
+                }
+                # Of an earlier package, and this one does not have it any more.
+                elseif ($asked -contains $number -and $code.type -eq 'success') { continue }
+                else { $body['returnCodes'] += @{ returnCode = $number; type = [string]$code.type } }
+                $kept += 'return code ' + $number + ' (' + $code.type + ')'
+            }
+        }
+        # Required for a script without a signature, no device would detect the application.
+        if (-not $EnforceSignatureCheck -and @($whole.detectionRules | Where-Object { $_.enforceSignatureCheck }).Count -gt 0)
+        {
+            foreach ($rule in @($body['detectionRules']) + $requirementRules) { $rule.enforceSignatureCheck = (Test-Signed $rule.scriptContent) }
+            if ($body['detectionRules'][0].enforceSignatureCheck) { $kept += 'signature check of the detection script' }
+            else { Write-Note 'The app required a signed detection script, and the detection script of this package is not signed: the check is turned off.' }
+        }
+        # The requirements added in the admin center stay; only the one of an earlier package gives way.
+        $known = @($whole.requirementRules | Where-Object { $_ })
+        $others = @($known | Where-Object { -not (Test-OwnRequirement $_) })
+        if ($requirement -or $others.Count -lt $known.Count) { $body['requirementRules'] = @($others + $requirementRules) }
+        if (-not $requirement -and $others.Count -lt $known.Count) { Write-Note 'The app was installed only where the application was already installed. This package does not ask for that: from now on every device of the assignments gets it.' }
+        if (-not $minimumDisk -and [int]$whole.minimumFreeDiskSpaceInMB -gt 0) { $kept += ([int]$whole.minimumFreeDiskSpaceInMB).ToString() + ' MB of free disk space' }
+        if ($kept.Count -gt 0) { Write-Note ('Kept as it is in the Intune admin center: ' + ($kept -join ', ') + '.') }
+
+        # An app made in the admin center can be installed or removed by a script, which wins over the command lines: it is
+        # detached, or the devices would keep running it instead of this package.
+        foreach ($scriptField in 'activeInstallScript', 'activeUninstallScript')
+        {
+            if ($null -eq $whole.$scriptField) { continue }
+            $body[$scriptField] = $null
+            Write-Note ('The app has an ' + $(if ($scriptField -eq 'activeInstallScript') { 'install' } else { 'uninstall' }) + ' script of its own, used instead of the command line: it is replaced by the command of this package.')
         }
     }
 
@@ -1360,40 +1593,45 @@ try
         # The existing app is not touched yet: the new content is uploaded and committed first, then one change switches
         # settings, detection and content together. A failure or a cancel before that leaves the app as it was.
         Write-Step 'Preparing the new version of the existing app...'
-        $script:Result.action = 'updated'
+        Set-ResultApp 'updated' $targetId
     }
     else
     {
         Write-Step 'Creating the app...'
-        $createStarted = (Get-Date).ToUniversalTime().AddMinutes(-2)
+        # The apps of this name before the creation: if its answer is lost, none of them is the one it made.
+        $before = @(Find-AppsNamed ([string]$app.displayName) | ForEach-Object { [string]$_.id })
         try { $created = Invoke-Graph -Method 'POST' -Path '/deviceAppManagement/mobileApps' -Body $body -NoRetry }
         catch
         {
-            # A time-out, or an answer that arrives cut, can come after Intune created the app: one of this name created
-            # during this run is removed below. A refusal (4xx) created nothing, and an app of the same name made meanwhile
-            # by someone else is not touched.
-            if ($_.Exception.Message -notmatch 'answered HTTP 4\d\d' -and $_.Exception.Message -ne $CancelledMessage) {
-            try
+            $failure = $_.Exception.Message
+            # A time-out, or an answer that arrives cut, can come after Intune created the app: it is removed below. It is the
+            # one app of this name that was not there before and has no content; any other is of someone else. A refusal (4xx)
+            # created nothing.
+            if ($script:AnswerLost -and $failure -ne $CancelledMessage)
             {
-                $filter = "isof('microsoft.graph.win32LobApp') and displayName eq '" + ([string]$app.displayName).Replace("'", "''") + "'"
-                $recent = @((Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps?$filter=' + [uri]::EscapeDataString($filter))).value |
-                    Where-Object { $_.createdDateTime -and ([datetime]$_.createdDateTime).ToUniversalTime() -ge $createStarted })
-                if ($recent.Count -eq 1) { $script:CreatedAppId = [string]$recent[0].id }
+                $script:Result.unsure = 'created'
+                try
+                {
+                    for ($look = 1; $look -le 3; $look++)
+                    {
+                        if ($look -gt 1) { Start-Sleep -Seconds 4 }
+                        $made = @(Find-AppsNamed ([string]$app.displayName) | Where-Object { $before -notcontains [string]$_.id -and -not $_.committedContentVersion })
+                        if ($made.Count -gt 0) { break }
+                    }
+                    if ($made.Count -le 1) { $script:Result.unsure = '' }
+                    if ($made.Count -eq 1) { Set-ResultApp 'created' ([string]$made[0].id) }
+                }
+                catch { }
             }
-            catch { }
-            }
-            throw
+            throw $failure
         }
         $targetId = [string]$created.id
         if (-not $targetId) { throw 'Intune did not return the id of the new app.' }
-        $script:CreatedAppId = $targetId
-        $script:Result.action = 'created'
+        Set-ResultApp 'created' $targetId
     }
-    $script:Result.appId = $targetId
-    $script:Result.portalUrl = 'https://intune.microsoft.com/#view/Microsoft_Intune_Apps/SettingsMenu/~/0/appId/' + $targetId
     Write-Ok ('App id ' + $targetId)
     # Written now, so an app left behind by a run that is cut (the computer turned off, the process ended) is known.
-    Save-Result 'failed' 'The publication was interrupted before it finished.'
+    Save-Result 'failed' $Interrupted
 
     # ------------------------------------------------------------ content
     $appPath = '/deviceAppManagement/mobileApps/' + $targetId + '/microsoft.graph.win32LobApp'
@@ -1408,7 +1646,7 @@ try
     $contentFile = Wait-FileState -FilePath $filePath -Stage 'azureStorageUriRequest' -Minutes 10
     $script:FilePath = $filePath
     $script:SasUri = [string]$contentFile.azureStorageUri
-    $script:SasIssued = Get-Date
+    $script:SasIssued = [datetime]::UtcNow
 
     Write-Step ('Uploading ' + [math]::Round($encryptedSize / 1MB, 1) + ' MB to Intune...')
     $blockIds = New-Object System.Collections.Generic.List[string]
@@ -1505,8 +1743,9 @@ try
     $null = Wait-FileState -FilePath $filePath -Stage 'commitFile' -Minutes 60
     Assert-NotCancelled
     # From here on the publication only takes seconds and is not cancelled any more: a cancel in the middle of the change
-    # would report an app that Intune already has as not published.
+    # would report an app that Intune already has as not published. J365 IntunePSApp reads it in the result, and waits.
     $CancelFile = ''
+    $script:Result.finishing = $true
     if ($script:Result.action -eq 'updated')
     {
         # One change: settings, detection, version and the new content become active together.
@@ -1529,17 +1768,24 @@ try
     }
     else { Set-App $targetId ([ordered]@{ '@odata.type' = '#microsoft.graph.win32LobApp'; committedContentVersion = $versionId }) $versionId }
     Write-Ok ('Content version ' + $versionId + ' is active')
-    # From here on the app is complete: a later failure must not remove it.
+    # From here on the app is complete: a later failure must not remove it. Its result is written now, with what is still to
+    # be done as not done: a run that is cut in these steps is not told to delete a complete app.
     $script:CreatedAppId = $null
-
-    # ------------------------------------------------------------ supersedence (a new app over an earlier version)
-    $waited = $false
-    if ($supersede -and $script:Result.action -eq 'created')
+    if ($supersede)
     {
         $script:Result.supersededAppId = [string]$supersede.id
         $script:Result.supersededName = [string]$supersede.displayName
         $script:Result.supersededVersion = [string]$supersede.displayVersion
         $script:Result.supersedenceType = $SupersedenceType.ToLower()
+        $script:Result.supersedence = 'failed: ' + $Interrupted
+    }
+    if ($AssignIntent -ne 'none' -and $script:Result.action -eq 'created') { $script:Result.assignment = 'failed: ' + $Interrupted }
+    Save-Result 'published' ''
+
+    # ------------------------------------------------------------ supersedence (a new app over an earlier version)
+    $waited = $false
+    if ($supersede)
+    {
         Write-Step ('Superseding ' + (Get-AppLabel $supersede) + '...')
         Wait-Published $targetId
         $waited = $true
@@ -1556,6 +1802,7 @@ try
         {
             # As the Intune admin center links them: the relationships of the new app (it has none of its own yet).
             $null = Invoke-Graph -Method 'POST' -Path ('/deviceAppManagement/mobileApps/' + $targetId + '/updateRelationships') -Body $link -Repeatable
+            $script:Result.supersedence = ''
             Write-Ok ('Supersedes ' + (Get-AppLabel $supersede) + ' (' + $SupersedenceType.ToLower() + ')')
         }
         catch
@@ -1566,6 +1813,7 @@ try
             Write-Note 'Add it in the Intune admin center (the new app > Properties > Supersedence). A long chain of versions is refused: delete the versions no longer installed anywhere.'
             $script:Result.supersedence = 'failed: ' + $_.Exception.Message
         }
+        Save-Result 'published' ''
     }
 
     # ------------------------------------------------------------ assignment (new apps only)
@@ -1652,9 +1900,10 @@ try
         }
     }
 
+    $script:Result.finishing = $false
     Save-Result 'published' ''
     Write-Host ''
-    Write-Ok ('App ' + $script:Result.action + ': ' + $app.displayName)
+    Write-Ok ('App ' + $script:Result.action + ': ' + $script:Result.displayName)
     Write-Host ('         id: ' + $targetId)
     Write-Host ('         ' + $script:Result.portalUrl)
     Write-Host ''
@@ -1694,11 +1943,14 @@ catch
             $script:Result.appId = ''
             $script:Result.portalUrl = ''
             $script:Result.action = ''
+            $script:Result.unsure = ''
         }
         catch { Write-Note ('The incomplete app ' + $script:CreatedAppId + ' could not be removed: delete it in the Intune admin center.') }
     }
-    if ($script:Unsure) { Write-Note 'Intune did not say whether the existing app was changed: open it in the Intune admin center and check its version.' }
+    if ($script:Result.unsure -eq 'updated') { Write-Note 'Intune did not say whether the existing app was changed: open it in the Intune admin center and check its version.' }
+    elseif ($script:Result.unsure -eq 'created') { Write-Note 'Intune did not say whether the app was created: look for it in the Intune admin center, and delete it if it has no content.' }
     elseif ($script:Result.action -eq 'updated') { Write-Note 'The existing app was not changed.' }
+    $script:Result.finishing = $false
     Write-Host ''
     if ($cancelled)
     {

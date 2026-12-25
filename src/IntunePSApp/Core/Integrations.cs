@@ -7,6 +7,7 @@ using System.Linq;
 using System.Security;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -320,11 +321,23 @@ namespace J365.IntunePSApp.Core
         public string Action { get; set; }
         public string AppId { get; set; }
         public string DisplayName { get; set; }
+        /// <summary>The tenant as it was typed: its id or a domain of it.</summary>
         public string TenantId { get; set; }
+        /// <summary>The id of that tenant, as the sign-in said it (empty in the results of versions before 3.2).</summary>
+        public string TenantGuid { get; set; }
         public string PortalUrl { get; set; }
         public string Assignment { get; set; }
         public string Error { get; set; }
         public string Utc { get; set; }
+        /// <summary>
+        /// created | updated: Intune did not say whether it created or changed the app (its answer was lost, and it could not be
+        /// asked again). Empty when it is known.
+        /// </summary>
+        public string Unsure { get; set; }
+        /// <summary>The app is complete and only its supersedence and its assignment are missing: the script does not stop any more.</summary>
+        public bool Finishing { get; set; }
+        /// <summary>What the package asked for (name, description...): what is different in Intune now was changed there, and an update keeps it.</summary>
+        public JsonObject Package { get; set; }
         /// <summary>The earlier app this one supersedes (a new app over an earlier version), when there is one.</summary>
         public string SupersededAppId { get; set; }
         public string SupersededName { get; set; }
@@ -454,7 +467,9 @@ namespace J365.IntunePSApp.Core
                 else if (!string.IsNullOrWhiteSpace(r.Assignment)) text += " " + T("Ed_PublishAssigned", r.Assignment);
                 return text;
             }
-            string left = r.LeftApp ? T("Ed_PublishLeftApp", r.AppId) : "";
+            string left = r.LeftApp ? T("Ed_PublishLeftApp", r.AppId)
+                : r.Unsure == "updated" ? T("Ed_PublishUnsureUpdated", r.DisplayName)
+                : r.Unsure == "created" ? T("Ed_PublishUnsureCreated", r.DisplayName) : "";
             if (r.Status == "cancelled") return left.Length > 0 ? left : T("Ed_PublishCancelled");
             // The script stopped before creating anything: the answer is what to do, not a failure of Intune.
             if (Regex.Match(r.Error ?? "", "^The supersedence chain of (.+) is full") is { Success: true } full) return T("Ed_PublishChainFull", full.Groups[1].Value.Replace("\"", ""));
@@ -651,9 +666,72 @@ namespace J365.IntunePSApp.Core
             return r is { IsPublished: true } ? r : r?.Published is { IsPublished: true } earlier ? earlier : null;
         }
 
+        /// <summary>Intune\publish-origin.json, in a package made by an update: what it is the new version of.</summary>
+        private const string OriginFileName = "publish-origin.json";
+
+        private sealed class PackageOrigin
+        {
+            /// <summary>The publication of the package this one was made from.</summary>
+            public PublishResult Published { get; set; }
+            /// <summary>The update was to publish it.</summary>
+            public bool Publish { get; set; }
+        }
+
+        /// <summary>
+        /// Writes in a package made by an update the app of Intune it is the new version of, and whether it was to be published.
+        /// A package whose publication was refused or failed would otherwise forget both: the version after it went to whatever
+        /// tenant was connected.
+        /// </summary>
+        public static void KeepOrigin(string intuneFolder, PublishResult origin, bool publish)
+        {
+            if (origin == null && !publish) return;
+            Json.Save(Path.Combine(intuneFolder, OriginFileName), new PackageOrigin { Published = origin, Publish = publish });
+        }
+
+        /// <summary>What <see cref="KeepOrigin"/> wrote; (null, false) in a package made any other way.</summary>
+        public static (PublishResult Published, bool Publish) ReadOrigin(string intuneFolder)
+        {
+            try
+            {
+                string file = Path.Combine(intuneFolder, OriginFileName);
+                if (!File.Exists(file)) return (null, false);
+                var o = JsonSerializer.Deserialize<PackageOrigin>(File.ReadAllText(file, Encoding.UTF8), Json.Options);
+                return (o?.Published is { IsPublished: true } p ? p : null, o?.Publish == true);
+            }
+            catch { return (null, false); }
+        }
+
+        /// <summary>How long the script has to stop after a cancel before its process is ended.</summary>
+        internal static TimeSpan CancelPatience { get; set; } = TimeSpan.FromSeconds(90);
+
+        /// <summary>The result of the run that began at that time; null while it has not written one.</summary>
+        private static PublishResult ResultSince(string intuneFolder, DateTime started)
+            => ReadResult(intuneFolder) is { } r && File.GetLastWriteTimeUtc(ResultFile(intuneFolder)) >= started.AddSeconds(-5) ? r : null;
+
+        /// <summary>
+        /// Ends the process of a publication that does not stop after a cancel. In its last steps the script no longer stops
+        /// (the app is being changed, or is complete and only not assigned yet): it is left to finish them.
+        /// </summary>
+        private static async Task EndAsync(Process p, string intuneFolder, DateTime started, CancellationToken ended)
+        {
+            try
+            {
+                await Task.Delay(CancelPatience, ended);
+                var clock = Stopwatch.StartNew();
+                // Two readings in a row: the script may be writing the file during one of them.
+                for (int others = 0; others < 2;)
+                {
+                    others = clock.Elapsed < TimeSpan.FromMinutes(20) && ResultSince(intuneFolder, started)?.Finishing == true ? 0 : others + 1;
+                    await Task.Delay(500, ended);
+                }
+                if (!p.HasExited) p.Kill(true);
+            }
+            catch { }   // it ended by itself
+        }
+
         /// <summary>
         /// Runs <c>Publish-ToIntune.ps1</c> inside the application, cancels gracefully via <c>publish-cancel.flag</c>
-        /// (with a 90 s kill safety net disposed as soon as the script exits), flushes stdout/stderr and returns the fresh result.
+        /// (with a kill safety net, see <see cref="EndAsync"/>), flushes stdout/stderr and returns the fresh result.
         /// </summary>
         public static async Task<PublishResult> RunInAppAsync(string intuneFolder, PublishOptions o, string refreshToken, Action<string> onLine, CancellationToken ct)
         {
@@ -667,10 +745,7 @@ namespace J365.IntunePSApp.Core
                 using (ct.Register(() =>
                 {
                     try { File.WriteAllText(cancelFile, "cancel"); } catch { }
-                    _ = Task.Delay(TimeSpan.FromSeconds(90), killCts.Token).ContinueWith(_ =>
-                    {
-                        try { if (!p.HasExited) p.Kill(true); } catch { }
-                    }, TaskContinuationOptions.OnlyOnRanToCompletion);
+                    _ = EndAsync(p, intuneFolder, started, killCts.Token);
                 }))
                 {
                     await p.WaitForExitAsync(CancellationToken.None);
@@ -680,9 +755,7 @@ namespace J365.IntunePSApp.Core
                 killCts.Cancel();
             }
             try { if (File.Exists(cancelFile)) File.Delete(cancelFile); } catch { }
-            var r = ReadResult(intuneFolder);
-            if (r != null && File.GetLastWriteTimeUtc(ResultFile(intuneFolder)) < started.AddSeconds(-5)) r = null;
-            return r;
+            return ResultSince(intuneFolder, started);
         }
 
         /// <summary>Remembers an Entra ID group GUID (with optional friendly name) in Settings for quick reuse.</summary>

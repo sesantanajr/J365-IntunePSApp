@@ -305,7 +305,8 @@ namespace J365.IntunePSApp
         /// --batch id1,id2,...|@kit.j365batch.json: packages several applications of the database with the same settings, and
         /// publishes them with --publish (the certificate of this computer connects without anyone; a user connection needs a
         /// session opened in the application before). The options are read by <see cref="CommandLine.Apply(BatchOptions, string[])"/>.
-        /// Exit code 0 when every package was generated, 1 otherwise (each line says why), 2 for a call that is not right.
+        /// Exit code 0 when every package was generated (and is in Intune as asked, with --publish), 1 otherwise (each line says
+        /// why), 2 for a call that is not right.
         /// </summary>
         private static int CliBatch()
         {
@@ -345,9 +346,10 @@ namespace J365.IntunePSApp
 
         /// <summary>
         /// --update-packages all|id1,id2,...: generates the new version of the packages of the output folder (or of --out)
-        /// that have one in the database, each from its own project, and publishes them with --publish. --check only lists
-        /// them, as JSON. Exit code 0 when nothing was left to update, 10 when --check found something, 1 when a package was
-        /// skipped or failed (its line says why), 2 for a call that is not right.
+        /// that have one in the database, each from its own project, and publishes them with --publish, together with those an
+        /// earlier run generated and could not publish. --check only lists them, as JSON. Exit code 0 when nothing was left to
+        /// do, 10 when --check found something, 1 when a package was skipped, failed or is not in Intune as asked (its line says
+        /// why), 2 for a call that is not right.
         /// </summary>
         private static int CliUpdatePackages()
         {
@@ -361,10 +363,11 @@ namespace J365.IntunePSApp
             if (unknown.Count > 0) { Console.WriteLine(T("Cli_NoPackageOf", string.Join(", ", unknown), folder)); return 2; }
             if (HasArg("--check"))
             {
-                Console.WriteLine(PackageUpdater.List(packages));
-                return packages.Any(p => p.HasUpdate) ? 10 : 0;
+                Console.WriteLine(PackageUpdater.List(packages, o.Publish));
+                return PackageUpdater.Due(packages, o.Publish).Count > 0 ? 10 : 0;
             }
             var items = PackageUpdater.Plan(packages, ConfigStore.Current);
+            if (o.Publish) items.AddRange(PackageUpdater.Pending(packages));
             if (items.Count == 0) { Console.WriteLine(T("Cli_PackagesCurrent")); return 0; }
             return CliRunBatch(items, o);
         }
@@ -381,7 +384,7 @@ namespace J365.IntunePSApp
             BatchPackager.RunAsync(items, o, CancellationToken.None).GetAwaiter().GetResult();
             Console.WriteLine();
             foreach (var i in items) Console.WriteLine(CommandLine.Plain($"  {i.StateLabel,-18} {i.Title}  {i.Message}  {i.PackageFolder}".TrimEnd()));
-            return items.All(i => i.Succeeded) ? 0 : 1;
+            return BatchPackager.ExitCode(items, o.Publish);
         }
 
         private static int RunCliWork(string command)

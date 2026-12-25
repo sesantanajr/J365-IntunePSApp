@@ -36,11 +36,26 @@ namespace J365.IntunePSApp.Core
             return packages.Where(p => ids.Contains(p.CatalogId, StringComparer.OrdinalIgnoreCase)).ToList();
         }
 
-        /// <summary>The packages with a newer version, as JSON (--update-packages --check).</summary>
-        public static string List(IEnumerable<PackageHistoryItem> packages)
-            => JsonSerializer.Serialize(packages.Where(p => p.HasUpdate).Select(p => new
+        /// <summary>An update made this package to be published and it is not in Intune yet, with no newer version to take its place.</summary>
+        private static bool OnlyToPublish(PackageHistoryItem p) => p is { AwaitsPublication: true, HasNewerPackage: false } && string.IsNullOrEmpty(p.LatestVersion);
+
+        /// <summary>
+        /// The packages an update left out of Intune (the publication failed, was refused or was cancelled): only the publication
+        /// is missing. One made in the editor, or updated without publishing, is up to whoever made it.
+        /// </summary>
+        public static List<BatchItem> Pending(IEnumerable<PackageHistoryItem> packages)
+            => (packages ?? Enumerable.Empty<PackageHistoryItem>()).Where(OnlyToPublish).Select(p => new BatchItem(CatalogService.Instance.ById(p.CatalogId), null, p,
+                new BuildResult { PackageFolder = p.Folder, IntuneFolder = Path.Combine(p.Folder, PackageLayout.IntuneDir), IntuneWinFile = p.IntuneWin })).ToList();
+
+        /// <summary>The packages an update would work on now: those with a newer version and, when it publishes, those of <see cref="Pending"/>.</summary>
+        public static List<PackageHistoryItem> Due(IEnumerable<PackageHistoryItem> packages, bool publish)
+            => packages.Where(p => p.HasUpdate || (publish && OnlyToPublish(p))).ToList();
+
+        /// <summary>The packages of <see cref="Due"/>, as JSON (--update-packages --check).</summary>
+        public static string List(IEnumerable<PackageHistoryItem> packages, bool publish = false)
+            => JsonSerializer.Serialize(Due(packages, publish).Select(p => new
             {
-                Id = p.CatalogId, Name = p.AppName, Version = p.PackagedVersion, p.LatestVersion, p.Architecture, p.Folder, Published = p.IsPublished
+                Id = p.CatalogId, Name = p.AppName, Version = p.PackagedVersion, p.LatestVersion, p.Architecture, p.Folder, Published = p.IsPublished, p.AwaitsPublication
             }).ToList(), Json.Options);
 
         /// <summary>The installer of a new version for a package of this architecture, format (MSI or EXE) and user (System or User).</summary>
@@ -107,20 +122,15 @@ namespace J365.IntunePSApp.Core
         /// <summary>
         /// The publication of the update of a package: the very app the earlier one was published as, whatever its name in
         /// Intune is now. Null when that was in another tenant: a package of one customer is never sent to another because
-        /// this computer is connected to it now.
+        /// this computer is connected to it now. Null too when it is not known whose tenant it was.
         /// </summary>
-        public static PublishOptions Publication(PackageHistoryItem earlier, PublishOptions o)
+        /// <param name="sessionTenant">The id of the connected tenant, as the sign-in says it.</param>
+        public static PublishOptions Publication(PackageHistoryItem earlier, PublishOptions o, string sessionTenant = null)
         {
-            if (earlier?.IsPublished != true) return o;
-            string there = (earlier.Publication.TenantId ?? "").Trim();
-            var here = new[] { IntuneConnection.TenantId, IntuneConnection.SessionTenant }.Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
-            if (here.Contains(there, StringComparer.OrdinalIgnoreCase))
-            {
-                if (o.IfExists is "Update" or "Supersede") o.AppId = earlier.Publication.AppId;
-                return o;
-            }
-            // An id and a domain cannot be compared: the app is looked up by its name.
-            return there.Length > 0 && here.Any(t => IntunePublisher.IsGuid(t) == IntunePublisher.IsGuid(there)) ? null : o;
+            if (earlier?.Origin is not { } origin) return o;
+            if (IntuneConnection.IsHere(origin, sessionTenant) != true) return null;
+            if (o.IfExists is "Update" or "Supersede" && IntunePublisher.IsGuid(origin.AppId)) o.AppId = origin.AppId;
+            return o;
         }
 
         /// <summary>Publishes to the app published before; when it was deleted from Intune since, by the name of the app.</summary>

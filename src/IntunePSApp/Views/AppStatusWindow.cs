@@ -95,7 +95,7 @@ namespace J365.IntunePSApp.Views
         {
             if (result == null || !IntunePublisher.IsGuid(result.AppId)) return;
             if (IntuneConnection.NeedsSetup && !ConnectWindow.Run(owner)) return;
-            new AppStatusWindow(result.AppId, title, result.TenantId) { Owner = owner }.ShowDialog();
+            new AppStatusWindow(result.AppId, title, IntuneConnection.IsHere(result) == true ? null : result.TenantId) { Owner = owner }.ShowDialog();
         }
 
         private async Task LoadAsync()

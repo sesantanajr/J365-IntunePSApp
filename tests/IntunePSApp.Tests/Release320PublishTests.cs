@@ -86,6 +86,161 @@ public class Release320PublishTests
         Assert.Contains("goes back from 2.1.0 to 2.0.0", output);
     }
 
+    // ------------------------------------------------------------------ x64 and ARM64, the computer and the user
+
+    /// <summary>An app of the same name, with the devices and the user it is for.</summary>
+    private static System.Text.Json.Nodes.JsonObject Variant(IntuneGraphMock mock, string id, string version, string architecture, string account = "system", bool sameName = true)
+    {
+        var app = IntuneGraphMock.Win32App(id, sameName ? "Contoso Tool" : "Contoso Tool of the team", version, "2026-01-10T10:00:00Z");
+        // The apps made by hand before Intune knew ARM64 say it in the older property.
+        if (architecture.StartsWith("old:", StringComparison.Ordinal)) app["applicableArchitectures"] = architecture.Substring(4);
+        else { app["allowedArchitectures"] = architecture; app["applicableArchitectures"] = "none"; }
+        app["installExperience"] = new JsonObject { ["runAsAccount"] = account };
+        app["notes"] = "Packaged with J365 IntunePSApp\n" + Mark;
+        mock.Existing.Add(app);
+        return app;
+    }
+
+    private const string Mark = @"J365 package mark: HKLM\SOFTWARE\J365\IntunePSApp\Apps\Contoso.Tool";
+    private static string MarkedPackage(TempFolder tmp) => Release28Tests.Package(tmp, "Packaged with J365 IntunePSApp\n" + Mark);   // x64, for the computer
+
+    [Theory]
+    [InlineData("Supersede", "arm64", "system", true)]
+    [InlineData("Update", "arm64", "system", true)]
+    [InlineData("Supersede", "arm64", "system", false)]   // found by the mark of the product
+    [InlineData("Update", "old:x86", "system", true)]
+    [InlineData("Update", "x64", "user", true)]
+    [InlineData("Supersede", "x64", "user", false)]
+    public void An_app_for_other_devices_or_for_another_user_is_not_the_earlier_version(string ifExists, string architecture, string account, bool sameName)
+    {
+        // The x64 package superseded the ARM64 app, or was written over it: the ARM64 devices lost theirs.
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        Variant(mock, Old1, "1.9.0", architecture, account, sameName);
+        var (exit, output, r) = Release28Tests.Publish(MarkedPackage(tmp), mock, "-IfExists " + ifExists);
+
+        Assert.True(exit == 0, output);
+        Assert.Equal(("created", IntuneGraphMock.NewAppId), (r.Action, r.AppId));
+        Assert.True(string.IsNullOrEmpty(r.SupersededAppId));
+        Assert.Empty(mock.Requests("PATCH", Apps + "/" + Old1));
+        Assert.Empty(mock.Requests("POST", "/updateRelationships"));
+        Assert.Contains($"other devices or for another kind of user, and that app is left as it is: \"{(sameName ? "Contoso Tool" : "Contoso Tool of the team")}\" 1.9.0 ({architecture.Replace("old:", "")}, {account}).", output);
+    }
+
+    [Fact]
+    public void An_ARM64_package_does_not_take_the_place_of_the_app_of_the_x64_devices()
+    {
+        // The x64 app is also offered to the ARM64 devices: written over it, the ARM64 package left every x64 device without one.
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        Variant(mock, Old1, "1.9.0", "x64,arm64");
+        string script = MarkedPackage(tmp);
+        Meta(script, m => m["architecture"] = "arm64");
+        var (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal(("created", IntuneGraphMock.NewAppId), (r.Action, r.AppId));
+        Variant(mock, Old2, "1.9.0", "arm64");
+        (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal(("updated", Old2), (r.Action, r.AppId));
+    }
+
+    [Theory]
+    [InlineData("Fail", 0)]
+    [InlineData("Update", 0)]
+    [InlineData("Supersede", 0)]
+    [InlineData("CreateNew", 1)]
+    public void Without_the_list_of_the_apps_a_second_app_of_the_product_is_not_created(string ifExists, int created)
+    {
+        // The search by the mark of the product failed with a note, and the publication went on as if there were none.
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        Variant(mock, Old1, "1.9.0", "x64", sameName: false);
+        mock.RefuseWholeList = true;
+        var (exit, output, r) = Release28Tests.Publish(MarkedPackage(tmp), mock, "-IfExists " + ifExists);
+        Assert.True(exit == 1 - created, output);
+        Assert.Equal(created, Created(mock));
+        if (created == 0) Assert.StartsWith("The apps of Intune could not be listed", r.Error);
+    }
+
+    [Fact]
+    public void A_name_that_is_taken_stops_who_asked_to_stop_whatever_devices_it_is_for()
+    {
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        Variant(mock, Old1, "1.9.0", "arm64");
+        var (exit, output, r) = Release28Tests.Publish(MarkedPackage(tmp), mock, "-IfExists Fail");
+        Assert.True(exit == 1, output);
+        Assert.Contains("already exists, for other devices or for another kind of user", r.Error);
+        Assert.Equal(0, Created(mock));
+    }
+
+    [Theory]
+    [InlineData("x64")]
+    [InlineData("x64,x86")]   // one app for both
+    [InlineData("old:x86,x64")]
+    [InlineData("none")]      // made by hand, without a choice
+    public void The_earlier_version_is_the_one_for_the_same_devices(string architecture)
+    {
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        Variant(mock, Old1, "1.9.5", "arm64");
+        Variant(mock, Old2, "1.9.0", architecture);
+        string script = MarkedPackage(tmp);
+        var (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists Supersede");
+        Assert.True(exit == 0, output);
+        Assert.Equal(("created", Old2), (r.Action, r.SupersededAppId));
+        // Two apps have the name, and only one of them is for these devices: it is the one that is updated.
+        (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal(("updated", Old2), (r.Action, r.AppId));
+    }
+
+    [Fact]
+    public void A_full_chain_is_told_before_anything_is_created_also_for_an_app_found_by_its_mark()
+    {
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        var last = Variant(mock, Old1, "1.9.0", "x64", sameName: false);
+        last["supersededAppCount"] = 9;
+        last["supersedingAppCount"] = 0;
+        var (exit, output, r) = Release28Tests.Publish(MarkedPackage(tmp), mock, "-IfExists Supersede");
+        Assert.True(exit == 1, output);
+        Assert.Contains("at most 10 apps", r.Error);
+        Assert.Equal(0, Created(mock));
+    }
+
+    [Fact]
+    public void An_app_on_the_second_page_of_the_answer_is_found()
+    {
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true, PageSize = 1 };
+        Variant(mock, Old1, "1.8.0", "x64");
+        Variant(mock, Old2, "1.9.0", "x64");
+        var (exit, output, r) = Release28Tests.Publish(MarkedPackage(tmp), mock, "-IfExists Supersede");
+        Assert.True(exit == 0, output);
+        Assert.Equal(Old2, r.SupersededAppId);
+    }
+
+    // ------------------------------------------------------------------ the tenant
+
+    [Fact]
+    public void The_result_says_the_id_of_the_tenant_when_a_domain_was_typed()
+    {
+        static string Part(string json) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        using var tmp = new TempFolder();
+        string script = Release28Tests.Package(tmp);
+        using (var mock = new IntuneGraphMock { AccessToken = Part("{\"alg\":\"none\"}") + "." + Part("{\"name\":\"São João\",\"tid\":\"" + Pilot + "\"}") + ".x" })
+        {
+            var (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists Fail", tenant: "contoso.onmicrosoft.com");
+            Assert.True(exit == 0, output);
+            Assert.Equal(("contoso.onmicrosoft.com", Pilot), (r.TenantId, r.TenantGuid));
+        }
+        // The id itself was typed, or the token says nothing.
+        using (var mock = new IntuneGraphMock()) Assert.Equal("bbbbbbbb-1111-2222-3333-444444444444", Release28Tests.Publish(script, mock, "-IfExists CreateNew").Result.TenantGuid);
+        using (var mock = new IntuneGraphMock()) Assert.Equal("", Release28Tests.Publish(script, mock, "-IfExists CreateNew", tenant: "contoso.onmicrosoft.com").Result.TenantGuid);
+    }
+
     // ------------------------------------------------------------------ the line fails after the upload
 
     [Fact]
@@ -149,6 +304,32 @@ public class Release320PublishTests
         Assert.Equal("failed", r.Status);
         Assert.Single(mock.Requests("DELETE", Apps + "/" + Old1));
         Assert.Contains("Nothing was left behind", output);
+    }
+
+    [Theory]
+    [InlineData(false)]   // published a minute before, by this package or by a colleague
+    [InlineData(true)]    // it appears meanwhile, with its content
+    public void A_creation_without_an_answer_never_removes_an_app_that_is_not_its_own(bool meanwhile)
+    {
+        // Every app of this name created in the last two minutes was taken for the one of the failed creation, and deleted.
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        string script = Release28Tests.Package(tmp);
+        var live = IntuneGraphMock.Win32App(Old1, "Contoso Tool", "2.0.0", DateTime.UtcNow.AddSeconds(-60).ToString("yyyy-MM-ddTHH:mm:ssZ"));
+        live["committedContentVersion"] = "1";
+        if (!meanwhile) mock.Existing.Add(live);
+        mock.Interfere = (method, path, before) =>
+        {
+            if (method != "POST" || !path.EndsWith(Apps, StringComparison.Ordinal)) return 0;
+            if (meanwhile) mock.Existing.Add(live);
+            return 503;
+        };
+        var (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists CreateNew");
+
+        Assert.True(exit == 1, output);
+        Assert.Equal("failed", r.Status);
+        Assert.Empty(mock.Requests("DELETE", Apps));
+        Assert.DoesNotContain("Nothing was left behind", output);
     }
 
     // ------------------------------------------------------------------ cancelling
@@ -313,6 +494,352 @@ public class Release320PublishTests
         Assert.Null(body["activeInstallScript"]);
         Assert.False(body.ContainsKey("activeUninstallScript"));
         Assert.Contains("install script", output);
+    }
+
+    /// <summary>Changes the values a package asks for.</summary>
+    private static void Meta(string script, Action<JsonObject> change)
+    {
+        string file = Path.Combine(Path.GetDirectoryName(script), PackageLayout.MetadataFile);
+        var meta = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        change(meta);
+        File.WriteAllText(file, meta.ToJsonString());
+    }
+
+    private static JsonObject Changed(IntuneGraphMock mock, string id) => JsonNode.Parse(mock.Requests("PATCH", Apps + "/" + id).Last().Body)!.AsObject();
+
+    [Fact]
+    public void An_update_keeps_what_was_chosen_in_the_admin_center()
+    {
+        // Each update put back the minimum Windows, the restart, the return codes and the notes of the app.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        var app = mock.Existing[0];
+        app["minimumSupportedWindowsRelease"] = "Windows11_23H2";
+        app["installExperience"] = new JsonObject { ["runAsAccount"] = "system", ["deviceRestartBehavior"] = "suppress", ["maxRunTimeInMinutes"] = 60 };
+        app["returnCodes"] = new JsonArray(new JsonObject { ["returnCode"] = 0, ["type"] = "success" }, new JsonObject { ["returnCode"] = 3010, ["type"] = "success" }, new JsonObject { ["returnCode"] = 42, ["type"] = "retry" });
+        app["notes"] = "Packaged with J365 IntunePSApp 3.1.0\n" + Mark + "\nOwner of the license: IT, ticket 4711";
+        string script = MarkedPackage(tmp);
+        var (exit, output, _) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        var body = Changed(mock, Old1);
+        Assert.Equal("Windows11_23H2", (string)body["minimumSupportedWindowsRelease"]);
+        Assert.Equal("suppress", (string)body["installExperience"]!["deviceRestartBehavior"]);
+        Assert.Equal("0 success, 1618 retry, 1641 hardReboot, 1707 success, 3010 success, 42 retry",
+            string.Join(", ", body["returnCodes"]!.AsArray().Select(c => $"{c!["returnCode"]} {c["type"]}").OrderBy(c => c, StringComparer.Ordinal)));
+        Assert.Equal("Packaged with J365 IntunePSApp\n" + Mark + "\nOwner of the license: IT, ticket 4711", (string)body["notes"]);
+        foreach (string kept in new[] { "Windows11_23H2", "suppress", "3010", "42" }) Assert.Contains(kept, output);
+
+        // What the package itself asks for is what it gets.
+        Meta(script, m => { m["minimumSupportedWindowsRelease"] = "W11_24H2"; m["restartBehavior"] = "force"; m["extraSuccessCodes"] = new JsonArray(42); });
+        (exit, output, _) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        body = Changed(mock, Old1);
+        Assert.Equal(("Windows11_24H2", "force"), ((string)body["minimumSupportedWindowsRelease"], (string)body["installExperience"]!["deviceRestartBehavior"]));
+        Assert.Equal("success", (string)body["returnCodes"]!.AsArray().Single(c => (int)c!["returnCode"] == 42)!["type"]);
+    }
+
+    [Theory]
+    [InlineData("Contoso Tool (IT)", "Contoso Tool (IT)")]   // renamed in the admin center
+    [InlineData("Contoso Tool 1.9.0", "Contoso Tool")]       // the name of the earlier version
+    [InlineData("Contoso Tool", "Contoso Tool")]
+    public void The_name_and_the_description_written_in_the_admin_center_stay(string there, string expected)
+    {
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.8.0"));
+        mock.Existing[0]["displayName"] = "Contoso Tool";
+        string script = Release28Tests.Package(tmp), intune = Path.GetDirectoryName(script);
+        // Published once, and changed in the admin center since.
+        Assert.Equal(0, Release28Tests.Publish(script, mock, "-AppId " + Old1).ExitCode);
+        Assert.Equal("Line-of-business tool.", (string)Changed(mock, Old1)["description"]);
+        var app = mock.Existing[0];
+        app["displayName"] = there;
+        app["displayVersion"] = "1.9.0";
+        app["description"] = "Ask the service desk before installing it.";
+        // The next version is another package: what was published comes with it, as an update leaves it there.
+        var published = IntunePublisher.LastPublished(intune);
+        File.Delete(IntunePublisher.ResultFile(intune));
+        IntunePublisher.KeepOrigin(intune, published, publish: true);
+        Meta(script, m => m["description"] = "Line-of-business tool, now faster.");
+        var (exit, output, r) = Release28Tests.Publish(script, mock, "-AppId " + Old1);
+        Assert.True(exit == 0, output);
+        Assert.Equal((expected, "Ask the service desk before installing it."), ((string)Changed(mock, Old1)["displayName"], (string)Changed(mock, Old1)["description"]));
+        Assert.Equal(expected, r.DisplayName);
+        // And the update after that one, from its own result.
+        (exit, output, r) = Release28Tests.Publish(script, mock, "-AppId " + Old1);
+        Assert.True(exit == 0, output);
+        Assert.Equal((expected, "Ask the service desk before installing it."), ((string)Changed(mock, Old1)["displayName"], (string)Changed(mock, Old1)["description"]));
+    }
+
+    [Fact]
+    public void An_app_nobody_changed_gets_the_new_name_and_description_of_the_package()
+    {
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.8.0"));
+        string script = Release28Tests.Package(tmp);
+        Assert.Equal(0, Release28Tests.Publish(script, mock, "-AppId " + Old1).ExitCode);
+        Meta(script, m => { m["displayName"] = "Contoso Tool Pro"; m["description"] = "Line-of-business tool, now faster."; });
+        var (exit, output, r) = Release28Tests.Publish(script, mock, "-AppId " + Old1);
+        Assert.True(exit == 0, output);
+        Assert.Equal(("Contoso Tool Pro", "Line-of-business tool, now faster."), ((string)Changed(mock, Old1)["displayName"], (string)Changed(mock, Old1)["description"]));
+        // An app this package never published, chosen by its id: it is renamed, and that is said.
+        using var other = Tenant((Old2, "1.8.0"));
+        other.Existing[0]["displayName"] = "Tool of Contoso";
+        (exit, output, r) = Release28Tests.Publish(script, other, "-AppId " + Old2);
+        Assert.True(exit == 0, output);
+        Assert.Equal("Contoso Tool Pro", (string)Changed(other, Old2)["displayName"]);
+        Assert.Contains("\"Tool of Contoso\" is renamed to \"Contoso Tool Pro\"", output);
+    }
+
+    [Theory]
+    [InlineData("x64,arm64", "x64", "x64,arm64")]           // ARM64 runs the x64 application, and only the admin center can say so
+    [InlineData("x86,x64,arm64", "x64x86", "x64,x86,arm64")]
+    [InlineData("x64,x86", "x64", "x64")]                  // the earlier package was for both
+    [InlineData("none", "x64", "x64")]
+    public void ARM64_devices_added_in_the_admin_center_stay(string there, string package, string sent)
+    {
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        mock.Existing[0]["allowedArchitectures"] = there;
+        string script = Release28Tests.Package(tmp);
+        Meta(script, m => m["architecture"] = package);
+        var (exit, output, _) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal(sent, (string)Changed(mock, Old1)["allowedArchitectures"]);
+    }
+
+    [Fact]
+    public void An_uninstallation_turned_off_in_the_admin_center_stays_off()
+    {
+        // Every package turns on "Allow available uninstall": the update gave the users back the button that was taken away.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        string script = Release28Tests.Package(tmp);
+        Meta(script, m => m["allowAvailableUninstall"] = true);
+        mock.Existing[0]["allowAvailableUninstall"] = false;
+        Assert.Equal(0, Release28Tests.Publish(script, mock, "-IfExists Update").ExitCode);
+        Assert.False((bool)Changed(mock, Old1)["allowAvailableUninstall"]);
+        mock.Existing[0]["allowAvailableUninstall"] = true;
+        Assert.Equal(0, Release28Tests.Publish(script, mock, "-IfExists Update").ExitCode);
+        Assert.True((bool)Changed(mock, Old1)["allowAvailableUninstall"]);
+    }
+
+    [Fact]
+    public void What_another_package_here_published_tells_what_was_changed_since()
+    {
+        // The version before is another folder of the same place, published by 3.1.0: its metadata says what was asked for.
+        using var output = new TempFolder();
+        using var made = new TempFolder();
+        string earlier = Path.Combine(output.Path, "Contoso_Tool_1.9.0", PackageLayout.IntuneDir), folder = Path.Combine(output.Path, "Contoso_Tool_2.0.0", PackageLayout.IntuneDir);
+        Directory.CreateDirectory(earlier);
+        Directory.CreateDirectory(Path.GetDirectoryName(folder));
+        File.WriteAllText(Path.Combine(earlier, PackageLayout.MetadataFile), "{\"displayName\":\"Contoso Tool\",\"description\":\"The tool.\",\"publisher\":\"Contoso\",\"owner\":\"IT\",\"restartBehavior\":\"suppress\",\"minimumSupportedWindowsRelease\":\"W10_22H2\",\"extraSuccessCodes\":[42,43]}");
+        File.WriteAllText(IntunePublisher.ResultFile(earlier), "{\"status\":\"published\",\"action\":\"created\",\"appId\":\"" + Old1 + "\",\"displayName\":\"Contoso Tool\",\"utc\":\"2026-05-01T10:00:00Z\"}");
+        Release28Tests.Package(made);
+        Directory.Move(Path.Combine(made.Path, PackageLayout.IntuneDir), folder);
+        File.WriteAllText(Path.Combine(output.Path, "Contoso_Tool_2.0.0", PackageLayout.ProjectFile), "{}");
+        string script = Path.Combine(folder, PackageLayout.PublishScript);
+        Meta(script, m => { m["description"] = "The tool, now faster."; m["owner"] = "Workplace"; m["restartBehavior"] = "suppress"; m["minimumSupportedWindowsRelease"] = "W10_22H2"; m["extraSuccessCodes"] = new JsonArray(43); });
+
+        using var mock = Tenant((Old1, "1.9.0"));
+        var app = mock.Existing[0];
+        app["description"] = "The tool.";                              // as it was published: the package changes it
+        app["publisher"] = "Contoso Ltd.";                             // changed there
+        app["owner"] = "IT";
+        app["minimumSupportedWindowsRelease"] = "Windows11_23H2";      // raised there, and the package asks for what it always did
+        app["installExperience"] = new JsonObject { ["runAsAccount"] = "system", ["deviceRestartBehavior"] = "force" };
+        app["returnCodes"] = new JsonArray(new JsonObject { ["returnCode"] = 42, ["type"] = "success" }, new JsonObject { ["returnCode"] = 43, ["type"] = "success" }, new JsonObject { ["returnCode"] = 44, ["type"] = "success" });
+        var (exit, text, _) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, text);
+        var body = Changed(mock, Old1);
+        Assert.Equal(("The tool, now faster.", "Contoso Ltd.", "Workplace"), ((string)body["description"], (string)body["publisher"], (string)body["owner"]));
+        Assert.Equal(("Windows11_23H2", "force"), ((string)body["minimumSupportedWindowsRelease"], (string)body["installExperience"]!["deviceRestartBehavior"]));
+        // 42 was a code of the earlier package, and this one does not have it any more; 44 was added there.
+        Assert.Equal(new[] { 0, 43, 44, 1618, 1641, 1707, 3010 }, body["returnCodes"]!.AsArray().Select(c => (int)c!["returnCode"]).OrderBy(c => c));
+    }
+
+    [Fact]
+    public void The_return_codes_of_an_app_made_by_hand_are_replaced()
+    {
+        // They belong to its own commands: 1 may be a success of that setup, and is a failure of this package.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        mock.Existing[0]["notes"] = "Made by hand";
+        mock.Existing[0]["returnCodes"] = new JsonArray(new JsonObject { ["returnCode"] = 1, ["type"] = "success" }, new JsonObject { ["returnCode"] = 3010, ["type"] = "success" });
+        var (exit, output, _) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal("0 success, 1618 retry, 1641 hardReboot, 1707 success, 3010 softReboot",
+            string.Join(", ", Changed(mock, Old1)["returnCodes"]!.AsArray().Select(c => $"{c!["returnCode"]} {c["type"]}").OrderBy(c => c, StringComparer.Ordinal)));
+        Assert.Equal("Packaged with J365 IntunePSApp\nMade by hand", (string)Changed(mock, Old1)["notes"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_signature_check_stays_on_only_for_a_signed_script(bool signed)
+    {
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        mock.Existing[0]["detectionRules"] = new JsonArray(new JsonObject { ["@odata.type"] = "#microsoft.graph.win32LobAppPowerShellScriptDetection", ["enforceSignatureCheck"] = true });
+        string script = Release28Tests.Package(tmp);
+        if (signed) File.AppendAllText(Path.Combine(Path.GetDirectoryName(script), "Detection_Contoso_Tool.ps1"), "\r\n# SIG # Begin signature block\r\n# MII\r\n# SIG # End signature block\r\n");
+        var (exit, output, _) = Release28Tests.Publish(script, mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal(signed, (bool)Changed(mock, Old1)["detectionRules"]![0]!["enforceSignatureCheck"]);
+        // Kept on for a script without a signature, no device would detect the application.
+        Assert.Equal(!signed, output.Contains("the detection script of this package is not signed"));
+    }
+
+    [Fact]
+    public void An_app_whose_settings_cannot_be_read_is_not_written_over()
+    {
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        mock.Interfere = (method, path, before) => method == "GET" && path.EndsWith("/" + Old1, StringComparison.Ordinal) ? 403 : 0;
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update");
+        Assert.True(exit == 1, output);
+        Assert.Contains("nothing was changed", r.Error);
+        Assert.Empty(mock.Requests("PATCH", Apps));
+        Assert.Empty(mock.Requests("PUT", "/blob/"));
+    }
+
+    // ------------------------------------------------------------------ what the result says
+
+    [Theory]
+    [InlineData(403)]
+    [InlineData(409)]
+    [InlineData(412)]
+    public void A_change_that_was_made_is_not_told_as_refused(int second)
+    {
+        // Its first answer was lost, and the request sent again met a refusal: "the existing app was not changed".
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        mock.Interfere = (method, path, before) => method == "PATCH" ? (before == 0 ? IntuneGraphMock.DropAnswer : second) : 0;
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update");
+        Assert.True(exit == 0, output);
+        Assert.Equal((true, "updated", ""), (r.IsPublished, r.Action, r.Unsure ?? ""));
+    }
+
+    [Fact]
+    public void A_refusal_of_the_first_request_changed_nothing_and_is_said_so()
+    {
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        mock.Interfere = (method, path, before) => method == "PATCH" ? 403 : 0;
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update");
+        Assert.True(exit == 1, output);
+        Assert.Contains("The existing app was not changed", output);
+        Assert.True(string.IsNullOrEmpty(r.Unsure));
+    }
+
+    [Fact]
+    public void What_Intune_did_not_say_is_in_the_result() => Lang.With("en", () =>
+    {
+        // The change of an app: its answer was lost, and the app cannot be read any more.
+        using (var tmp = new TempFolder())
+        using (var mock = Tenant((Old1, "1.9.0")))
+        {
+            bool lost = false;
+            mock.Interfere = (method, path, before) =>
+            {
+                if (method == "PATCH") { lost = true; return before == 0 ? IntuneGraphMock.DropAnswer : 403; }
+                return lost && method == "GET" ? 403 : 0;
+            };
+            var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update");
+            Assert.True(exit == 1, output);
+            Assert.Equal(("failed", "updated", Old1), (r.Status, r.Unsure, r.AppId));
+            Assert.DoesNotContain("was not changed", output);
+            Assert.EndsWith(Loc.T("Ed_PublishUnsureUpdated", "Contoso Tool"), PublishTexts.Summary(r));
+        }
+        // The creation: no answer, and the apps cannot be listed any more.
+        using (var tmp = new TempFolder())
+        using (var mock = new IntuneGraphMock { FilterByName = true })
+        {
+            bool lost = false;
+            mock.Interfere = (method, path, before) =>
+            {
+                if (method == "POST" && path.EndsWith(Apps, StringComparison.Ordinal)) { lost = true; return IntuneGraphMock.DropAnswer; }
+                return lost && method == "GET" ? 403 : 0;
+            };
+            var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Fail");
+            Assert.True(exit == 1, output);
+            Assert.Equal(("failed", "created"), (r.Status, r.Unsure));
+            Assert.EndsWith(Loc.T("Ed_PublishUnsureCreated", "Contoso Tool"), PublishTexts.Summary(r));
+        }
+    });
+
+    [Fact]
+    public void A_run_that_is_cut_in_its_last_steps_leaves_a_result_that_says_the_app_is_there()
+    {
+        // The result on the disk said "interrupted", and the application told to delete an app that was complete.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        string script = Release28Tests.Package(tmp), folder = Path.GetDirectoryName(script);
+        var cut = new System.Collections.Generic.Dictionary<string, PublishResult>();
+        mock.Interfere = (method, path, before) => { cut[method + " " + path.Split('/').Last()] = IntunePublisher.ReadResult(folder); return 0; };
+        var (exit, output, r) = Release28Tests.Publish(script, mock, "-IfExists Supersede -AssignIntent required -GroupId " + Pilot);
+        Assert.True(exit == 0, output);
+        Assert.True(cut["POST commit"].LeftApp);
+        foreach (string last in new[] { "POST updateRelationships", "POST assign" })
+        {
+            Assert.Equal((true, true, false), (cut[last].IsPublished, cut[last].Finishing, cut[last].LeftApp));
+            Assert.True(cut[last].AssignmentFailed);
+        }
+        Assert.True(cut["POST updateRelationships"].SupersedenceFailed);
+        Assert.False(cut["POST assign"].SupersedenceFailed);   // done by then
+        Assert.Equal((true, false, false), (r.IsPublished, r.Finishing, r.IsPartial));
+    }
+
+    [Fact]
+    public void A_cancel_in_the_last_steps_does_not_end_the_publication() => Screen.Run(async () =>
+    {
+        // The script no longer stops there, and the application ended it 90 seconds after the cancel: the app was complete, and
+        // was left without its supersedence and its assignment.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        using var cancel = new System.Threading.CancellationTokenSource();
+        mock.Interfere = (method, path, before) =>
+        {
+            if (!path.EndsWith("/updateRelationships", StringComparison.Ordinal)) return 0;
+            cancel.Cancel();
+            System.Threading.Thread.Sleep(4000);
+            return 0;
+        };
+        string folder = Path.GetDirectoryName(Release28Tests.Package(tmp));
+        string graph = Environment.GetEnvironmentVariable("J365_GRAPH_URL"), login = Environment.GetEnvironmentVariable("J365_LOGIN_URL");
+        var patience = IntunePublisher.CancelPatience;
+        try
+        {
+            Environment.SetEnvironmentVariable("J365_GRAPH_URL", mock.Base);
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", mock.Base + "/login");
+            IntunePublisher.CancelPatience = TimeSpan.FromSeconds(1);
+            var o = new PublishOptions { TenantId = Pilot, ClientId = Pilot, IfExists = "Supersede", AssignIntent = "required", AssignTo = "Group", GroupId = Pilot };
+            var r = await IntunePublisher.RunInAppAsync(folder, o, "mock-refresh", _ => { }, cancel.Token);
+            Assert.True(cancel.IsCancellationRequested);
+            Assert.Equal((true, false, false), (r.IsPublished, r.Finishing, r.IsPartial));
+            Assert.Single(mock.Requests("POST", "/assign"));
+        }
+        finally
+        {
+            IntunePublisher.CancelPatience = patience;
+            Environment.SetEnvironmentVariable("J365_GRAPH_URL", graph);
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", login);
+        }
+    });
+
+    [Theory]
+    [InlineData("-IfExists CreateNew -AppId " + Old1, "-AppId")]
+    [InlineData("-IfExists Fail -AppId " + Old1, "-AppId")]
+    [InlineData("-IfExists Update -SupersedenceType Replace", "-SupersedenceType")]
+    [InlineData("-IfExists Fail -AssignIntent required -AssignTo AllDevices -FilterMode exclude", "-FilterMode")]
+    public void An_option_that_would_do_nothing_is_refused(string arguments, string named)
+    {
+        // A filter without its id sent the app to every device; an app chosen by its id was updated although a new one was asked for.
+        using var tmp = new TempFolder();
+        using var mock = Tenant((Old1, "1.9.0"));
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, arguments);
+        Assert.True(exit == 1, output);
+        Assert.StartsWith(named, r.Error);
+        Assert.Empty(mock.Calls);
     }
 
     // ------------------------------------------------------------------ the upload

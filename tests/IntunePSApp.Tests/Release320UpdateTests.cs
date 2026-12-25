@@ -243,14 +243,185 @@ public class Release320UpdateTests
             Assert.Equal("", For(Published(), "Fail").AppId);
             // Never sent to the tenant of another customer because this computer is connected to it now.
             Assert.Null(For(Published(OtherTenant)));
-            // A domain and an id cannot be compared: looked up by its name, as a package never published.
-            Assert.Equal("", For(Published("contoso.onmicrosoft.com")).AppId);
+            // A domain and an id cannot be compared: not knowing whose tenant it is, the package is not sent.
+            Assert.Null(For(Published("contoso.onmicrosoft.com")));
+            // The publication wrote the id beside the domain that was typed.
+            var both = Published("contoso.onmicrosoft.com");
+            both.TenantGuid = Tenant.ToUpperInvariant();
+            Assert.Equal(AppId, For(both).AppId);
+            both.TenantGuid = OtherTenant;
+            Assert.Null(For(both));
             ConfigStore.Current.IntuneTenantId = "contoso.onmicrosoft.com";
             Assert.Equal(AppId, For(Published("Contoso.onmicrosoft.com")).AppId);
+            // Connected by a domain, the token of the session says which tenant it is.
+            var o = new PublishOptions { TenantId = "contoso.onmicrosoft.com", IfExists = "Update" };
+            Assert.Equal(AppId, PackageUpdater.Publication(Package(tmp, published: Published()), o, Tenant).AppId);
+            Assert.Null(PackageUpdater.Publication(Package(tmp, published: Published()), o, OtherTenant));
             Directory.Delete(tmp.Path, true);
             Assert.Equal("", For(null).AppId);
         }
         finally { ConfigStore.Current.IntuneTenantId = before; }
+    }
+
+    // An update that was refused, failed or only generated left a package without a publication: from it, the next version went
+    // to whatever tenant was connected, over the app of another customer.
+    [Theory]
+    [InlineData(true)]    // the earlier package is still in the folder
+    [InlineData(false)]   // it was deleted: the new one says where it came from
+    public void A_package_that_was_not_published_remembers_the_app_it_updates(bool kept)
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "3.0" });
+        string before = ConfigStore.Current.IntuneTenantId;
+        try
+        {
+            var first = Package(tmp, published: Published(OtherTenant));
+            var second = Package(tmp, s => (s.AppVersion, s.CatalogVersion) = ("2.0", "2.0"), "Contoso_App_2.0");
+            if (!kept)
+            {
+                IntunePublisher.KeepOrigin(Path.Combine(second.Folder, "Intune"), first.Origin, publish: false);
+                Directory.Delete(first.Folder, true);
+            }
+            second = PackageBuilder.History(tmp.Path).Single(i => i.HasUpdate);
+            Assert.Equal("2.0", second.AppVersion);
+            Assert.False(second.IsPublished);
+            Assert.Null(second.Publication);
+            Assert.Equal(AppId, second.Origin.AppId);
+
+            ConfigStore.Current.IntuneTenantId = Tenant;
+            Assert.Null(PackageUpdater.Publication(second, new PublishOptions { IfExists = "Update" }));
+            ConfigStore.Current.IntuneTenantId = OtherTenant;
+            Assert.Equal(AppId, PackageUpdater.Publication(second, new PublishOptions { IfExists = "Update" }).AppId);
+            // Its own publication counts from then on.
+            var own = Published(Tenant);
+            own.AppId = "bbbbbbbb-1111-4111-8111-000000000002";
+            tmp.File(Path.Combine("Contoso_App_2.0", "Intune", IntunePublisher.ResultFileName), JsonSerializer.Serialize(own, Json.Options));
+            Assert.Equal(own.AppId, PackageBuilder.History(tmp.Path).Single(i => i.HasUpdate).Origin.AppId);
+        }
+        finally { ConfigStore.Current.IntuneTenantId = before; }
+    }
+
+    [Fact]
+    public async Task The_sign_in_service_says_which_tenant_a_domain_is()
+    {
+        using var server = new ScriptedServer((ctx, n) =>
+        {
+            bool known = ctx.Request.Url.AbsolutePath == "/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration";
+            ctx.Response.StatusCode = known ? 200 : 400;
+            byte[] text = System.Text.Encoding.UTF8.GetBytes(known ? $"{{\"issuer\":\"https://login.microsoftonline.com/{Tenant}/v2.0\"}}" : "{\"error\":\"invalid_tenant\"}");
+            ctx.Response.OutputStream.Write(text);
+            ctx.Response.Close();
+            return Task.CompletedTask;
+        });
+        string before = Environment.GetEnvironmentVariable("J365_LOGIN_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", server.Base);
+            Assert.Equal(Tenant, await EntraAuth.TenantOfAsync("contoso.onmicrosoft.com", CancellationToken.None));
+            Assert.Equal("", await EntraAuth.TenantOfAsync("gone.example", CancellationToken.None));
+            // An id is what is asked for, and an empty name asks nothing.
+            Assert.Equal(OtherTenant, await EntraAuth.TenantOfAsync(OtherTenant, CancellationToken.None));
+            Assert.Equal("", await EntraAuth.TenantOfAsync("", CancellationToken.None));
+            // No answer: the tenant is not known, and nothing is thrown.
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", "http://127.0.0.1:9");
+            Assert.Equal("", await EntraAuth.TenantOfAsync("contoso.onmicrosoft.com", CancellationToken.None));
+        }
+        finally { Environment.SetEnvironmentVariable("J365_LOGIN_URL", before); }
+    }
+
+    // The next week, a scheduled task found nothing to update and ended with 0: the version that failed was never published.
+    [Fact]
+    public void An_update_that_was_not_published_is_published_the_next_time()
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup()));
+        PackageHistoryItem Second(string folder, Action<PackageSettings> change = null)
+            => Package(tmp, s => { (s.AppVersion, s.CatalogVersion) = ("2.0", "2.0"); change?.Invoke(s); }, folder);
+        Package(tmp, published: Published());
+        // Made in the editor, or updated without the publication: a person decides.
+        Second("ByHand_2.0", s => s.AppName = "By hand");
+        IntunePublisher.KeepOrigin(Path.Combine(Second("Generated_2.0", s => s.AppName = "Generated").Folder, "Intune"), Published(), publish: false);
+        Assert.Empty(PackageUpdater.Pending(PackageBuilder.History(tmp.Path)));
+
+        IntunePublisher.KeepOrigin(Path.Combine(Second("Contoso_App_2.0").Folder, "Intune"), Published(), publish: true);
+        var item = Assert.Single(PackageUpdater.Pending(PackageBuilder.History(tmp.Path)));
+        Assert.Equal(("Contoso App 2.0", true), (item.Title, item.OnlyPublishes));
+        // --check says it too, when the publication is asked for.
+        Assert.Empty(PackageUpdater.Due(PackageBuilder.History(tmp.Path), publish: false));
+        Assert.True((bool)Assert.Single(JsonNode.Parse(PackageUpdater.List(PackageBuilder.History(tmp.Path), publish: true)).AsArray())["AwaitsPublication"]);
+        Assert.Equal(AppId, item.Earlier.Origin.AppId);
+        // With a newer version in the database it is the update that is published.
+        using (TestCatalog.With(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "3.0" }))
+            Assert.Empty(PackageUpdater.Pending(PackageBuilder.History(tmp.Path)));
+        // Published since, here or in the editor.
+        tmp.File(Path.Combine("Contoso_App_2.0", "Intune", IntunePublisher.ResultFileName), JsonSerializer.Serialize(Published(), Json.Options));
+        Assert.Empty(PackageUpdater.Pending(PackageBuilder.History(tmp.Path)));
+    }
+
+    [Theory]
+    [InlineData(Tenant)]
+    [InlineData(OtherTenant)]
+    public void What_was_left_out_of_Intune_is_published_in_the_tenant_of_the_app_and_in_no_other(string publishedIn) => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        using var built = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup()));
+        using var intune = new IntuneGraphMock();
+        intune.Existing.Add(IntuneGraphMock.Win32App(AppId, "Another name now", "1.0", "2026-01-10T10:00:00Z"));
+        string folder = Path.Combine(Package(tmp, s => (s.AppVersion, s.CatalogVersion) = ("2.0", "2.0"), "Contoso_App_2.0").Folder, "Intune");
+        Release28Tests.Package(built);
+        Directory.Move(Path.Combine(built.Path, "Intune"), folder);
+        IntunePublisher.KeepOrigin(folder, Published(publishedIn), publish: true);
+        string graph = Environment.GetEnvironmentVariable("J365_GRAPH_URL"), login = Environment.GetEnvironmentVariable("J365_LOGIN_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("J365_GRAPH_URL", intune.Base);
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", intune.Base + "/login");
+            Screen.SignIn();   // to Tenant
+            var item = Assert.Single(PackageUpdater.Pending(PackageBuilder.History(tmp.Path)));
+            await BatchPackager.RunAsync(new[] { item }, new BatchOptions { Publish = true, IfExists = "Update" }, CancellationToken.None);
+            var left = PackageUpdater.Pending(PackageBuilder.History(tmp.Path));
+            if (publishedIn == Tenant)
+            {
+                Assert.True(item.State == BatchState.Published, item.Message);
+                Assert.Single(intune.Requests("PATCH", "/mobileApps/" + AppId));
+                Assert.Equal(0, BatchPackager.ExitCode(new[] { item }, publish: true));
+                Assert.Empty(left);
+            }
+            else
+            {
+                Assert.Equal((BatchState.Warning, T("PkgUpdate_OtherTenant", OtherTenant)), (item.State, item.Message));
+                Assert.Empty(intune.Requests("PATCH", "/mobileApps"));
+                Assert.Empty(intune.Requests("POST", "/mobileApps"));
+                Assert.Equal(1, BatchPackager.ExitCode(new[] { item }, publish: true));
+                Assert.Single(left);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("J365_GRAPH_URL", graph);
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", login);
+        }
+    });
+
+    [Fact]
+    public void The_command_ends_with_0_only_when_everything_that_was_asked_for_was_done()
+    {
+        BatchItem Item(BatchState state, PublishResult publication = null)
+        {
+            var i = new BatchItem(App(Setup()), Setup()) { Publication = publication };
+            i.Finish(state, "");
+            return i;
+        }
+        var noAssignment = Published();
+        noAssignment.Assignment = "failed: HTTP 400";
+        // Generated, and the publication was not asked for.
+        Assert.Equal(0, BatchPackager.ExitCode(new[] { Item(BatchState.Done), Item(BatchState.Warning) }, publish: false));
+        Assert.Equal(1, BatchPackager.ExitCode(new[] { Item(BatchState.Done), Item(BatchState.Skipped) }, publish: false));
+        Assert.Equal(0, BatchPackager.ExitCode(new[] { Item(BatchState.Published, Published()), Item(BatchState.Warning, Published()) }, publish: true));
+        // Generated and not published (another tenant), and published without the assignment that was asked for.
+        Assert.Equal(1, BatchPackager.ExitCode(new[] { Item(BatchState.Published, Published()), Item(BatchState.Warning) }, publish: true));
+        Assert.Equal(1, BatchPackager.ExitCode(new[] { Item(BatchState.Warning, noAssignment) }, publish: true));
     }
 
     [Fact]
