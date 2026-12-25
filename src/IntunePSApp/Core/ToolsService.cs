@@ -355,7 +355,6 @@ namespace J365.IntunePSApp.Core
         }
     }
 
-    /// <summary>Checks the syntax of generated scripts with the Windows PowerShell 5.1 parser (the engine that runs the package).</summary>
     /// <summary>
     /// Windows App Control (WDAC) policies with script rules - Smart App Control among them - run unsigned scripts in
     /// Constrained Language Mode: the .NET calls of the detection script, of the local tests and of the publishing script
@@ -396,6 +395,7 @@ namespace J365.IntunePSApp.Core
         }
     }
 
+    /// <summary>Checks the syntax of generated scripts with the Windows PowerShell 5.1 parser (the engine that runs the package).</summary>
     public static class PowerShellValidator
     {
         /// <summary>Instant feedback while typing: unbalanced braces. Returns null when nothing looks wrong.</summary>
@@ -415,49 +415,107 @@ namespace J365.IntunePSApp.Core
         public static bool HasExit(string code)
             => Regex.IsMatch(CodeOnly(code) ?? "", @"(?:^|[;{}(|&\n])\s*exit(?![\w-])(?!\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        /// <summary>
+        /// The code without its comments: the texts and the number of each line stay as they are. Null when a comment or a
+        /// here-string does not end.
+        /// </summary>
+        internal static string WithoutComments(string code) => Read(code, keepTexts: true);
+
         /// <summary>The code without the text of its strings and comments: braces and words there are text (-replace '\{', '' is valid). Null when one of them does not end.</summary>
-        private static string CodeOnly(string code)
+        private static string CodeOnly(string code) => Read(code, keepTexts: false);
+
+        private static string Read(string code, bool keepTexts)
         {
             if (string.IsNullOrWhiteSpace(code)) return "";
             int n = code.Length;
             var kept = new StringBuilder(n);
+            // "#" and "<#" begin a comment only where a word begins: a#b, a<#b and `# are words.
+            bool wordBegins = true;
             for (int i = 0; i < n; i++)
             {
                 char c = code[i];
                 char next = i + 1 < n ? code[i + 1] : '\0';
-                if (c == '@' && (next == '\'' || next == '"'))
+                bool hereString = c == '@' && (IsSingleQuote(next) || IsDoubleQuote(next));
+                if (hereString || IsSingleQuote(c) || IsDoubleQuote(c))
                 {
-                    int end = code.IndexOf("\n" + next + "@", i + 2, StringComparison.Ordinal);
+                    int end = hereString ? EndOfHereString(code, i) : EndOfText(code, i);
                     if (end < 0) return null;
-                    i = end + 2;
-                    kept.Append('"');
+                    if (keepTexts) kept.Append(code, i, Math.Min(end + 1, n) - i);
+                    else kept.Append('"');
+                    i = end; // a text where a word begins is the whole word: what follows it begins another
                 }
-                else if (c == '\'')
-                {
-                    for (i++; i < n; i++)
-                    {
-                        if (code[i] != '\'') continue;
-                        if (i + 1 < n && code[i + 1] == '\'') { i++; continue; } // '' is an escaped quote
-                        break;
-                    }
-                    kept.Append('"');
-                }
-                else if (c == '"')
-                {
-                    for (i++; i < n && code[i] != '"'; i++) if (code[i] == '`') i++;
-                    kept.Append('"');
-                }
-                else if (c == '<' && next == '#')
+                else if (c == '<' && next == '#' && wordBegins)
                 {
                     int end = code.IndexOf("#>", i + 2, StringComparison.Ordinal);
                     if (end < 0) return null;
+                    kept.Append(' ');
+                    if (keepTexts) kept.Append('\n', code.AsSpan(i, end - i).Count('\n'));
                     i = end + 1;
                 }
-                else if (c == '#') { while (i < n && code[i] != '\n') i++; kept.Append('\n'); }
-                else if (c == '`') { i++; kept.Append(' '); }
-                else kept.Append(c);
+                else if (c == '#' && wordBegins)
+                {
+                    while (i + 1 < n && code[i + 1] != '\n') i++;
+                }
+                else if (c == '`')
+                {
+                    if (keepTexts) kept.Append(code, i, Math.Min(2, n - i));
+                    else kept.Append(' ');
+                    i++;
+                    wordBegins = next is '\r' or '\n';
+                }
+                else
+                {
+                    kept.Append(c);
+                    wordBegins = char.IsWhiteSpace(c) || ";(){}|,&".Contains(c);
+                }
             }
             return kept.ToString();
+        }
+
+        // Windows PowerShell takes the quotes of a word processor for the ones of the keyboard.
+        private static bool IsSingleQuote(char c) => c is '\'' or '\u2018' or '\u2019' or '\u201A' or '\u201B';
+        private static bool IsDoubleQuote(char c) => c is '"' or '\u201C' or '\u201D' or '\u201E';
+
+        /// <summary>The last character of the here-string that begins at <paramref name="start"/> (@' or @"), or -1.</summary>
+        private static int EndOfHereString(string code, int start)
+        {
+            bool single = IsSingleQuote(code[start + 1]);
+            for (int i = code.IndexOf('\n', start); i >= 0 && i + 2 < code.Length; i = code.IndexOf('\n', i + 1))
+                if (code[i + 2] == '@' && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) return i + 2;
+            return -1;
+        }
+
+        /// <summary>The closing quote of the text that begins at <paramref name="start"/>, or the length of the code when it does not end.</summary>
+        private static int EndOfText(string code, int start)
+        {
+            int n = code.Length;
+            bool single = IsSingleQuote(code[start]);
+            for (int i = start + 1; i < n; i++)
+            {
+                char c = code[i];
+                if (single ? IsSingleQuote(c) : IsDoubleQuote(c))
+                {
+                    // Twice in a row, the quote is part of the text.
+                    if (i + 1 < n && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) { i++; continue; }
+                    return i;
+                }
+                if (single) continue;
+                if (c == '`') i++;
+                else if (c == '$' && i + 1 < n && code[i + 1] == '(')
+                {
+                    // $( ) inside a text is code, with texts of its own.
+                    int depth = 0;
+                    for (i++; i < n; i++)
+                    {
+                        c = code[i];
+                        if (c == '`') i++;
+                        else if (IsSingleQuote(c) || IsDoubleQuote(c)) i = EndOfText(code, i);
+                        else if (c == '(') depth++;
+                        else if (c == ')' && --depth == 0) break;
+                    }
+                }
+            }
+            return n;
         }
 
         /// <summary>Parses the file without running it. Returns one "line: message" entry per syntax error.</summary>

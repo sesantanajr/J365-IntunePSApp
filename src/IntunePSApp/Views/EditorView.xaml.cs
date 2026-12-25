@@ -816,7 +816,6 @@ namespace J365.IntunePSApp.Views
             _followedVersion = now;
         }
 
-        /// <summary>Spells out the order on the device: close the app, uninstall what is there, install the new version.</summary>
         /// <summary>Turning the reinstall on starts a round: every device reinstalls once. Off and on again starts another.</summary>
         private void Reinstall_Click(object sender, RoutedEventArgs e)
         {
@@ -836,6 +835,7 @@ namespace J365.IntunePSApp.Views
                 : T("Ed_ReinstallHint");
         }
 
+        /// <summary>Spells out the order on the device: close the app, uninstall what is there, install the new version.</summary>
         private void UpdateExistingFlow()
         {
             if (ExistingFlow == null) return;
@@ -1895,9 +1895,6 @@ namespace J365.IntunePSApp.Views
         private bool _publishRunning;
         /// <summary>The publication runs inside the application: its progress is in the publishing window, not in a PowerShell window.</summary>
         private bool _publishInApp;
-
-        /// <summary>A publication that ends with this window is running.</summary>
-
 
         private async void Publish_Click(object sender, RoutedEventArgs e)
         {

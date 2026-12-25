@@ -395,7 +395,6 @@ namespace J365.IntunePSApp.Core
             return Names.Safe($"{app}_{version}");
         }
 
-        /// <summary>Names of package files (SupportFiles) an action depends on.</summary>
         /// <summary>The file on this computer that an action names inside SupportFiles ("settings.reg", "folder\settings.reg"), or null.</summary>
         private static string ExtraFile(PackageSettings s, string reference)
         {
@@ -742,16 +741,35 @@ namespace J365.IntunePSApp.Core
             string thumbprint = AppCertificate.Normalize(ConfigStore.Current.SigningCertThumbprint);
             string tsa = ConfigStore.Current.SigningUseTimestamp ? ConfigStore.Current.SigningTimestampUrl : "";
             string warning = thumbprint.Length == 0 ? T("Log_ScriptSignNoCert") : null;
+            var done = new List<(string, PackageSigner.Result)>();
             foreach (string script in thumbprint.Length == 0 ? Enumerable.Empty<string>() : scripts)
             {
                 var signed = await Task.Run(() => PackageSigner.SignScriptFile(script, thumbprint, tsa), ct);
-                if (signed.Ok) { Log.Ok(T("Log_ScriptSigned", Path.GetFileName(script), signed.Signer)); continue; }
+                if (signed.Ok)
+                {
+                    Log.Ok(T("Log_ScriptSigned", Path.GetFileName(script), signed.Signer));
+                    done.Add((Path.GetFileName(script), signed));
+                    continue;
+                }
                 warning = T("Log_ScriptSignFailed", Path.GetFileName(script) + ": " + signed.Error);
                 break;
             }
+            warning ??= SignatureWarning(done, tsa);
             if (warning == null) return;
             Log.Warn(warning);
             warnings.Add(warning);
+        }
+
+        /// <summary>
+        /// The warning for scripts signed without the timestamp that was asked for, or null: the devices stop accepting them
+        /// when the certificate expires, long after the package was generated.
+        /// </summary>
+        internal static string SignatureWarning(IEnumerable<(string Script, PackageSigner.Result Result)> signed, string server)
+        {
+            var without = signed.Where(s => s.Result.ValidUntil != null).ToList();
+            return without.Count == 0 ? null
+                : T("Log_ScriptSignNoTimestamp", string.Join(", ", without.Select(s => s.Script)), server,
+                    without[0].Result.ValidUntil.Value.ToString("d", Culture()));
         }
 
         /// <summary>Embedded companion script with the product name and repository of this build (forks get their own links).</summary>
