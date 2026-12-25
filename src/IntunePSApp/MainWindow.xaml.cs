@@ -186,7 +186,7 @@ namespace J365.IntunePSApp
             string f = files[0];
             if (!IsSupportedWindowDrop(f)) return;
             e.Handled = true;
-            await OpenDroppedFileAsync(f);
+            await OpenFileAsync(f);
         }
 
         private static bool IsSupportedWindowDrop(string file)
@@ -195,16 +195,17 @@ namespace J365.IntunePSApp
                 || file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
                 || file.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
 
-        private async Task OpenDroppedFileAsync(string file)
+        /// <summary>Opens a file where it belongs: a batch kit in the catalog, a project or an installer in the editor.</summary>
+        internal async Task OpenFileAsync(string file)
         {
-            if (file.EndsWith(".j365batch.json", StringComparison.OrdinalIgnoreCase))
+            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && PackageBuilder.IsBatchKit(file))
             {
                 Navigate("catalog");
                 await Catalog.LoadBatchKitFileAsync(file);
                 return;
             }
             Navigate("editor");
-            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) Editor.LoadProject(file);
+            if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) await Editor.LoadProjectAsync(file);
             else await Editor.AnalyzeFileAsync(file);
         }
 
@@ -225,7 +226,7 @@ namespace J365.IntunePSApp
             else if (!App.HasArg("--no-update")) _ = BackgroundChecksAsync();
 
             string open = App.Args.FirstOrDefault(a => !a.StartsWith("-") && File.Exists(a));
-            if (open != null) await OpenDroppedFileAsync(open);
+            if (open != null) await OpenFileAsync(open);
         }
 
         /// <summary>Quiet housekeeping after start: database, optional tools and new versions. Never interrupts the user.</summary>
@@ -294,7 +295,7 @@ namespace J365.IntunePSApp
             UserControl page = key switch { "catalog" => Catalog, "editor" => Editor, "packages" => Packages, "settings" => Settings, _ => Home };
             UpdateCaption();
             // Settings is a form: shown again while it is open (the Intune card of the sidebar, a link of Home), only its
-            // information is refreshed; reloading the fields would throw away what was typed and not saved yet.
+            // information is refreshed. Coming back to it, the fields are read again except those typed and not saved yet.
             if (page == Settings && PageHost.Content == Settings) Settings.RefreshInfo();
             else if (page is IRefreshable r) r.Refresh();
             PageHost.Content = page;
@@ -778,8 +779,18 @@ namespace J365.IntunePSApp
         {
             if (Editor == null) return true;
             if (Editor.IsBuilding) { Ui.Warn(T(buildingMessageKey)); return false; }
-            return App.HasArg("--snapshot") || !Editor.HasUnsavedChanges
-                || Ui.Confirm(T("Main_ConfirmExitUnsaved"), T("Main_ExitAnyway"), T("Common_Cancel"), danger: true);
+            return ConfirmLosses();
+        }
+
+        /// <summary>What closing now would lose, asked one at a time. True when it may be lost, or there is nothing.</summary>
+        private bool ConfirmLosses()
+        {
+            if (App.HasArg("--snapshot")) return true;
+            static bool Accepted(string key) => Ui.Confirm(T(key), T("Main_ExitAnyway"), T("Common_Cancel"), danger: true);
+            return (!Editor.IsPublishing || Accepted("Main_ConfirmExitPublishing"))
+                // Changes to the open package that were neither saved nor generated.
+                && (Editor.IsBuilding || !Editor.HasUnsavedChanges || Accepted("Main_ConfirmExitUnsaved"))
+                && (Settings?.HasUnsavedChanges != true || Accepted("Main_ConfirmExitSettings"));
         }
 
         /// <summary>Closes the application after <see cref="ConfirmClosing"/>: nothing more is asked, the window placement is saved.</summary>
@@ -795,9 +806,7 @@ namespace J365.IntunePSApp
             if (!_closingWithoutQuestions)
             {
                 if (Editor != null && Editor.IsBuilding && !Ui.Confirm(T("Main_ConfirmExitBuilding"), danger: true)) { e.Cancel = true; return; }
-                // Changes to the open package that were neither saved nor generated are not lost without a question.
-                if (!App.HasArg("--snapshot") && Editor != null && !Editor.IsBuilding && Editor.HasUnsavedChanges
-                    && !Ui.Confirm(T("Main_ConfirmExitUnsaved"), T("Main_ExitAnyway"), T("Common_Cancel"), danger: true)) { e.Cancel = true; return; }
+                if (Editor != null && !ConfirmLosses()) { e.Cancel = true; return; }
             }
             SavePlacement();
             base.OnClosing(e);

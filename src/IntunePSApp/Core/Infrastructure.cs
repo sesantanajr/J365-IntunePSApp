@@ -298,10 +298,20 @@ namespace J365.IntunePSApp.Core
             return Directory.Exists(legacy) ? legacy : AppPaths.DefaultOutput;
         }
 
-        public static void Save()
+        /// <summary>Writes the settings. False when the file could not be written: they are only in use until the application closes.</summary>
+        public static bool Save() => Save(out _);
+
+        /// <summary>The same, with the reason of a failure.</summary>
+        public static bool Save(out string problem)
         {
-            try { Json.Save(AppPaths.ConfigFile, Current); }
-            catch (Exception ex) { Log.Warn(T("Log_ConfigSaveFailed", ex.Message)); }
+            problem = null;
+            try { Json.Save(AppPaths.ConfigFile, Current); return true; }
+            catch (Exception ex)
+            {
+                problem = ex.Message;
+                Log.Warn(T("Log_ConfigSaveFailed", ex.Message));
+                return false;
+            }
         }
     }
 

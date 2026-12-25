@@ -99,10 +99,10 @@ namespace J365.IntunePSApp.Views
 
         private static PackageHistoryItem Item(object sender) => (sender as FrameworkElement)?.Tag as PackageHistoryItem;
 
-        private void Reopen_Click(object sender, RoutedEventArgs e)
+        private async void Reopen_Click(object sender, RoutedEventArgs e)
         {
             var i = Item(sender);
-            if (i != null) MainWindow.Current.Editor.LoadProject(i.ProjectFile);
+            if (i != null) await MainWindow.Current.Editor.LoadProjectAsync(i.ProjectFile);
         }
 
         private async void Update_Click(object sender, RoutedEventArgs e)

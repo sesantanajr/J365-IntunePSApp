@@ -35,6 +35,18 @@ namespace J365.IntunePSApp.Views
         public static bool Confirm(string text, string yes = null, string no = null, bool danger = false)
             => Show(text, danger ? MessageKind.Warning : MessageKind.Question, yes ?? T("Common_Yes"), no ?? T("Common_No"), danger);
 
+        /// <summary>
+        /// A question with two ways forward and a way back: true for the primary button, false for the other, null when the
+        /// person gives up (Cancel, Esc or the X).
+        /// </summary>
+        public static bool? Choose(string text, string primary, string secondary, string cancel = null)
+        {
+            var d = new MessageDialog(text, MessageKind.Question, primary, secondary, cancel: cancel ?? T("Common_Cancel"));
+            SetOwner(d);
+            d.ShowDialog();
+            return d.Choice;
+        }
+
         private static bool Show(string text, MessageKind kind, string primary = null, string secondary = null, bool danger = false)
         {
             var d = new MessageDialog(text, kind, primary ?? T("Common_Ok"), secondary, danger);
@@ -237,10 +249,13 @@ namespace J365.IntunePSApp.Views
 
     public class MessageDialog : DialogWindow
     {
-        public MessageDialog(string text, MessageKind kind, string primary, string secondary, bool danger = false)
+        /// <summary>The button pressed: true for the primary one, false for the secondary one, null for none of them.</summary>
+        public bool? Choice { get; private set; }
+
+        public MessageDialog(string text, MessageKind kind, string primary, string secondary, bool danger = false, string cancel = null)
         {
             Title = AppInfo.Name;
-            Width = 500;
+            Width = cancel == null ? 500 : 600;
             SizeToContent = SizeToContent.Height;
             MaxHeight = Math.Min(680, MaxHeight);
             ResizeMode = ResizeMode.NoResize;
@@ -256,8 +271,9 @@ namespace J365.IntunePSApp.Views
             var root = new DockPanel { Margin = new Thickness(24, 22, 24, 20) };
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
-            if (!string.IsNullOrEmpty(secondary)) bar.Children.Add(MakeButton(secondary, "SecondaryButton", (s, e) => DialogResult = false));
-            var ok = MakeButton(primary, danger ? "DangerButton" : "PrimaryButton", (s, e) => DialogResult = true);
+            if (cancel != null) bar.Children.Add(MakeButton(cancel, "SecondaryButton", (s, e) => DialogResult = false));
+            if (!string.IsNullOrEmpty(secondary)) bar.Children.Add(MakeButton(secondary, "SecondaryButton", (s, e) => { Choice = false; DialogResult = false; }));
+            var ok = MakeButton(primary, danger ? "DangerButton" : "PrimaryButton", (s, e) => { Choice = true; DialogResult = true; });
             ok.IsDefault = !danger;
             bar.Children.Add(ok);
             root.Children.Add(bar);

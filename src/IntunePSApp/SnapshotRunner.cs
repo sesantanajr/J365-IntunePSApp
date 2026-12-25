@@ -118,7 +118,7 @@ namespace J365.IntunePSApp
                 string project = App.Arg("--snapshot-project");
                 if (!string.IsNullOrEmpty(project) && File.Exists(project))
                 {
-                    w.Editor.LoadProject(project);
+                    await w.Editor.LoadProjectAsync(project);
                     if (App.HasArg("--snapshot-include-deps")) await w.Editor.IncludeDependenciesAsync();
                 }
                 else if (!string.IsNullOrEmpty(inst) && File.Exists(inst))
@@ -178,7 +178,7 @@ namespace J365.IntunePSApp
                     string fixtureProject = Path.Combine(fixture, PackageLayout.ProjectFile);
                     Json.Save(fixtureProject, settings);
                     PackageRevision.Save(fixture, settings);
-                    w.Editor.LoadProject(fixtureProject);
+                    await w.Editor.LoadProjectAsync(fixtureProject);
                     if (!w.Editor.CurrentBuildMatchesSettings) throw new InvalidOperationException("A freshly loaded build does not match its settings.");
                     var owner = (System.Windows.Controls.TextBox)w.Editor.FindName("TxtOwner");
                     owner.Text += " changed";
@@ -188,7 +188,7 @@ namespace J365.IntunePSApp
                     await Shot("04-editor-needs-rebuild");
                     if (((FrameworkElement)w.Editor.FindName("PublishCallout")).IsEnabled || ((FrameworkElement)w.Editor.FindName("TestActions")).IsEnabled)
                         throw new InvalidOperationException("Stale package actions remain visually enabled.");
-                    w.Editor.LoadProject(fixtureProject);
+                    await w.Editor.LoadProjectAsync(fixtureProject);
                     if (w.Editor.LastIntuneFolder != null) throw new InvalidOperationException("Reopening offered a stale build.");
                     await Shot("04-editor-reopened-changes");
                     File.WriteAllText(Path.Combine(dir, "workspace-checks.txt"), "load, edit, save, stale build and reopen: passed");

@@ -736,6 +736,26 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>
+        /// The same for a package that had no installer yet: what was typed before choosing it stays wherever the installer
+        /// and the database say nothing.
+        /// </summary>
+        public static void ApplyToDraft(PackageSettings draft, InstallerInfo info)
+        {
+            var typed = draft.Clone();
+            ApplyTo(draft, info);
+            string Or(string found, string before) => string.IsNullOrWhiteSpace(found) ? before ?? "" : found;
+            draft.AppVendor = Or(draft.AppVendor, typed.AppVendor);
+            draft.Description = Or(draft.Description, typed.Description);
+            draft.Homepage = Or(draft.Homepage, typed.Homepage);
+            draft.PrivacyUrl = Or(draft.PrivacyUrl, typed.PrivacyUrl);
+            draft.InstallArgs = Or(draft.InstallArgs, typed.InstallArgs);
+            draft.UninstallExeArgs = Or(draft.UninstallExeArgs, typed.UninstallExeArgs);
+            draft.ExtraSuccessCodes = Or(draft.ExtraSuccessCodes, typed.ExtraSuccessCodes);
+            foreach (var p in typed.ProcessesToClose ?? new List<string>())
+                if (!draft.ProcessesToClose.Contains(p, StringComparer.OrdinalIgnoreCase)) draft.ProcessesToClose.Add(p);
+        }
+
+        /// <summary>
         /// What the script takes from the installer file itself (technology of an .exe; upgrade code, major upgrade and
         /// external cabinets of an .msi), read for a project saved before 3.1, which does not have it. What the project
         /// already says is kept. Never throws: a file that is missing or cannot be read changes nothing.

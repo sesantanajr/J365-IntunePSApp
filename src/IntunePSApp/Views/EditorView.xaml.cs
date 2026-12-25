@@ -99,6 +99,9 @@ namespace J365.IntunePSApp.Views
             // Texts built in code on the Uninstall and Detection steps follow the language too.
             UpdateDetectionPanels();
             UpdateUninstallByCode();
+            if (_installedText != null) InstalledInfo.Text = _installedText();
+            if (_detectionText != null) DetResultText.Text = _detectionText();
+            UpdateAppIconHint();
         }
 
         // ------------------------------------------------------------------ load / collect
@@ -205,6 +208,9 @@ namespace J365.IntunePSApp.Views
         /// <summary>Remembers the package as saved, generated or loaded: what changes after this is "unsaved".</summary>
         private void MarkClean() { _cleanSnapshot = Snapshot(); UpdateWorkspaceState(); }
 
+        /// <summary>The package on screen exists nowhere else yet (customisations carried to another version, a recovered draft).</summary>
+        private void MarkUnsaved() { _cleanSnapshot = ""; UpdateWorkspaceState(); }
+
         private bool IsCurrentBuild => !NumericInputErrors().Any() && _last != null && _builtSnapshot != null && _builtSnapshot == PackageRevision.Fingerprint(Collect());
 
         private void UpdateWorkspaceState()
@@ -291,17 +297,19 @@ namespace J365.IntunePSApp.Views
             _appIconKind = kind;
             if (previous != null && previous != _installerIcon) TryDelete(previous);
             AppIconThumb.Source = MainWindow.LoadBitmap(_installerIcon);
-            AppIconHint.Text = _appIconKind switch
-            {
-                ImageTools.IconCustom => T("Ed_AppIconCustom"),
-                ImageTools.IconInstaller => T("Ed_AppIconInstaller"),
-                ImageTools.IconInstalled => T("Ed_AppIconInstalled"),
-                ImageTools.IconGenerated => T("Ed_AppIconGenerated"),
-                _ => T("Ed_AppIconNone")
-            };
+            UpdateAppIconHint();
             UpdateLogo();
             UpdateHeader();
         }
+
+        private void UpdateAppIconHint() => AppIconHint.Text = _appIconKind switch
+        {
+            ImageTools.IconCustom => T("Ed_AppIconCustom"),
+            ImageTools.IconInstaller => T("Ed_AppIconInstaller"),
+            ImageTools.IconInstalled => T("Ed_AppIconInstalled"),
+            ImageTools.IconGenerated => T("Ed_AppIconGenerated"),
+            _ => T("Ed_AppIconNone")
+        };
 
         private static void TryDelete(string file)
         {
@@ -436,38 +444,40 @@ namespace J365.IntunePSApp.Views
                 main.HideBusy();
 
                 var cur = Collect();
-                bool hadInstaller = !string.IsNullOrEmpty(cur.InstallerPath);
-                bool keep = keepCustomisations, asked = false;
+                bool hadInstaller = !string.IsNullOrEmpty(cur.InstallerPath), unsaved = HasUnsavedChanges;
+                bool keep = keepCustomisations, startOver = false;
                 if (!keep && hadInstaller && IsSameApplication(cur, info) && !string.Equals(cur.InstallerPath, info.Path, StringComparison.OrdinalIgnoreCase))
                 {
-                    keep = Ui.Confirm(T("Ed_SameAppPrompt", info.AppName, cur.AppVersion, info.AppVersion), T("Ed_SameAppKeep"), T("Ed_SameAppReset"));
-                    asked = true;
+                    bool? choice = Ui.Choose(T("Ed_SameAppPrompt", info.AppName, cur.AppVersion, info.AppVersion), T("Ed_SameAppKeep"), T("Ed_SameAppReset"));
+                    if (choice == null) return;
+                    keep = choice == true;
+                    startOver = !keep;
                 }
                 // A new package replaces the one on screen: its unsaved changes are not lost without a question.
-                if (!keep && !asked && hadInstaller && !ConfirmDiscard()) return;
+                if (!keep && !startOver && hadInstaller && !ConfirmDiscard()) return;
 
-                PackageSettings s;
-                if (keep)
-                {
-                    s = cur;
-                    InstallerAnalyzer.ApplyNewVersion(s, info);
-                }
+                PackageSettings s = cur;
+                if (keep) InstallerAnalyzer.ApplyNewVersion(s, info);
+                // The first installer of this package: what was typed before choosing it stays.
+                else if (!hadInstaller) InstallerAnalyzer.ApplyToDraft(s, info);
                 else
                 {
                     s = ConfigStore.Current.NewPackage();
-                    // Branding edits always follow; actions and extra files only when nothing was packaged before.
+                    // Branding edits always follow to the next package.
                     s.CompanyName = cur.CompanyName; s.LogoPath = cur.LogoPath; s.AccentColor = cur.AccentColor; s.DialogStyle = cur.DialogStyle;
                     s.Language = cur.Language; s.LogsInIntuneFolder = cur.LogsInIntuneFolder; s.Author = cur.Author;
-                    if (!hadInstaller) { s.Actions = cur.Actions; s.ExtraFiles = cur.ExtraFiles; }
                     InstallerAnalyzer.ApplyTo(s, info);
                 }
                 _info = info;
                 _last = null;
                 ResetSandboxStatus();
                 LoadSettings(s);
+                // The customisations now go with another version, that was not saved or generated yet.
+                if (keep || (!hadInstaller && unsaved)) MarkUnsaved();
                 ShowAnalysis(info);
                 ResultCard.Visibility = Visibility.Collapsed;
                 LogCard.Visibility = Visibility.Collapsed;
+                ClearDetectionResults();
                 UpdateHeader();
                 Log.Ok(T("Log_Analyzed", info.FileName, info.AppName, info.AppVersion));
                 main.Toast(T("Ed_Identified", $"{info.AppName} {info.AppVersion}".Trim()), "ok");
@@ -541,19 +551,16 @@ namespace J365.IntunePSApp.Views
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
             {
                 string f = files[0];
-                if (f.EndsWith(".j365batch.json", StringComparison.OrdinalIgnoreCase))
-                {
-                    MainWindow.Current.Navigate("catalog");
-                    await MainWindow.Current.Catalog.LoadBatchKitFileAsync(f);
-                    return;
-                }
-                if (f.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) { LoadProject(f); return; }
+                if (f.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !(_step == 3 && files.Length > 1)) { await MainWindow.Current.OpenFileAsync(f); return; }
                 // Step 4 (Actions & Extra files): dropping files or folders adds them directly as extra files.
-                if (_step == 3 && (files.Length > 1 || Directory.Exists(f) || !(f.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))))
+                if (_step == 3)
                 {
-                    foreach (var path in files)
-                        if ((File.Exists(path) || Directory.Exists(path)) && !_extraFiles.Contains(path, StringComparer.OrdinalIgnoreCase))
-                            _extraFiles.Add(path);
+                    if (files.Length == 1 && (f.EndsWith(".msi", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        await DropInstallerOnExtrasAsync(f);
+                        return;
+                    }
+                    foreach (var path in files) AddExtra(path);
                     return;
                 }
                 // Step 7 (Branding): dropping an image sets the company logo.
@@ -565,6 +572,27 @@ namespace J365.IntunePSApp.Views
                 GoStep(0);
                 await AnalyzeFileAsync(f);
             }
+        }
+
+        private void AddExtra(string path)
+        {
+            if ((File.Exists(path) || Directory.Exists(path)) && !_extraFiles.Contains(path, StringComparer.OrdinalIgnoreCase)) _extraFiles.Add(path);
+        }
+
+        /// <summary>
+        /// One .exe or .msi dropped on the extra files: a prerequisite of this package or the installer of another one. The
+        /// package on screen is not replaced on a guess.
+        /// </summary>
+        internal async Task DropInstallerOnExtrasAsync(string file)
+        {
+            if (!string.IsNullOrEmpty(_s?.InstallerPath))
+            {
+                bool? choice = Ui.Choose(T("Ed_DropInstallerPrompt", Path.GetFileName(file), $"{TxtName.Text} {TxtVersion.Text}".Trim()), T("Ed_DropAsExtra"), T("Ed_DropAsInstaller"));
+                if (choice == null) return;
+                if (choice == true) { AddExtra(file); return; }
+            }
+            GoStep(0);
+            await AnalyzeFileAsync(file);
         }
 
         private void DropZone_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) => BrowseInstaller();
@@ -590,7 +618,7 @@ namespace J365.IntunePSApp.Views
         {
             // Opening the project replaces the package on screen: its unsaved changes are not lost without a question.
             if (!ConfirmDiscard()) return;
-            if (!LoadProject(projectFile, quiet: true)) return;
+            if (!await LoadProjectAsync(projectFile, quiet: true)) return;
             await UpdateFromCatalogAsync();
         }
 
@@ -1103,8 +1131,8 @@ namespace J365.IntunePSApp.Views
                     TxtLogo.Text = dest;
                 }
                 else c.LogoPath = "";
-                ConfigStore.Save();
-                MainWindow.Current.Toast(T("Ed_CompanySaved"), "ok");
+                if (ConfigStore.Save(out string problem)) MainWindow.Current.Toast(T("Ed_CompanySaved"), "ok");
+                else MainWindow.Current.Toast(T("Settings_NotSaved", AppPaths.ConfigFile, problem), "error");
             }
             catch (Exception ex) { Ui.Error(ex.Message); }
         }
@@ -1269,6 +1297,21 @@ namespace J365.IntunePSApp.Views
 
         // ------------------------------------------------------------------ uninstall / detection
 
+        private int _detectionTest;
+        /// <summary>The two answers below, written again when the language changes.</summary>
+        private Func<string> _installedText, _detectionText;
+
+        /// <summary>The answers of "Show matches on this PC" and "Test on this computer" are of the package that was on screen.</summary>
+        private void ClearDetectionResults()
+        {
+            _detectionTest++;   // the answer of a test still running is dropped
+            _installedText = _detectionText = null;
+            InstalledList.ItemsSource = null;
+            InstalledList.Visibility = Visibility.Collapsed;
+            InstalledInfo.Text = "";
+            DetResult.Visibility = Visibility.Collapsed;
+        }
+
         private void ShowInstalled_Click(object sender, RoutedEventArgs e)
         {
             string pat = TxtPattern.Text.Trim();
@@ -1276,7 +1319,8 @@ namespace J365.IntunePSApp.Views
             var list = InstallerAnalyzer.FindInstalled(pat);
             InstalledList.ItemsSource = list;
             InstalledList.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            InstalledInfo.Text = list.Count > 0 ? T("Ed_InstalledFound", list.Count, pat) : T("Ed_InstalledNone", pat);
+            _installedText = () => list.Count > 0 ? T("Ed_InstalledFound", list.Count, pat) : T("Ed_InstalledNone", pat);
+            InstalledInfo.Text = _installedText();
         }
 
         private void Det_Changed(object sender, RoutedEventArgs e)
@@ -1333,19 +1377,29 @@ namespace J365.IntunePSApp.Views
             // each other's result.
             var button = sender as Button;
             if (button != null) button.IsEnabled = false;
+            int test = ++_detectionTest;
             DetResult.Visibility = Visibility.Visible;
             DetResult.SetResourceReference(Border.BackgroundProperty, "InfoSoft");
             DetResultText.SetResourceReference(TextBlock.ForegroundProperty, "InfoText");
-            DetResultText.Text = T("Ed_DetTesting");
+            _detectionText = () => T("Ed_DetTesting");
+            DetResultText.Text = _detectionText();
             try { r = await Task.Run(() => PackageBuilder.TestDetection(s)); }
-            catch (Exception ex) { DetResult.Visibility = Visibility.Collapsed; Ui.Error(ex.Message); return; }
+            catch (Exception ex)
+            {
+                if (test != _detectionTest) return;
+                DetResult.Visibility = Visibility.Collapsed;
+                Ui.Error(ex.Message);
+                return;
+            }
             finally { if (button != null) button.IsEnabled = true; }
+            if (test != _detectionTest) return;   // another package is on screen now
             DetResult.Visibility = Visibility.Visible;
             DetResult.SetResourceReference(Border.BackgroundProperty, r.Detected ? "SuccessSoft" : "WarningSoft");
             DetResultText.SetResourceReference(TextBlock.ForegroundProperty, r.Detected ? "SuccessText" : "WarningText");
-            DetResultText.Text = r.Detected ? T("Ed_Detected", Regex.Replace(r.Output, @"^Detected:\s*", ""))
+            _detectionText = () => r.Detected ? T("Ed_Detected", Regex.Replace(r.Output, @"^Detected:\s*", ""))
                 : r.NoMark ? (ScriptGenerator.Reinstalls(s) ? T("Ed_DetectedNoRound", ScriptGenerator.RoundLabel(s.ReinstallRound)) : T("Ed_DetectedNoMark", ScriptGenerator.MarkDisplayPath(s)))
                 : T("Ed_NotDetected");
+            DetResultText.Text = _detectionText();
         }
 
         private void ViewDetection_Click(object sender, RoutedEventArgs e)
@@ -1735,6 +1789,9 @@ namespace J365.IntunePSApp.Views
         /// <summary>The publication runs inside the application: its progress is in the publishing window, not in a PowerShell window.</summary>
         private bool _publishInApp;
 
+        /// <summary>A publication that ends with this window is running.</summary>
+        public bool IsPublishing => _publishRunning && _publishInApp;
+
         private async void Publish_Click(object sender, RoutedEventArgs e)
         {
             // A publication still running (in its PowerShell window, or here) says so instead of ignoring the click.
@@ -1954,17 +2011,39 @@ namespace J365.IntunePSApp.Views
 
         // ------------------------------------------------------------------ projects
 
-        public void LoadProject(string path) => LoadProject(path, quiet: false);
+        public Task<bool> LoadProjectAsync(string path) => LoadProjectAsync(path, quiet: false);
 
-        private bool LoadProject(string path, bool quiet, bool confirmed = false)
+        private bool _opening;
+
+        /// <summary>
+        /// Opens a project. Its files are read aside: a package or an installer on a server that does not answer (a notebook
+        /// away from the network of the company) takes about 20 seconds to fail, and the window must not stop with it.
+        /// </summary>
+        private async Task<bool> LoadProjectAsync(string path, bool quiet)
         {
             if (IsBuilding) { MainWindow.Current.Toast(T("Ed_BusyBuilding"), "warn"); return false; }
+            if (_opening) return false;
             // Replacing a package with unsaved changes asks first (New, Open project, a .json dropped, Reopen in Packages).
-            if (!quiet && !confirmed && !ConfirmDiscard()) return false;
+            if (!quiet && !ConfirmDiscard()) return false;
             var main = MainWindow.Current;
+            _opening = true;
             try
             {
-                var s = PackageBuilder.LoadProject(path);
+                var reading = Task.Run(() =>
+                {
+                    var project = PackageBuilder.LoadProject(path);
+                    return (Settings: project, Rebuild: !PackageRevision.Matches(Path.GetDirectoryName(path), project), Last: PackageBuilder.TryLoadResult(path, project),
+                        NoInstaller: !string.IsNullOrEmpty(project.InstallerPath) && !File.Exists(project.InstallerPath));
+                });
+                // Said only when it takes a moment: a package of this computer opens at once.
+                if (await Task.WhenAny(reading, Task.Delay(300)) != reading)
+                {
+                    var ct = main.ShowBusy(T("Ed_OpeningTitle"), path);
+                    try { await reading.WaitAsync(ct); }
+                    catch (OperationCanceledException) { return false; }
+                    finally { main.HideBusy(); }
+                }
+                var (s, rebuild, last, noInstaller) = await reading;
                 _info = null;
                 TryDelete(_installerIcon);
                 _installerIcon = null;
@@ -1972,20 +2051,19 @@ namespace J365.IntunePSApp.Views
                 LoadSettings(s);
                 AnalysisCard.Visibility = Visibility.Collapsed;
                 LogCard.Visibility = Visibility.Collapsed;
-                InstalledList.Visibility = Visibility.Collapsed;
-                DetResult.Visibility = Visibility.Collapsed;
+                ClearDetectionResults();
                 DropText.Text = string.IsNullOrEmpty(s.InstallerPath) ? T("Ed_DropHere") : Path.GetFileName(s.InstallerPath);
                 // A project inside a package folder brings the previous result back (commands, tests, publishing).
                 _projectPath = path;
-                _requiresRebuild = !PackageRevision.Matches(Path.GetDirectoryName(path), s);
-                _last = PackageBuilder.TryLoadResult(path, s);
+                _requiresRebuild = rebuild;
+                _last = last;
                 _builtSnapshot = _last == null ? null : PackageRevision.Fingerprint(Collect());
                 UpdateWorkspaceState();
                 if (_last != null) { ShowResult(_last); ShowLastSandboxResult(_last.PackageFolder); ShowLastPublishResult(_last.IntuneFolder); }
                 else ResultCard.Visibility = Visibility.Collapsed;
                 main.Navigate("editor");
                 GoStep(_last != null || _requiresRebuild ? ReviewStep : 1);
-                if (!string.IsNullOrEmpty(s.InstallerPath) && !File.Exists(s.InstallerPath)) main.Toast(T("Ed_ProjectMissingInstaller"), "warn");
+                if (noInstaller) main.Toast(T("Ed_ProjectMissingInstaller"), "warn");
                 else if (!quiet) main.Toast(T("Ed_ProjectLoaded", $"{s.AppName} {s.AppVersion}".Trim()), "ok");
                 return true;
             }
@@ -1994,6 +2072,7 @@ namespace J365.IntunePSApp.Views
                 Ui.Warn(T("Ed_ProjectInvalid", ex.Message));
                 return false;
             }
+            finally { _opening = false; }
         }
 
         public void ProjectShortcut(System.Windows.Input.Key key)
@@ -2004,11 +2083,12 @@ namespace J365.IntunePSApp.Views
             else if (key == System.Windows.Input.Key.N) New_Click(this, new RoutedEventArgs());
         }
 
-        private void OpenProject_Click(object sender, RoutedEventArgs e)
+        private async void OpenProject_Click(object sender, RoutedEventArgs e)
         {
             var dlg = new OpenFileDialog { Filter = T("Filter_Project") + "|*.json", InitialDirectory = Directory.Exists(ConfigStore.Current.OutputFolder) ? ConfigStore.Current.OutputFolder : null };
-            if (!ConfirmDiscard()) return;
-            if (dlg.ShowDialog(Window.GetWindow(this)) == true) LoadProject(dlg.FileName, quiet: false, confirmed: true);
+            if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+            // A batch kit opens in the catalog; a project replaces the package on screen (its unsaved changes are asked about).
+            await MainWindow.Current.OpenFileAsync(dlg.FileName);
         }
 
         private void SaveProject_Click(object sender, RoutedEventArgs e) => SaveProject(false);
@@ -2043,8 +2123,7 @@ namespace J365.IntunePSApp.Views
             AnalysisCard.Visibility = Visibility.Collapsed;
             ResultCard.Visibility = Visibility.Collapsed;
             LogCard.Visibility = Visibility.Collapsed;
-            InstalledList.Visibility = Visibility.Collapsed;
-            DetResult.Visibility = Visibility.Collapsed;
+            ClearDetectionResults();
             LoadSettings(ConfigStore.Current.NewPackage());
             GoStep(0);
         }

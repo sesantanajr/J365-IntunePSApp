@@ -131,9 +131,44 @@ namespace J365.IntunePSApp.Core
 
         // ------------------------------------------------------------------ projects
 
-        /// <summary>The project as it was saved: nothing is migrated and the installer is not opened (see <see cref="LoadProject"/>).</summary>
+        /// <summary>
+        /// The project as it was saved: nothing is migrated and the installer is not opened (see <see cref="LoadProject"/>).
+        /// A file that is not a project is refused: any JSON would otherwise open as an empty package, and saving it would
+        /// overwrite the file.
+        /// </summary>
         public static PackageSettings ReadProject(string file)
-            => JsonSerializer.Deserialize<PackageSettings>(Json.ReadShared(file), Json.Options) ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+        {
+            using var json = JsonDocument.Parse(Json.ReadShared(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            switch (KindOf(json.RootElement))
+            {
+                case JsonKind.Kit: throw new InvalidDataException(T("Err_ProjectIsKit", Path.GetFileName(file)));
+                case JsonKind.Other: throw new InvalidDataException(T("Err_ProjectNotOne", Path.GetFileName(file)));
+            }
+            return json.RootElement.Deserialize<PackageSettings>(Json.Options) ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+        }
+
+        private enum JsonKind { Project, Kit, Other }
+
+        /// <summary>A project names an application or an installer (in every version of the format); a batch kit has a list of applications.</summary>
+        private static JsonKind KindOf(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object) return JsonKind.Other;
+            bool Has(string name) => root.EnumerateObject().Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (Has(nameof(PackageSettings.AppName)) || Has(nameof(PackageSettings.InstallerPath))) return JsonKind.Project;
+            return Has(nameof(BatchManifest.Apps)) ? JsonKind.Kit : JsonKind.Other;
+        }
+
+        /// <summary>True for the file of a batch kit, whatever its name.</summary>
+        public static bool IsBatchKit(string file)
+        {
+            if (file.EndsWith(".j365batch.json", StringComparison.OrdinalIgnoreCase)) return true;
+            try
+            {
+                using var json = JsonDocument.Parse(Json.ReadShared(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                return KindOf(json.RootElement) == JsonKind.Kit;
+            }
+            catch { return false; }
+        }
 
         /// <summary>The project ready to be edited or built, whatever version of the application saved it.</summary>
         public static PackageSettings LoadProject(string file)

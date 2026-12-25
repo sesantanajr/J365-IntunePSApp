@@ -226,7 +226,7 @@ namespace J365.IntunePSApp.Views
             if (sender is FrameworkElement fe && fe.Tag is string p) Ui.OpenPath(p);
         }
 
-        private void RecentItem_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private async void RecentItem_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (e.OriginalSource is DependencyObject src)
             {
@@ -234,7 +234,7 @@ namespace J365.IntunePSApp.Views
                     if (d is System.Windows.Controls.Primitives.ButtonBase) return;
             }
             if ((sender as FrameworkElement)?.DataContext is PackageHistoryItem item && item.IsReadable && !string.IsNullOrEmpty(item.ProjectFile))
-                MainWindow.Current.Editor.LoadProject(item.ProjectFile);
+                await MainWindow.Current.Editor.LoadProjectAsync(item.ProjectFile);
         }
     }
 }
