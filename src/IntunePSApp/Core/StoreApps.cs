@@ -367,7 +367,7 @@ namespace J365.IntunePSApp.Core
         {
             step?.Invoke(T("Publish_StepSignIn"));
             var token = await IntuneConnection.RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-            return await PublishAsync(new Graph(token.AccessToken), app, o, step, ct);
+            return await PublishAsync(IntuneConnection.Client(token), app, o, step, ct);
         }
 
         internal static async Task<PublishResult> PublishAsync(Graph g, StoreApp app, BatchOptions o, Action<string> step, CancellationToken ct)

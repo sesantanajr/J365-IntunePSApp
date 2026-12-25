@@ -97,7 +97,7 @@ namespace J365.IntunePSApp.Core
             var t = await IntuneConnection.RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
             try
             {
-                var status = await ReadAsync(new Graph(t.AccessToken), appId, ct);
+                var status = await ReadAsync(IntuneConnection.Client(t), appId, ct);
                 IntuneConnection.NoteIntune(refused: false);
                 return status;
             }

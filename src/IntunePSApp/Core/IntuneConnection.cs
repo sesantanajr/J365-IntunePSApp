@@ -703,7 +703,11 @@ namespace J365.IntunePSApp.Core
             }
         }
 
-        private static void Save(TokenSet t, string tenant, string client)
+        /// <summary>
+        /// Keeps a session. A renewal says which session it renews (<paramref name="renewed"/>): when that one is over
+        /// (disconnected meanwhile) or was replaced, nothing is written and the answer is false.
+        /// </summary>
+        private static bool Save(TokenSet t, string tenant, string client, Saved renewed = null)
         {
             var s = new Saved
             {
@@ -716,6 +720,7 @@ namespace J365.IntunePSApp.Core
             };
             lock (Gate)
             {
+                if (renewed != null && !ReferenceEquals(_saved, renewed)) return false;
                 _saved = s;
                 _loaded = true;
                 _current = t;
@@ -727,6 +732,7 @@ namespace J365.IntunePSApp.Core
                 catch (Exception ex) { Log.Warn(T("Auth_SessionNotSaved", ex.Message)); }
             }
             Changed?.Invoke();
+            return true;
         }
 
         public static void SignOut()
@@ -771,20 +777,49 @@ namespace J365.IntunePSApp.Core
 
         private static readonly SemaphoreSlim RefreshGate = new SemaphoreSlim(1, 1);
 
-        /// <summary>A fresh token set of the saved session (renewed with its refresh token); null when there is no session.</summary>
-        public static async Task<TokenSet> RenewAsync(CancellationToken ct)
+        /// <summary>
+        /// Microsoft Graph with the session in use. A refused request (401 or 403) is sent once more with a new token: the
+        /// one in use may be older than the role the user activated meanwhile (Privileged Identity Management) or than the
+        /// consent given to the application, and a token says what was true when it was issued.
+        /// </summary>
+        internal static Graph Client(TokenSet t) => new Graph(t.AccessToken, NewerTokenAsync);
+
+        private static (string Token, DateTime At) _afterRefusal;
+
+        /// <summary>A newer token than the refused one, or null: when a token renewed a moment ago is refused too, that is the answer.</summary>
+        private static async Task<string> NewerTokenAsync(string refused, CancellationToken ct)
+        {
+            lock (Gate)
+            {
+                if (_current != null && _current.AccessToken != refused) return _current.AccessToken;   // another request got it already
+                if (refused == _afterRefusal.Token && DateTime.UtcNow - _afterRefusal.At < TimeSpan.FromMinutes(1)) return null;
+            }
+            try
+            {
+                string token = (await RenewAsync(ct, refused))?.AccessToken;
+                lock (Gate) _afterRefusal = (token, DateTime.UtcNow);
+                return token;
+            }
+            catch (AuthException ex) when (IsTransient(ex.Code)) { return null; }
+        }
+
+        /// <summary>
+        /// A fresh token set of the saved session (renewed with its refresh token); null when there is no session.
+        /// <paramref name="notThis"/> is a token that is not good enough, however long it is still valid.
+        /// </summary>
+        public static async Task<TokenSet> RenewAsync(CancellationToken ct, string notThis = null)
         {
             // The certificate explains itself when it cannot be used (missing, expired, its key gone).
-            if (UsesCertificate) return await AppTokenAsync(ct);
+            if (UsesCertificate) return await AppTokenAsync(ct, force: notThis != null);
             if (!IsSignedIn) return null;
-            lock (Gate)
-                if (_current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken)) return c;
+            // The caller holds the lock.
+            TokenSet Kept() => _current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken) && c.AccessToken != notThis ? c : null;
+            lock (Gate) if (Kept() is { } c) return c;
             await RefreshGate.WaitAsync(ct);
             try
             {
                 if (!IsSignedIn) return null;
-                lock (Gate)
-                    if (_current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken)) return c;
+                lock (Gate) if (Kept() is { } c) return c;
                 var saved = Load();
                 if (saved == null || string.IsNullOrEmpty(saved.Token)) return null;
                 try
@@ -792,12 +827,15 @@ namespace J365.IntunePSApp.Core
                     var t = await EntraAuth.RefreshAsync(saved.TenantId.Length > 0 ? saved.TenantId : TenantId, ClientId, saved.Token, IntuneScopes, ct);
                     if (string.IsNullOrEmpty(t.Account)) t.Claims["preferred_username"] = saved.Account;
                     if (string.IsNullOrEmpty(t.TenantId)) t.Claims["tid"] = saved.TenantId;
-                    Save(t, TenantId, ClientId);
+                    // Disconnected (or signed in again) while Entra ID answered: the session that ended is not written back.
+                    if (!Save(t, TenantId, ClientId, saved)) lock (Gate) return Kept();
                     ClearProblem();
                     return t;
                 }
                 catch (AuthException ex) when (!IsTransient(ex.Code))
                 {
+                    // It is another session by now: the failure of the one before says nothing about it.
+                    lock (Gate) if (!ReferenceEquals(_saved, saved)) return Kept();
                     // Expired, revoked or blocked: the next action signs in again. A failure of the moment keeps the session.
                     SignOut();
                     Note(ex);
@@ -1131,7 +1169,7 @@ namespace J365.IntunePSApp.Core
         public static async Task<string> TestAsync(CancellationToken ct)
         {
             var t = await RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-            var g = new Graph(t.AccessToken);
+            var g = Client(t);
             var list = await AskIntuneAsync(() => g.GetAsync("/beta/deviceAppManagement/mobileApps?$top=1&$select=id", ct));
             // Intune answered: whatever was noted about this connection is past.
             ClearProblem();
@@ -1146,7 +1184,7 @@ namespace J365.IntunePSApp.Core
         public static async Task<List<(string Id, string Name, string Version, bool SameMark)>> FindRelatedAppsAsync(string appName, CancellationToken ct, string markNote = null)
         {
             var t = await RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-            var g = new Graph(t.AccessToken);
+            var g = Client(t);
             var result = new List<(string Id, string Name, string Version, bool SameMark)>();
             string name = (appName ?? "").Trim();
             if (name.Length == 0) return result;
@@ -1283,8 +1321,11 @@ namespace J365.IntunePSApp.Core
     /// <summary>Minimal Microsoft Graph client: JSON in and out, retries on throttling and transient errors.</summary>
     internal sealed class Graph
     {
-        private readonly string _token;
-        public Graph(string accessToken) { _token = accessToken; }
+        private string _token;
+        private Func<string, CancellationToken, Task<string>> _newer;
+
+        /// <param name="newer">Gives a newer token than the one that was refused, or null; asked once.</param>
+        public Graph(string accessToken, Func<string, CancellationToken, Task<string>> newer = null) { _token = accessToken; _newer = newer; }
 
         /// <summary>What each new attempt waits more than the one before, when the service does not say how long.</summary>
         internal static TimeSpan RetryStep = TimeSpan.FromSeconds(2);
@@ -1338,6 +1379,12 @@ namespace J365.IntunePSApp.Core
                         message = GraphException.CleanMessage(error?["message"]?.GetValue<string>()) ?? message;
                     }
                     catch { }
+                    // A refused request changed nothing, so it can be sent again, whatever it is.
+                    if (status is 401 or 403 && Interlocked.Exchange(ref _newer, null) is { } newer)
+                    {
+                        string token = await newer(_token, ct);
+                        if (!string.IsNullOrEmpty(token) && token != _token) { _token = token; continue; }
+                    }
                     throw new GraphException(status, $"{method} {path.Split('?')[0]}: {message}", code);
                 }
                 if (string.IsNullOrWhiteSpace(text)) return null;
