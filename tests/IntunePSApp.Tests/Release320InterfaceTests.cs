@@ -107,25 +107,69 @@ public class Release320InterfaceTests
     [Theory]
     [InlineData("en")]
     [InlineData("pt-BR")]
-    public void A_table_shows_the_whole_title_of_its_columns(string language) => Screen.Run(async () =>
+    public void A_table_shows_the_whole_text_of_its_titles_and_cells(string language) => Screen.Run(async () =>
     {
         var main = new MainWindow { Width = 1440, Height = 900 };
         main.Show();
         main.Navigate("catalog");
         main.Catalog.Main.Visibility = Visibility.Visible; // the page without a database only offers to download it
-        main.Catalog.Select(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0", Installers = new List<CatalogInstaller> { new() { Arch = "x64", Type = "wix", Scope = "machine", Url = "https://contoso.example/app.msi" } } });
+        main.Catalog.Select(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0", Installers = new[] { "wix", "inno", "burn", "msstore" }.Select(t => new CatalogInstaller { Arch = "neutral", Type = t, Url = "https://contoso.example/app." + t }).ToList() });
         await Screen.Idle(400);
-        var titles = Tree(main).OfType<GridViewColumnHeader>().Where(h => h.IsVisible && h.Column?.Header is string).ToList();
-        Assert.Equal(5, titles.Count);
+        var table = Tree(main).OfType<ListView>().Single(x => x.IsVisible && x.View is GridView);
+        Assert.Equal("", CutTexts(table, 5, 4));
+        // The switches take the room the other columns leave, and nothing has to be scrolled sideways.
+        double used = ((GridView)table.View).Columns.Sum(c => c.ActualWidth);
+        Assert.InRange(used, table.ActualWidth - 40, table.ActualWidth);
+        Assert.NotEqual(Visibility.Visible, Tree(table).OfType<ScrollViewer>().Last().ComputedHorizontalScrollBarVisibility);
+    }, language);
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("pt-BR")]
+    public void The_table_of_installed_programs_ends_a_long_name_with_an_ellipsis(string language) => Screen.Run(async () =>
+    {
+        var main = new MainWindow { Width = 1440, Height = 900 };
+        main.Show();
+        main.Navigate("editor");
+        main.Editor.LoadSettings(new PackageSettings { AppName = "Contoso App" });
+        main.Editor.GoStep(4);
+        main.Editor.InstalledList.ItemsSource = new[]
+        {
+            new InstalledProgram { Name = "Contoso Visual Runtime 2015-2026 Redistributable (x64)", Version = "14.44.35211.12345 (x64)", Type = "EXE", Scope = T("Installed_ScopeMachine64") },
+            new InstalledProgram { Name = "Contoso App", Version = "1.0", Type = "MSI", SilentMethod = "Inno Setup", Scope = T("Installed_ScopeUser") }
+        };
+        main.Editor.InstalledList.Visibility = Visibility.Visible;
+        await Screen.Idle(400);
+        Assert.Equal("", CutTexts(main.Editor.InstalledList, 5, 2));
+    }, language);
+
+    /// <summary>The titles and the cells of a table that do not show their whole text. A cell that ends with an ellipsis and says the rest in a tooltip is fine.</summary>
+    private static string CutTexts(ListView table, int columns, int lines)
+    {
+        var cut = new List<string>();
+        var titles = Tree(table).OfType<GridViewColumnHeader>().Where(h => h.IsVisible && h.Column?.Header is string).ToList();
+        var rows = Tree(table).OfType<GridViewRowPresenter>().Where(r => r.IsVisible).ToList();
+        Assert.Equal((columns, lines), (titles.Count, rows.Count));
         foreach (var h in titles)
         {
-            var shown = Tree(h).OfType<TextBlock>().First(x => x.Text == (string)h.Column.Header);
+            var title = Tree(h).OfType<TextBlock>().First(x => x.Text == (string)h.Column.Header);
+            Measure(title, h.ActualWidth - 2 * title.TransformToAncestor(h).Transform(new Point()).X);
+        }
+        foreach (var row in rows)
+            for (int i = 0; i < columns; i++)
+            {
+                var cell = Tree(VisualTreeHelper.GetChild(row, i)).OfType<TextBlock>().First();
+                if (cell.TextTrimming == TextTrimming.None || cell.ToolTip as string != cell.Text) Measure(cell, row.Columns[i].ActualWidth - cell.Margin.Left - cell.Margin.Right);
+            }
+        return string.Join(Environment.NewLine, cut.Distinct());
+
+        void Measure(TextBlock shown, double room)
+        {
             var whole = new TextBlock { Text = shown.Text, FontFamily = shown.FontFamily, FontSize = shown.FontSize, FontWeight = shown.FontWeight };
             whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double margin = shown.TransformToAncestor(h).Transform(new Point()).X, room = h.ActualWidth - 2 * margin;
-            Assert.True(whole.DesiredSize.Width <= room + 0.5, $"\"{shown.Text}\" needs {whole.DesiredSize.Width:0} and has {room:0}.");
+            if (whole.DesiredSize.Width > room + 0.5) cut.Add($"\"{shown.Text}\" needs {whole.DesiredSize.Width:0} and has {room:0}.");
         }
-    }, language);
+    }
 
     // ------------------------------------------------------------------ colours
 

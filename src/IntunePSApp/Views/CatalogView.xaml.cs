@@ -38,6 +38,12 @@ namespace J365.IntunePSApp.Views
             InitializeComponent();
             _debounce.Tick += async (s, e) => { _debounce.Stop(); await RunSearchAsync(); };
             SizeChanged += (s, e) => TypeFilterBar.Visibility = ActualWidth > 0 && ActualWidth < 860 ? Visibility.Collapsed : Visibility.Visible;
+            // The switches of the installer, the last column, take the room the other columns leave.
+            DInstallers.SizeChanged += (s, e) =>
+            {
+                var columns = ((GridView)DInstallers.View).Columns;
+                columns[^1].Width = Math.Max(140, e.NewSize.Width - columns.Take(columns.Count - 1).Sum(c => c.Width) - 20);
+            };
             CatalogApp.QueuedChanged += OnQueuedChanged;
         }
 

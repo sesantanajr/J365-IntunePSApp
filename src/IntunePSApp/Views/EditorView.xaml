@@ -461,8 +461,13 @@
                 <ListView x:Name="InstalledList" Margin="0,12,0,0" MaxHeight="200" Visibility="Collapsed">
                   <ListView.View>
                     <GridView>
-                      <GridViewColumn Header="{l:T Ed_ColProgram}" Width="260" DisplayMemberBinding="{Binding Name}"/>
-                      <GridViewColumn Header="{l:T Ed_Version}" Width="110" DisplayMemberBinding="{Binding Version}"/>
+                      <!-- What a program registers may be longer than the column: the whole text is in the tooltip. -->
+                      <GridViewColumn Header="{l:T Ed_ColProgram}" Width="260">
+                        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
+                      </GridViewColumn>
+                      <GridViewColumn Header="{l:T Ed_Version}" Width="110">
+                        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Version}" ToolTip="{Binding Version}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
+                      </GridViewColumn>
                       <GridViewColumn Header="{l:T Catalog_ColType}" Width="56" DisplayMemberBinding="{Binding Type}"/>
                       <GridViewColumn Header="{l:T Ed_ColSilentRemoval}" Width="150" DisplayMemberBinding="{Binding SilentLabel}"/>
                       <GridViewColumn Header="{l:T Catalog_ColScope}" Width="150" DisplayMemberBinding="{Binding Scope}"/>
