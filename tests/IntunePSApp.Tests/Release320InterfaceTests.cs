@@ -104,6 +104,29 @@ public class Release320InterfaceTests
         Assert.NotEmpty(Tree(main).OfType<PackagesView>());
     });
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("pt-BR")]
+    public void A_table_shows_the_whole_title_of_its_columns(string language) => Screen.Run(async () =>
+    {
+        var main = new MainWindow { Width = 1440, Height = 900 };
+        main.Show();
+        main.Navigate("catalog");
+        main.Catalog.Main.Visibility = Visibility.Visible; // the page without a database only offers to download it
+        main.Catalog.Select(new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Version = "1.0", Installers = new List<CatalogInstaller> { new() { Arch = "x64", Type = "wix", Scope = "machine", Url = "https://contoso.example/app.msi" } } });
+        await Screen.Idle(400);
+        var titles = Tree(main).OfType<GridViewColumnHeader>().Where(h => h.IsVisible && h.Column?.Header is string).ToList();
+        Assert.Equal(5, titles.Count);
+        foreach (var h in titles)
+        {
+            var shown = Tree(h).OfType<TextBlock>().First(x => x.Text == (string)h.Column.Header);
+            var whole = new TextBlock { Text = shown.Text, FontFamily = shown.FontFamily, FontSize = shown.FontSize, FontWeight = shown.FontWeight };
+            whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double margin = shown.TransformToAncestor(h).Transform(new Point()).X, room = h.ActualWidth - 2 * margin;
+            Assert.True(whole.DesiredSize.Width <= room + 0.5, $"\"{shown.Text}\" needs {whole.DesiredSize.Width:0} and has {room:0}.");
+        }
+    }, language);
+
     // ------------------------------------------------------------------ colours
 
     private const string Script = "# Installs the application\nfunction Install-ADTDeployment {\n    [CmdletBinding()]\n    param([string]$Name = \"Contoso App\", [int]$Count = 42)\n    if ($Name -eq 'x') { return }\n    Start-ADTProcess -FilePath \"$PSScriptRoot\\setup.exe\" -ArgumentList '/S'\n}\n";

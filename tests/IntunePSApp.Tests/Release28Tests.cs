@@ -675,10 +675,14 @@ public class Release28Tests
         Assert.Equal(12, lines.Count);
         Assert.Contains("0x87D1041C", lines[0] + lines[1]);
         Assert.StartsWith("CTS-ARM-0004", lines.Last());
-        Assert.Equal("25.01", SnapshotRunner.EarlierVersion("26.06"));
-        Assert.Equal("24.01", SnapshotRunner.EarlierVersion("25.01"));
-        Assert.Equal("2.2.0", SnapshotRunner.EarlierVersion("3.2.0"));
-        Assert.Equal("0.9", SnapshotRunner.EarlierVersion("0.5"));
+        // A version that looks like a release of the same application: the last number above zero goes down.
+        Assert.Equal("26.05", SnapshotRunner.EarlierVersion("26.06"));
+        Assert.Equal("26.04", SnapshotRunner.EarlierVersion(SnapshotRunner.EarlierVersion("26.06")));
+        Assert.Equal("3.1.0", SnapshotRunner.EarlierVersion("3.2.0"));
+        Assert.Equal("159.0.8154.112", SnapshotRunner.EarlierVersion("159.0.8154.113"));
+        Assert.Equal("0.4", SnapshotRunner.EarlierVersion("0.5"));
+        Assert.Equal("1.99", SnapshotRunner.EarlierVersion("1.100"));
         Assert.Equal("0.9", SnapshotRunner.EarlierVersion("beta"));
+        Assert.Equal("0.9", SnapshotRunner.EarlierVersion(null));
     });
 }

@@ -301,15 +301,16 @@ namespace J365.IntunePSApp
         }
 
         /// <summary>
-        /// A version before <paramref name="version"/> for the sample apps of the captures: "26.06" gives "25.01" (versions
-        /// numbered by year and release), "3.2.0" gives "2.2.0".
+        /// A version before <paramref name="version"/> for the sample apps of the captures: the last number above zero goes
+        /// down by one ("26.06" gives "26.05", "3.2.0" gives "3.1.0").
         /// </summary>
         internal static string EarlierVersion(string version)
         {
             var parts = (version ?? "").Split('.');
-            if (!int.TryParse(parts[0], out int major) || major <= 0) return "0.9";
-            if (parts.Length == 2 && parts[1].Length == 2) return $"{major - 1}.01";
-            parts[0] = (major - 1).ToString();
+            int last = Array.FindLastIndex(parts, p => int.TryParse(p, out int n) && n > 0);
+            if (last < 0) return "0.9";
+            string number = (int.Parse(parts[last]) - 1).ToString();
+            parts[last] = parts[last].StartsWith('0') ? number.PadLeft(parts[last].Length, '0') : number;
             return string.Join(".", parts);
         }
     }

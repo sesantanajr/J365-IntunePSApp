@@ -155,7 +155,7 @@
               <ListView x:Name="DInstallers" BorderBrush="{DynamicResource Line}" BorderThickness="1" MaxHeight="230" SelectionMode="Single" SelectionChanged="DInstallers_SelectionChanged">
                 <ListView.View>
                   <GridView>
-                    <GridViewColumn Header="{l:T Catalog_ColArch}" Width="76" DisplayMemberBinding="{Binding ArchLabel}"/>
+                    <GridViewColumn Header="{l:T Catalog_ColArch}" Width="104" DisplayMemberBinding="{Binding ArchLabel}"/>
                     <GridViewColumn Header="{l:T Catalog_ColType}" Width="92" DisplayMemberBinding="{Binding TypeLabel}"/>
                     <GridViewColumn Header="{l:T Catalog_ColScope}" Width="84" DisplayMemberBinding="{Binding ScopeLabel}"/>
                     <GridViewColumn Header="{l:T Catalog_ColLanguage}" Width="96" DisplayMemberBinding="{Binding LocaleLabel}"/>
