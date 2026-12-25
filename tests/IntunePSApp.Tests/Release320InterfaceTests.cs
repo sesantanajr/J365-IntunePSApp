@@ -470,10 +470,11 @@ public class Release320InterfaceTests
             editor.GoStep(7);
             await Task.Delay(500);
             Screen.Press(editor, "Generate_Click");
-            await Task.Delay(700);
-            // Waiting for the server can be given up.
-            if (main.BusyOverlay.IsVisible || main.BusyOverlay.Visibility == Visibility.Visible) Screen.Click(main.BusyCancel);
-            await Task.Delay(100);
+            // Waiting for the server can be given up (Windows may have remembered that it does not answer: then there is no wait).
+            bool Checking() => Screen.Field<bool>(editor, "_checking");
+            await Screen.Until(() => !Checking() || main.BusyOverlay.Visibility == Visibility.Visible, "the window to say what it waits for");
+            if (Checking()) Screen.Click(main.BusyCancel);
+            await Screen.Until(() => !Checking(), "the wait to be given up", 10);
         });
         Assert.True(worst < TimeSpan.FromSeconds(3), $"The window did not answer for {worst.TotalSeconds:0.0} s.");
         Assert.False(editor.IsBuilding);

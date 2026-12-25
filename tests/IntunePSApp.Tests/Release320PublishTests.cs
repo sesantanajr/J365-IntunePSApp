@@ -278,6 +278,7 @@ public class Release320PublishTests
         // The change was made and every answer about it was lost: the application said "the existing app was not changed".
         using var tmp = new TempFolder();
         using var mock = Tenant((Old1, "1.9.0"));
+        mock.RetryAfter = 1;
         mock.Interfere = (method, path, before) => method == "PATCH" ? (before == 0 ? IntuneGraphMock.DropAnswer : 503) : 0;
         var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), mock, "-IfExists Update");
 

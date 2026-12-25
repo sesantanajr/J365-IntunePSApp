@@ -46,6 +46,8 @@ internal sealed class IntuneGraphMock : IDisposable
     public const int DropAnswer = -2;
     /// <summary>The tenant does what was asked, and its answer arrives incomplete.</summary>
     public const int CutAnswer = -3;
+    /// <summary>The seconds a refused request is asked to wait before it is sent again; 0 leaves that to who sent it.</summary>
+    public int RetryAfter { get; set; }
     /// <summary>What the tenant says of an app that was just created ("processing" until Intune has read it from the Store).</summary>
     public string PublishingState { get; set; } = "published";
     /// <summary>The access token given out (a JWT when a test needs its claims).</summary>
@@ -129,7 +131,12 @@ internal sealed class IntuneGraphMock : IDisposable
             Calls.Add((req.HttpMethod, path + query, body));
         }
         int act = Interfere?.Invoke(req.HttpMethod, path, before) ?? 0;
-        if (act > 0) { Reply(ctx, act, Error("ServiceUnavailable", "The service is busy.")); return; }
+        if (act > 0)
+        {
+            if (RetryAfter > 0) ctx.Response.Headers["Retry-After"] = RetryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Reply(ctx, act, Error("ServiceUnavailable", "The service is busy."));
+            return;
+        }
         if (act == Drop) { ctx.Response.Abort(); return; }
         if (act != 0) _spoiled[ctx] = act;
 
