@@ -122,7 +122,8 @@ public static class Program
         var deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
         var apps = new List<CatalogApp>(versions.Count);
         int errors = 0;
-        foreach (var kv in versions)
+        // A copy of the list: a manifest whose identifier is not the name of its folder is added under its own name below.
+        foreach (var kv in versions.ToList())
         {
             var vd = kv.Value[0];
             try

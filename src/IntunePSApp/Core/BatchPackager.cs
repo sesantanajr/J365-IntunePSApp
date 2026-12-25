@@ -327,18 +327,21 @@ namespace J365.IntunePSApp.Core
             Task<string> prefetched = null;
             int prefetchedIndex = -1;
 
-            Task<string> StartPrefetch(int fromIndex)
+            void StartPrefetch(int fromIndex)
             {
+                // Still ahead: an application of the Store in between downloads nothing, the one after it is already on its way.
+                if (prefetchedIndex >= fromIndex) return;
                 for (int k = fromIndex; k < items.Count; k++)
                 {
                     var next = items[k];
                     if (next.Succeeded || next.State == BatchState.PublishFailed || next.App?.IsStore == true) continue;
                     if (next.Installer == null || !next.Installer.CanDownload) continue;
                     prefetchedIndex = k;
-                    return Task.Run(() => CatalogService.DownloadInstallerAsync(next.App, next.Installer, null, ct), ct);
+                    prefetched = DownloadAsync(next, ct);
+                    return;
                 }
                 prefetchedIndex = -1;
-                return null;
+                prefetched = null;
             }
 
             for (int idx = 0; idx < items.Count; idx++)
@@ -361,11 +364,24 @@ namespace J365.IntunePSApp.Core
                 item.Reset();
                 var currentPrefetch = prefetchedIndex == idx ? prefetched : null;
                 // Prefetch the next installer in the background while this item builds its .intunewin and uploads to Intune.
-                prefetched = StartPrefetch(idx + 1);
+                StartPrefetch(idx + 1);
                 await RunOneAsync(item, cfg, o, Post, currentPrefetch, ct);
             }
             if (prefetched != null) { try { await prefetched; } catch { } }
             Log.Info(T("Log_BatchDone", items.Count(i => i.Built), items.Count));
+        }
+
+        /// <summary>
+        /// Downloads the installer of an item. The percentage reaches the item once its turn came, also for a download that
+        /// started in advance.
+        /// </summary>
+        private static Task<string> DownloadAsync(BatchItem item, CancellationToken ct)
+        {
+            var progress = new Progress<(long Done, long? Total)>(p =>
+            {
+                if (item.State == BatchState.Downloading && p.Total is long total && total > 0) item.Update(BatchState.Downloading, T("Batch_Downloading"), p.Done * 100d / total);
+            });
+            return Task.Run(() => CatalogService.DownloadInstallerAsync(item.App, item.Installer, progress, ct), ct);
         }
 
         private static async Task RunOneAsync(BatchItem item, AppConfig cfg, BatchOptions o, Action<Action> post, Task<string> prefetchedDownload, CancellationToken ct)
@@ -376,20 +392,7 @@ namespace J365.IntunePSApp.Core
             try
             {
                 item.Update(BatchState.Downloading, T("Batch_Downloading"), 0, measured: false);
-                string file;
-                if (prefetchedDownload != null)
-                {
-                    file = await prefetchedDownload;
-                }
-                else
-                {
-                    var download = new Progress<(long Done, long? Total)>(p =>
-                    {
-                        if (item.State == BatchState.Downloading && p.Total is long total && total > 0) item.Update(BatchState.Downloading, T("Batch_Downloading"), p.Done * 100d / total);
-                    });
-                    file = await CatalogService.DownloadInstallerAsync(item.App, item.Installer, download, ct);
-                }
-                item.InstallerFile = file;
+                string file = item.InstallerFile = await (prefetchedDownload ?? DownloadAsync(item, ct));
 
                 item.Update(BatchState.Analyzing, T("Batch_Analyzing"), 0, measured: false);
                 var info = await Task.Run(() => InstallerAnalyzer.Analyze(file), ct);

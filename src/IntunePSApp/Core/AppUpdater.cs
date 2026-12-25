@@ -217,7 +217,7 @@ namespace J365.IntunePSApp.Core
                 // of the publishers of this project (the signing service may change): a signed copy is never replaced by
                 // an unsigned or foreign file.
                 string running = AppPaths.ExePath;
-                if (Path.GetFileName(running).Equals(ExeName, StringComparison.OrdinalIgnoreCase) && Signature.IsValid(running))
+                if (IsThisApplication(running) && Signature.IsValid(running))
                 {
                     var current = Signature.Signer(running);
                     if (!Signature.IsValid(part) || !IsTrustedPublisher(Signature.Signer(part), current))
@@ -278,7 +278,8 @@ namespace J365.IntunePSApp.Core
 
         /// <summary>
         /// The files that come with the executable in the release zip (README, CHANGELOG, licences) are refreshed when the
-        /// folder already has them (a portable copy unzipped by the user). Nothing new is added to the folder.
+        /// folder already has them (a portable copy unzipped by the user). Nothing new is added to the folder, and a file of
+        /// the same name that belongs to something else (the executable copied into a project) stays as it is.
         /// </summary>
         public static void RefreshCompanionFiles(string zip, string folder)
         {
@@ -289,12 +290,42 @@ namespace J365.IntunePSApp.Core
                 {
                     if (e.Name.Length == 0 || e.Name.Equals(ExeName, StringComparison.OrdinalIgnoreCase) || e.FullName.Contains('/')) continue;
                     string dest = Path.Combine(folder, e.Name);
-                    if (!File.Exists(dest)) continue;
+                    if (!CameWithTheApplication(dest)) continue;
                     try { e.ExtractToFile(dest, true); } catch { }
                 }
             }
             catch { }
         }
+
+        /// <summary>
+        /// Every file of the release names the application, or its author in the licence. A README may only mention it further
+        /// down, so there the name has to be at the start (the title or the first image).
+        /// </summary>
+        private static bool CameWithTheApplication(string file)
+        {
+            try
+            {
+                if (!File.Exists(file)) return false;
+                using var reader = new StreamReader(file, System.Text.Encoding.UTF8, true);
+                var buffer = new char[Path.GetFileName(file).StartsWith("README", StringComparison.OrdinalIgnoreCase) ? 1000 : 200_000];
+                string text = new string(buffer, 0, reader.ReadBlock(buffer, 0, buffer.Length));
+                return text.Contains("IntunePSApp", StringComparison.OrdinalIgnoreCase) || text.Contains("Jornada 365", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>True for a copy of this application under any name (a portable copy may be renamed).</summary>
+        internal static bool IsThisApplication(string file)
+        {
+            try { return File.Exists(file) && FileVersionInfo.GetVersionInfo(file).ProductName == AppInfo.Name; }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>What an update left beside an executable: the previous one (….old) and a download older than <paramref name="started"/> (….new).</summary>
+        internal static List<string> LeftBehind(string folder, string exeName, DateTime started)
+            => Directory.GetFiles(folder, exeName + "*.old")
+                .Concat(Directory.GetFiles(folder, exeName + ".new*").Where(f => File.GetLastWriteTimeUtc(f) < started))
+                .ToList();
 
         /// <summary>Starts the new version (it shows "updated from …" and removes the old file).</summary>
         public static void Restart(string exe, string previousVersion)
@@ -315,6 +346,8 @@ namespace J365.IntunePSApp.Core
             {
                 var folders = new[] { Path.GetDirectoryName(AppPaths.ExePath), AppPaths.InstallDir }
                     .Where(d => !string.IsNullOrEmpty(d) && Directory.Exists(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                // A portable copy may have another name.
+                var names = new[] { ExeName, IsThisApplication(AppPaths.ExePath) ? Path.GetFileName(AppPaths.ExePath) : ExeName }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 // A download this process starts later (….new) is not a leftover.
                 DateTime started;
                 try { started = Process.GetCurrentProcess().StartTime.ToUniversalTime(); } catch { started = DateTime.UtcNow; }
@@ -323,13 +356,8 @@ namespace J365.IntunePSApp.Core
                     bool left = false;
                     foreach (var dir in folders)
                     {
-                        IEnumerable<string> files;
-                        try
-                        {
-                            files = Directory.GetFiles(dir, ExeName + "*.old")
-                                .Concat(Directory.GetFiles(dir, ExeName + ".new*").Where(f => File.GetLastWriteTimeUtc(f) < started))
-                                .ToList();
-                        }
+                        List<string> files;
+                        try { files = names.SelectMany(n => LeftBehind(dir, n, started)).ToList(); }
                         catch { continue; }
                         foreach (var f in files)
                         {
