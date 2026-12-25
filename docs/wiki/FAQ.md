@@ -20,19 +20,35 @@
 In enterprise Intune rollouts, legacy modes (`Auto`, `Interactive`, `WhenNeeded`) caused branding dialogs to vanish whenever target apps weren't currently running, while user deferrals left critical security updates unapplied indefinitely. Since 3.0, **With notification** reliably displays branded dialogs whenever a user is signed in (staying silent during Autopilot OOBE/ESP or at the lock screen), and **Silent** hides all windows and Intune toasts.
 
 ### Why does my Electron `.exe` installer install into `C:\Windows\System32\config\systemprofile` when deployed via Intune?
-Electron Builder NSIS installers default to `/currentuser` when only `/S` is passed under `NT AUTHORITY\SYSTEM`. Version **3.0.10** automatically inspects Electron NSIS binary stubs: if machine-wide installation is supported, it sets `/S /allusers` (and preserves `/allusers` on uninstallation); if the installer is strictly per-user (`onlyCurrentUser`), it switches the package to **User** context with `/S /currentuser`.
+Electron Builder NSIS installers default to `/currentuser` when only `/S` is passed under `NT AUTHORITY\SYSTEM`. Since **3.0.10** the application inspects Electron NSIS binary stubs: if machine-wide installation is supported, it sets `/S /allusers` (and preserves `/allusers` on uninstallation); if the installer is strictly per-user (`onlyCurrentUser`), it switches the package to **User** context with `/S /currentuser`.
 
 ### What happens if an older or manually installed copy is already on the device?
 With **Require the mark of this package** enabled (default), an unmanaged copy has no `J365` registry mark, so Intune runs your package. Before installing, the package removes existing copies according to Step 5 (*Remove any version* or *Keep newer*), waiting for child uninstaller processes and verifying removal before starting the new installer. Shared runtimes (`Edge`, `WebView2`, `VC++`, `.NET`) are protected by `neverRemove` and never uninstalled.
+
+### How do I update an application only where it is already installed?
+Turn on **Install only where the app already exists (update only)** on step 5 (`--update-only` on the command line) *(3.2.0)*. The package takes a requirement rule with it: a device without any version of the application answers **Not applicable** and nothing is installed there, so the update can be assigned to every device.
+
+### How do I keep all my packages up to date?
+**My packages** shows which packages have a newer version, and **Update all** *(3.2.0)* generates and publishes them at once, each with its own messages, actions, switches, and detection. The same runs without a window with `--update-packages all`, which fits a scheduled task ([chapter 10](CLI-and-Automation.md)). A version that is no longer like the earlier one (another format, another name in Windows) is skipped with the reason instead of being packaged wrong.
+
+### Can the installation wait for the night, or for a maintenance window?
+Yes *(3.2.0)*. In a required assignment, the **deadline** is when Intune installs: the content is downloaded before, and the installation happens at that time, on the clock of each device or in UTC. The **start** is when the app becomes available. Both are optional.
+
+### My packages from earlier versions: do I have to generate them again?
+They keep working, and a `project.json` of any earlier version opens as it was. Generate again, and update the app in Intune, the ones that fall in one of these cases, corrected in 3.2.0:
+- Intune reports `0x87D1041C` (not detected) for an application that is installed.
+- The package has an action that starts a program, and the installer asks for a restart (`3010`) or a dependency is already there (`1638`): the result of the action replaced that of the installer.
+- An action *PowerShell script* uses `return`: the actions after it and the package mark were skipped.
+- The scripts are signed and the timestamp server was not reachable when the package was generated.
 
 ### How do I force Intune to reinstall a package on devices that already received an earlier J365 package?
 Open Step 5 (**Uninstall**), turn on **Reinstall also where the app is already installed**, rebuild, and update the app in Intune. That stamps a new UTC `ReinstallRound` required by the detection script, running a clean one-time reinstall across assigned devices.
 
 ### What if Microsoft's `IntuneWinAppUtil.exe` cannot be downloaded or fails on long OneDrive paths?
-J365 IntunePSApp automatically falls back to its **built-in `.intunewin` packager** (`IntuneWinBuilder.cs`), which implements the exact AES-256-CBC + HMAC-SHA256 + `Detection.xml` container specification expected by Intune Management Extension, with no 260-character path ceiling.
+J365 IntunePSApp automatically falls back to its **built-in `.intunewin` packager** (`IntuneWinBuilder`), which implements the exact AES-256-CBC + HMAC-SHA256 + `Detection.xml` container specification expected by Intune Management Extension, with no 260-character path ceiling.
 
 ### Why did SmartScreen or Smart App Control warn about `J365.IntunePSApp.exe`?
-Public releases up to `3.1.0` are built deterministically on GitHub Actions with SHA-256 checksums and GitHub Build Provenance Attestations, while open-source Authenticode signing via SignPath Foundation is pending approval. On SmartScreen, verify `SHA256SUMS.txt` and choose *More info › Run anyway*; for WDAC / Smart App Control details, see [Script Signing & App Control](Script-Signing-and-App-Control.md).
+Public releases are built deterministically on GitHub Actions with SHA-256 checksums and GitHub Build Provenance Attestations, while open-source Authenticode signing via SignPath Foundation is pending approval. On SmartScreen, verify `SHA256SUMS.txt` and choose *More info › Run anyway*; for WDAC / Smart App Control details, see [Script Signing & App Control](Script-Signing-and-App-Control.md).
 
 ---
 

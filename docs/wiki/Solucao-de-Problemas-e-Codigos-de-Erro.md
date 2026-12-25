@@ -59,9 +59,31 @@
 ### Códigos do Intune Management Extension (IME)
 | Código Hex | Significado e Como Resolver |
 | --- | --- |
-| **`0x87D1041C`** | **Não detectado após instalar.** O instalador retornou `0`, mas o `Detection_<App>.ps1` não encontrou o app. Confira o nome em *Ver correspondências neste PC*, a arquitetura (`%ProgramFiles%` vs `%ProgramFiles(x86)%`) ou a confiança do certificado se `EnforceSignatureCheck` estiver ativo. |
+| **`0x87D1041C`** | **Não detectado após instalar.** O instalador retornou `0`, mas o script de detecção não encontrou o app. **Pacotes feitos até a 3.1:** um aplicativo que registra a versão com texto (`1.2.3 (64-bit)`, `5.0 (Build 1234)`) ou o nome com a versão (`HeavyLoad V4.0`) aparece assim mesmo instalado: abra o pacote na 3.2.0, gere de novo e atualize o app. Nos outros casos, confira o nome em *Ver correspondências neste PC*, a arquitetura (`%ProgramFiles%` vs `%ProgramFiles(x86)%`) ou a confiança do certificado se `EnforceSignatureCheck` estiver ativo. |
 | **`0x87D30065`** | **Tempo esgotado no download do `.intunewin`.** Verifique estabilidade da rede, limites de proxy ou Delivery Optimization no dispositivo. |
 | **`0x87D30067`** | **Falha ao descriptografar ou preparar o `.intunewin`.** Republique o pacote ou verifique inspeção SSL / cache de proxy corrompendo blocos do Azure Storage. |
+
+### Nenhum Erro, e Nada Instalado
+| O que o *Status no Intune* mostra | Significado e Como Resolver |
+| --- | --- |
+| **Não aplicável** | O dispositivo não atende a um requisito. Em um pacote que **apenas atualiza**, ele não tem nenhuma versão do aplicativo, e é para isso que a opção existe. Nos outros casos, confira a arquitetura, a versão mínima do Windows e o espaço livre em disco da etapa 2. |
+| **Absolutamente nada** | O app não tem atribuição, ou a atribuição tem um **início** no futuro ou um **filtro** que deixa os dispositivos de fora. O *Status no Intune* lista as atribuições. |
+| **Instala dias depois** | A atribuição tem um **prazo**: o Intune instala um app obrigatório nessa hora, não antes. |
+
+---
+
+## Mensagens do Aplicativo
+
+| Mensagem | O que fazer |
+| --- | --- |
+| *A atribuição falhou (...)* / *A substituição de ... não pôde ser criada* | O app está no Intune e completo. Corrija o motivo mostrado (um grupo que não existe, um ID que não é de um filtro) e inclua-a no centro de administração. |
+| *Nada foi publicado: a cadeia de substituição de ... já tem 10 apps* | O Intune mantém no máximo 10 apps em uma cadeia. Exclua no centro de administração as versões que nenhum dispositivo usa mais, ou atualize o app em vez de substituí-lo. |
+| *Sua conta precisa de uma função do Intune ativa agora* | Com o Privileged Identity Management, ative a função e tente de novo depois de um minuto: não é preciso conectar outra vez. |
+| *O Intune tem a versão X, mais nova que este pacote* | Publicar colocaria a versão mais antiga no lugar dela em todos os dispositivos da atribuição. Volte só de propósito. |
+| *Assinado sem carimbo de data/hora* | O servidor de carimbo não respondeu: os dispositivos deixam de aceitar os scripts no dia mostrado. Gere o pacote de novo quando ele responder. |
+| *Projeto não pode ser lido* (Meus pacotes) | O `project.json` desse pacote está danificado ou em uso; o motivo está no cartão. Os arquivos do pacote não são tocados. |
+| *Não foi possível ler as configurações, e esta sessão começou com os valores padrão* | Outro programa segura o `config.json`. O conteúdo do arquivo é mantido: feche esse programa e abra o aplicativo de novo. |
+| Código de saída `2` na linha de comando | Uma opção que não existe ou está sem valor: a mensagem sugere a correta. |
 
 ---
 

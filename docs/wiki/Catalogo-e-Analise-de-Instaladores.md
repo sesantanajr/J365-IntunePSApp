@@ -6,7 +6,7 @@
 
 # 2. Catálogo e Análise de Instaladores
 
-<table><tr><td width="50%"><b>16.700+ Apps Winget e 338 Curados</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/catalog.png" alt="Catálogo e parâmetros curados" width="100%"></td><td width="50%"><b>Etapa 1 — Inspeção Automática do Instalador</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/installer.png" alt="Análise do instalador" width="100%"></td></tr></table>
+<table><tr><td width="50%"><b>17.500+ Apps Winget e 338 Curados</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/catalog.png" alt="Catálogo e parâmetros curados" width="100%"></td><td width="50%"><b>Etapa 1 — Inspeção Automática do Instalador</b><br><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/installer.png" alt="Análise do instalador" width="100%"></td></tr></table>
 
 > [!IMPORTANT]
 > **Zero Palpites em Contexto SYSTEM:** Quando um instalador `.exe` não possui parâmetro silencioso comprovado (curadoria, manifesto winget ou assinatura binária), o J365 IntunePSApp deixa o campo explícito para validação em vez de arriscar uma janela travada nos dispositivos gerenciados.
@@ -16,7 +16,7 @@
 O J365 IntunePSApp combina três camadas de inteligência sempre que você escolhe um aplicativo no catálogo ou arrasta um arquivo `.msi` / `.exe` local:
 
 1. **Inspeção profunda de binários e tabelas MSI (`MsiReader` e `InstallerAnalyzer`)**
-2. **Banco de dados diário do Winget (`CatalogBuilder` — 16.700+ apps)**
+2. **Banco de dados diário do Winget (`CatalogBuilder` — 17.500+ apps)**
 3. **Curadoria corporativa do Jornada 365 (`catalog/curated.json` — 338 apps)**
 
 ---
@@ -48,11 +48,11 @@ O `InstallerAnalyzer` inspeciona os primeiros **16 MB** e os últimos **512 KB**
 | **Inno Setup** | `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` | `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` | Acrescenta `/ALLUSERS` ou `/CURRENTUSER` conforme o escopo |
 | **WiX Burn Bundle** | `/quiet /norestart` | `/uninstall /quiet /norestart` | Reconhece `.wixburn`, `WixBurnManifest`, `WixBundleProviderKey` |
 | **InstallShield (com MSI)** | `/s /v"/qn REBOOT=ReallySuppress"` | Pelo ProductCode MSI | Diferenciado de instaladores InstallScript puros |
-| **InstallShield (InstallScript)** | `/s` | Resposta (`setup.iss`) | Orienta a gravação do arquivo de resposta com `setup.exe /r` |
+| **InstallShield (InstallScript)** | Nenhum sugerido | Nenhum sugerido | Precisa de um arquivo de resposta: grave com `setup.exe /r` e use `/s /f1"setup.iss"` |
 | **Advanced Installer** | `/exenoui /qn /norestart` | Pelo ProductCode MSI | Reconhece pacotes Caphyon |
 | **BitRock InstallBuilder** | `--mode unattended --unattendedmodeui none` | `--mode unattended --unattendedmodeui none` | Usado pelo PostgreSQL e agentes corporativos |
 | **Install4j** | `-q` | `-q` | Comum em IDEs Java e ferramentas de segurança |
-| **Qt Installer Framework** | `install --accept-licenses --default-answer --confirm-command` | `--default-answer --confirm-command purge` | Reconhece `QtInstallerFramework` / `QInstaller::` |
+| **Qt Installer Framework** | `--accept-licenses --default-answer --confirm-command install` | `--default-answer --confirm-command purge` | Reconhece `QtInstallerFramework` / `QInstaller::` |
 | **Velopack / Squirrel** | `--silent` | `--uninstall --silent` / `--uninstall -s` | Instaladores por usuário com auto-atualização |
 | **7-Zip SFX** | Lido do cabeçalho | Depende do app interno | Lê `;!@Install@!UTF-8! ... ;!@InstallEnd@!`; configura Adobe Reader SFX sozinho |
 
@@ -83,10 +83,26 @@ Para um MSI, mais três tabelas são lidas:
 
 ## 4. Catálogo Diário, Verificação de Links e 338 Apps Curados
 
-- **Saúde diária dos links:** todos os dias o `CatalogBuilder` testa os ~16.700 links de instaladores. Se a versão mais recente responder `404`/`410`, ele recua automaticamente para a versão anterior funcional mais recente; se nenhuma funcionar, marca o item como *Link indisponível*.
+- **Saúde diária dos links:** todos os dias o `CatalogBuilder` testa os ~17.500 links de instaladores. Se a versão mais recente responder `404`/`410`, ele recua automaticamente para a versão anterior funcional mais recente; se nenhuma funcionar, marca o item como *Link indisponível*.
 - **Síntese inteligente (`CatalogService`):** aproveita `NestedInstallerType` (`nt`) quando `Type == "exe"`, usa `SilentWithProgress` (`swp`) quando `Silent` (`sw`) está em branco e limpa comandos `msiexec /i` colados em manifestos.
 - **338 Aplicativos Curados (`catalog/curated.json`):** conferidos contra os nomes reais em *Aplicativos instalados* — trazendo processos a fechar, curingas validados, parâmetros de aceite de licença (Adobe Reader, Tableau, PostgreSQL), `removePrevious: false` para apps auto-atualizáveis e `neverRemove: true` para runtimes compartilhados (`Edge`, `WebView2`, `VC++`, `.NET`).
 - **Microsoft Store ao vivo:** pesquise pelo nome ou ID da Store (`9PM860492SZD`) para publicar direto no Intune como *Aplicativo da Microsoft Store (novo)* (`winGetApp` via Graph beta).
+
+---
+
+## 5. Downloads que Continuam e Nomes que Carregam a Versão (Novidade na 3.2.0)
+
+**Downloads.** Um instalador que para no meio continua de onde parou (`Range` + `If-Range`), tantas vezes quantas a rede cair enquanto houver progresso, e o SHA-256 é calculado enquanto o arquivo chega. O espaço livre em disco é conferido antes, o `Retry-After` é respeitado, e a página de login de um proxy não é confundida com um instalador.
+
+**Nomes.** O pacote encontra o aplicativo pelo nome que ele registra em *Aplicativos instalados*, e alguns fabricantes colocam a versão nesse nome. Um padrão com a versão dentro nunca encontra a próxima; por isso a versão fica de fora, ou vira "qualquer número" onde está colada ao resto:
+
+| Nome no Windows | Padrão |
+| --- | --- |
+| `HeavyLoad V4.0 (64 bit)` | `HeavyLoad*` |
+| `ELAN_7.1` | `ELAN_[0-9]*` (encontra `ELAN_7.2`, e não `ELAN Touchpad 15.7`) |
+| `Java 8 Update 513 (64-bit)` | `Java 8 Update [0-9]*` |
+
+`[0-9]`, `*` e `?` funcionam em todos os campos de nome, no pacote e na detecção. Projetos que carregam a versão antiga no padrão são corrigidos quando são atualizados para uma versão nova.
 
 ---
 

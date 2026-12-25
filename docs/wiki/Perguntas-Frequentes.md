@@ -20,16 +20,32 @@
 Nos modos antigos (`Auto`, `Interactive`), o PSAppDeployToolkit ocultava as janelas personalizadas quando nenhum processo da lista estava aberto, e adiamentos atrasavam correções críticas de segurança. Desde a 3.0, **Com notificação** exibe as janelas sempre que há usuário conectado (permanecendo silencioso na tela de bloqueio e durante o Autopilot OOBE/ESP), e **Silenciosa** oculta todas as janelas e notificações do Intune.
 
 ### Por que um instalador `.exe` Electron instalava em `systemprofile` pelo Intune?
-Instaladores Electron Builder NSIS assumem `/currentuser` quando recebem apenas `/S` sob a conta `SYSTEM`. A versão **3.0.10** inspeciona o binário automaticamente: quando há suporte por máquina, aplica `/S /allusers` (e preserva `/allusers` na desinstalação); quando o instalador é exclusivo por usuário (`onlyCurrentUser`), altera o pacote para o contexto **Usuário** com `/S /currentuser`.
+Instaladores Electron Builder NSIS assumem `/currentuser` quando recebem apenas `/S` sob a conta `SYSTEM`. Desde a **3.0.10**, o aplicativo inspeciona o binário: quando há suporte por máquina, aplica `/S /allusers` (e preserva `/allusers` na desinstalação); quando o instalador é exclusivo por usuário (`onlyCurrentUser`), altera o pacote para o contexto **Usuário** com `/S /currentuser`.
 
 ### O que acontece onde o aplicativo já foi instalado manualmente ou por outra ferramenta?
 Com **Exigir a marca deste pacote** ativo (padrão), uma cópia manual não possui a marca `J365` no registro, fazendo o Intune executar o pacote. Antes de instalar, o pacote remove as versões existentes conforme a etapa 5 (*Remover qualquer versão* ou *Manter mais nova*), aguardando processos filhos e conferindo se saíram. Componentes compartilhados (`Edge`, `WebView2`, `VC++`, `.NET`) são protegidos por `neverRemove` e nunca são desinstalados.
+
+### Como atualizar um aplicativo só onde ele já está instalado?
+Ative **Instalar só onde o app já existe (apenas atualizar)** na etapa 5 (`--update-only` na linha de comando) *(3.2.0)*. O pacote leva uma regra de requisito: um dispositivo sem nenhuma versão do aplicativo responde **Não aplicável** e nada é instalado nele, então a atualização pode ser atribuída a todos os dispositivos.
+
+### Como manter todos os meus pacotes atualizados?
+**Meus pacotes** mostra quais têm uma versão mais nova, e o **Atualizar todos** *(3.2.0)* gera e publica todos de uma vez, cada um com as próprias mensagens, ações, parâmetros e detecção. O mesmo roda sem janela com `--update-packages all`, que serve para uma tarefa agendada ([capítulo 10](Linha-de-Comando-e-Automacao.md)). Uma versão que já não é como a anterior (outro formato, outro nome no Windows) é pulada com o motivo, em vez de ser empacotada errado.
+
+### A instalação pode esperar a noite ou uma janela de manutenção?
+Pode *(3.2.0)*. Em uma atribuição obrigatória, o **prazo** é quando o Intune instala: o conteúdo é baixado antes, e a instalação acontece nessa hora, no relógio de cada dispositivo ou em UTC. O **início** é quando o app fica disponível. Os dois são opcionais.
+
+### Preciso gerar de novo os pacotes feitos nas versões anteriores?
+Eles continuam funcionando, e um `project.json` de qualquer versão anterior abre como estava. Gere de novo, e atualize o app no Intune, os que caem em um destes casos, corrigidos na 3.2.0:
+- O Intune mostra `0x87D1041C` (não detectado) para um aplicativo que está instalado.
+- O pacote tem uma ação que inicia um programa, e o instalador pede um reinício (`3010`) ou uma dependência já está instalada (`1638`): o resultado da ação tomava o lugar do resultado do instalador.
+- Uma ação *Script PowerShell* usa `return`: as ações seguintes e a marca do pacote eram puladas.
+- Os scripts são assinados e o servidor de carimbo de data/hora não estava acessível quando o pacote foi gerado.
 
 ### Como forçar a reinstalação onde um pacote anterior do J365 já instalou o aplicativo?
 Na etapa 5 (**Desinstalação**), ative **Reinstalar também onde o app já está instalado**, gere novamente e atualize o app no Intune. Isso grava um novo identificador `ReinstallRound` exigido pela detecção, executando a reinstalação limpa uma única vez em cada dispositivo atribuído.
 
 ### E se o `IntuneWinAppUtil.exe` da Microsoft falhar em caminhos longos ou redes restritas?
-O aplicativo aciona automaticamente seu **empacotador `.intunewin` interno** (`IntuneWinBuilder.cs`), que gera exatamente o formato AES-256-CBC + HMAC-SHA256 + `Detection.xml` esperado pelo Intune, sem o limite de 260 caracteres.
+O aplicativo aciona automaticamente seu **empacotador `.intunewin` interno** (`IntuneWinBuilder`), que gera exatamente o formato AES-256-CBC + HMAC-SHA256 + `Detection.xml` esperado pelo Intune, sem o limite de 260 caracteres.
 
 ### Por que o SmartScreen ou o Smart App Control avisam ao abrir o executável?
 As releases públicas são compiladas pelo GitHub Actions com builds determinísticos, `SHA256SUMS.txt` e atestado criptográfico de procedência do GitHub enquanto o processo gratuito de assinatura de código aberto na SignPath Foundation está em aprovação. No SmartScreen, confira o SHA-256 e clique em *Mais informações › Executar assim mesmo*; para detalhes sobre App Control, consulte [Assinatura de Scripts e App Control](Assinatura-de-Scripts-e-App-Control.md).

@@ -2,6 +2,67 @@
 
 All notable changes to J365 IntunePSApp. Versions follow [Semantic Versioning](https://semver.org).
 
+## 3.2.0 - 2026-12-25
+
+The largest update of the application so far. Half of it is about trust: the order of versions, the names of the applications, the downloads, the publication, the command line and the window were checked one by one, and what used to fail in silence now works or says why. The other half is new reach: every package with a newer version is updated at once, an update can go only to the devices that already have the application, and an assignment has a start, a deadline and a filter.
+
+### Added
+
+- **Update every package at once (`PackageUpdater`, `--update-packages`):** *My packages* has an **Update all** button that generates the new version of each package that has one in the database. Each new package starts from the project of the earlier one: messages, actions, branding, switches, detection, uninstall and requirements stay, only the installer and the version change, and the earlier package stays in the folder. A version that is not like the earlier one (another format, only for another kind of user, a name in Windows that the detection would not find) is skipped with the reason and opens in the editor. With the publication on, the app the earlier package became is updated or superseded **by its ID**, whatever it is called in Intune now. On the command line, `--update-packages <all|id1,id2,...>` does the same and `--check` only lists what is behind (JSON, exit code `10`), for a scheduled task.
+- **Packages that only update (`UpdateOnly`, `--update-only`):** the package takes a requirement script (`Requirement_<App>_<Version>.ps1`) that answers `Installed` where any version of the application is found (by the names of the removal and of the detection, the product code, the upgrade family of the MSI, or the file). Intune shows *Not applicable* on every other device, so an update can be assigned to all of them. On step 5, in the batch window, in a kit and on the command line; the publication sends the rule, and *Test on this computer* says when this computer would be left out. It is refused when nothing tells the installed versions apart, and in a batch when the name also matches other applications.
+- **Time for the installation and free disk space (`--install-time`, `--disk-space`):** 1 to 1440 minutes (Intune gives 60) and the megabytes Intune requires before it downloads, on step 2, in a kit and on the command line. A warning tells when the wait to close the applications would use most of that time.
+- **Start, deadline, filter and automatic update of an assignment:** date and time read on the clock of each device or as UTC (`--available-time`, `--deadline`, `--utc`); an assignment filter that includes or excludes devices (`--filter`, `--filter-mode`; the address of the filter or of a group copied from the admin center can be pasted); and *update who installed the earlier version from the Company Portal* (`--auto-update`) for an available app that supersedes another one. In the publication window, in the batch, on the command line and in `Publish-ToIntune.ps1`.
+- **`--status <package folder|project.json|app id>`:** assignments, supersedence, the count of devices and each failure with what its code means, as JSON.
+- **`--exclude-group`**, and `--output`, `--reinstall-mark` and `--remove-previous`, which the documentation named and the application never read.
+- **Downloads that resume (`Http.DownloadAsync`):** an interrupted download goes on from where it stopped (`Range` + `If-Range`) as many times as the line falls while it makes progress, the SHA-256 is computed while the file arrives, `Retry-After` is respected, the free disk space is checked first, and a sign-in page of a proxy is not taken for an installer.
+- **A sign-out, a power cut or a second start do not cost the work of the window:** the open package is kept aside every 20 seconds while it has changes that exist nowhere else and is offered at the next start; Windows shows what it is waiting for when it is asked to sign out during a build, a batch or a publication; the computer does not go to sleep by itself while one of them runs; a project or an installer opened while the application is already open opens in that window.
+- **Screen readers and keyboard:** every control has a name taken from the text on the screen (86 of 142 had none), notices are read aloud, and the cards of the home page, the recent packages, the tiles of the status window and the accent colours are buttons that work from the keyboard.
+- **Microsoft Store applications:** the excluded group, the *uninstall* intent, the deadline and the assignment filter reach Intune. What Intune does not have for them (a start time, the rule *only where the app already exists*) leaves them out with the reason, instead of sending them to everyone.
+- **The help of the command line** explains each option on a line of its own, and an unknown option suggests the right one.
+
+### Fixed
+
+**Packages on the devices**
+
+- **Applications reported as not installed at every check (`0x87D1041C`):** any text after the numbers made a version older, so an application that registers `1.2.3 (64-bit)`, `5.0 (Build 1234)` or `9.8.3 (Standard Edition)` never reached the version of its own package. `VersionUtil.Key` orders the numbers first and then says what the suffix means: an architecture or an edition says nothing, a preview comes before the release, a service pack, a patch letter or a build after it. The package, the detection, `Publish-ToIntune.ps1` and the database builder share the rule.
+- **Names that carry the version:** `HeavyLoad V4.0`, `ELAN_7.1` or `Java 8 Update 513` kept the version in the pattern, so the next version (or an application that updated itself) was never found. A version glued to the name becomes "any number" (`ELAN_[0-9]*`), and projects that carry the old version in the pattern are corrected when they are updated.
+- **Ready-made actions and the result of the installer:** an action that starts a program no longer replaces the exit code of the installer: the restart it asked for (`3010`) was lost, and a dependency already installed (`1638`) became the failure of the package.
+- **`return` in a PowerShell action** ends that script only. It used to skip the next actions and the package mark, and Intune reported the application as not detected.
+- Files with `[ ]` in the name are copied and extracted; `QWord` values above `0x7FFFFFFF` no longer become negative; an environment variable that refers to another one (`%ProgramFiles%\App`) is written with the type Windows expands; `HKEY_LOCAL_MACHINE:\` is understood; a here-string in an action no longer breaks a package that keeps newer versions.
+- **Windows Sandbox test:** a detection rule that already answers "installed" before the installation fails the test, text in `STDERR` is "not installed" as Intune reads it, and the extra success codes of the package count for the uninstallation too.
+
+**Publication in Microsoft Intune**
+
+- **Supersede overwrote the app** when there was only one earlier version, in Windows PowerShell 5.1. A newer version in Intune is no longer superseded by an older one (going back is asked first), and the same version published again updates its app instead of adding another.
+- **`--assign-to group` in lower case, `--group` alone or a misspelled target in a kit assigned the application to all users.** Unknown values are refused with the choices that exist, and a group alone is the target.
+- A line that falls after the upload no longer throws the upload away; cancelling removes the app that was created even when Intune asks to wait, and names what could not be removed; the result says when the assignment or the supersedence failed, and when the updated app has no assignment at all.
+- Large packages travel four blocks at a time in Windows PowerShell 5.1 too (it was one).
+- A chain of supersedence that already has the 10 apps Intune accepts is told before anything is created.
+- **Roles activated with Privileged Identity Management after the sign-in** count from the next request (they were refused for up to an hour), and *Disconnect* during the renewal of the session no longer writes the new session back to the disk.
+
+**Application**
+
+- **The command line stops at an option it does not know**, that the command does not use or that has no value (exit code `2`). It used to ignore it: `--output`, as the documentation wrote it, sent the packages to the default folder. `--batch 7zip.7zip,Google.Chrome` without quotes, in PowerShell, packaged only the first application.
+- `config.json` held by another program for a moment is read when it is free, and the first save no longer replaces the settings of the company and the connection to Intune with the default ones.
+- *My packages* lists a project that cannot be read (with the reason), offers the update only on the newest package of each application and deletes without freezing the window. A package on the network or on a removable drive, where Windows has no Recycle Bin, asks first with that said. An output folder out of reach is told, instead of *No package created yet*.
+- A server that does not answer no longer stops the window for about 20 seconds: packages, checks, the summary and the logo are read aside, with a way to cancel.
+- Any JSON opened as a project, and `Ctrl+S` then replaced it: a file that is not a project is refused, and a kit opens in the catalog.
+- What was typed before the installer was chosen, in Settings before visiting another page, or in the package when another version of the application was dropped on it is not lost any more; closing asks about it.
+- The choices of a publication and of a batch stayed enabled while Intune was asked: one changed meanwhile was shown and not published.
+- **The script check reads code and not comments**, and a script signed without the timestamp that was asked for (server out of reach) is told, with the day the signature stops counting.
+- PowerShell code can be read in the dark theme; the CSV reports open in columns with the separator of the country, and a device or user name is never run as a formula.
+- An update of the application replaces only the files that came with it (it replaced any `README`, `LICENSE` or `CHANGELOG` beside the executable), and a renamed copy still checks the publisher.
+- With 7-Zip installed, an encrypted installer made it wait for a password, and the package waited with it, without a limit.
+- **Security:** YamlDotNet 18.1.2 (CVE-2026-142212), used by the database builder. A *delete* action that names a drive, Windows, Program Files, a profile or a key such as `HKLM\SOFTWARE` is refused.
+
+### Changed
+
+- The project keeps the schema 4. The new settings are written only when they are used, so packages of 3.1.0 are not taken for outdated.
+- In a PowerShell pipeline, `J365.IntunePSApp.exe` needs `| Out-Host` to be waited for: it is a program with a window. The help, the README and the wiki say so.
+- `Publish-ToIntune.ps1`: `-GroupId` alone means *a group*; new parameters `-AvailableTime`, `-DeadlineTime`, `-UtcTime`, `-FilterId`, `-FilterMode` and `-AutoUpdate`; `-AppId` says when the app is not in Intune any more.
+- The daily database tries again after a network failure and is not published when it could not be compared with the one in use.
+- The tests open the real screens on a desktop nobody sees, and run the publishing script against more answers of a simulated Microsoft Graph.
+
 ## 3.1.0 - 2026-12-14
 
 The package now knows what it installs and what it has to remove. The setup technology is read from the structure of the file instead of from loose text; an MSI tells its upgrade family, its external cabinets and its launch conditions; the removal reaches the copies installed for a single user, the MSI entries the toolkit skips and the entries a broken uninstallation left behind; the installation asks each setup for a log of its own, reports a pending restart as a soft reboot and updates an MSI that keeps its product code; the detection by product code accepts a newer version of the same product. Every generated command was checked against the source of PSAppDeployToolkit 4.1.8.

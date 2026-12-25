@@ -27,12 +27,20 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 | File | Responsibility |
 |---|---|
 | `Models.cs` | `AppInfo` (product identity), `PackageSettings`, `PackageAction`, `AppConfig`, catalog model. |
-| `Infrastructure.cs` | `AppPaths` (portable vs. installed data folder), `Log`, `ConfigStore`, `Http` (retries, stall timeout, hash check), small helpers (`Names`, `VersionUtil`). |
+| `Infrastructure.cs` | `AppPaths` (portable vs. installed data folder), `Log`, `ConfigStore` (a file held by another program is read when it is free and never replaced with the default settings), `Http`, small helpers (`Names`). |
+| `Downloads.cs` | `Http.DownloadAsync`: resumes an interrupted file (`Range` + `If-Range`), computes the SHA-256 while it arrives, respects `Retry-After`, refuses a web page where a file was expected. `FileSwap` puts a complete file in the place of the one in use. |
+| `DiskSpace.cs` | The free space of a disk or of a network share, asked before a download. |
+| `VersionUtil.cs` | The order of versions, one set of rules for the application, the generated scripts, `Publish-ToIntune.ps1` and the builder of the database ([below](#one-order-of-versions-32)). |
+| `CommandLine.cs` | The commands, the options each one takes, their values, and what is wrong with a call. |
+| `ProtectedTargets.cs` | What no package may delete: a drive, Windows, Program Files, the profiles, `HKLM\SOFTWARE`. |
+| `RecoveryDraft.cs` | The open package, kept aside while it has changes that exist nowhere else. |
+| `LongWork.cs` | Work that must not be cut in the middle: keeps the computer awake and says what a sign-out would stop. |
 | `CatalogService.cs` | Loads, updates and searches the database; picks the best installer; maps winget metadata (including `NestedInstallerType` and `SilentWithProgress`) to silent switches. |
 | `InstallerAnalyzer.cs` | Reads an installer: deep MSI properties/scope/layout, EXE technology (Inno, NSIS + Electron `/allusers`/`/currentuser`, WiX Burn, InstallShield MSI vs InstallScript, BitRock, Qt, Install4j, Velopack, Squirrel, 7-Zip SFX header), signature, database match, and `--analyze` JSON output. |
 | `ActionCatalog.cs` | The 23 ready-made actions: definition (fields), validation and the PSADT/PowerShell code each one generates. |
-| `ScriptGenerator.cs` | Generates `Invoke-AppDeployToolkit.ps1` from the toolkit template (including `.mst` transform resolution, hidden MSI and Electron scope-aware uninstallation), patches `config.psd1` / `strings.psd1`, writes the pure-ASCII detection script (with blank `DisplayVersion` rescue). |
+| `ScriptGenerator.cs` | Generates `Invoke-AppDeployToolkit.ps1` from the toolkit template (including `.mst` transform resolution, hidden MSI and Electron scope-aware uninstallation), patches `config.psd1` / `strings.psd1`, writes the pure-ASCII detection script (with blank `DisplayVersion` rescue) and the requirement script of a package that only updates. |
 | `PackageBuilder.cs` | Orchestrates a build, validates settings, knows the package layout, loads/migrates projects. |
+| `PackageUpdater.cs` | The new version of packages already made: plans which ones have one, builds each from the project of the earlier package, and skips the ones a person must look at ([below](#updating-the-packages-already-made-32)). |
 | `IntuneWinBuilder.cs` | Creates and validates `.intunewin` (Microsoft's tool, or the built-in implementation of the same format). |
 | `SummaryWriter.cs` | The Intune instructions (HTML and text). |
 | `ToolsService.cs` | Downloads and validates PSAppDeployToolkit and IntuneWinAppUtil; `PowerShellValidator` parses generated scripts with Windows PowerShell 5.1. |
@@ -45,8 +53,8 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 | `Native.cs`, `ImageTools.cs` | P/Invoke (`MsiReader.Inspect` walking `Directory`/`Component`/`File`/`Shortcut` tables, `WinVerifyTrust`, icons) and image work: the icon of an installer, of the program an `.msi` installs (read from its cabinet with `expand.exe`) or of the copy installed on the computer. Generic setup icons (Inno Setup, WiX Burn, NSIS stock icons; `Resources/GenericSetupIcons.txt`) are recognised by a 16x16 thumbnail and never used. |
 | `BatchPackager.cs` | Batch packaging of several applications of the database with shared settings, N+1 background installer prefetching, CSV export and `.j365batch.json` deployment kits. |
 | `IntuneAppStatus.cs` | The install status of a published app (2.8, expanded in 3.0.7): the app, its assignments (with saved Entra group labels) and supersedence, and the device install report, read page by page from the report functions of Intune (`@odata.nextLink` included), or exported (`DeviceInstallStatusByApp`) when no function answers, with interactive filtering and CSV export. |
-| `SecurityAuditor.cs` | Script check: rules J365-SEC001 to SEC007 over PowerShell text (the code of a *PowerShell script* action, a generated script, `--audit`) for what antivirus engines treat as malicious (`Invoke-Expression`, encoded commands, changes to Defender or App Control, downloads run as code), what fails under SYSTEM (`HKCU` outside `Invoke-ADTAllUsersRegistryAction`) and passwords in clear text. The text is only read, never run. |
-| `PackageSigner.cs` | Signing of the package scripts: lists the code-signing certificates of the Windows store, creates a self-signed one (RSA 3072, non-exportable CNG key), exports the `.cer` with a guide for Intune, and signs `Invoke-AppDeployToolkit.ps1` and the detection script before the `.intunewin` is created (`Set-AuthenticodeSignature` of Windows PowerShell, SHA-256, with a timestamp). |
+| `SecurityAuditor.cs` | Script check: rules J365-SEC001 to SEC007 over PowerShell text (the code of a *PowerShell script* action, a generated script, `--audit`) for what antivirus engines treat as malicious (`Invoke-Expression`, encoded commands, changes to Defender or App Control, downloads run as code), what fails under SYSTEM (`HKCU` outside `Invoke-ADTAllUsersRegistryAction`) and passwords in clear text. The text is only read, never run, and comments and here-strings are told apart from code the way the tokenizer of PowerShell does. |
+| `PackageSigner.cs` | Signing of the package scripts: lists the code-signing certificates of the Windows store, creates a self-signed one (RSA 3072, non-exportable CNG key), exports the `.cer` with a guide for Intune, and signs every script that runs on the devices (deployment, detection, requirement, per-user cleanup) before the `.intunewin` is created (`Set-AuthenticodeSignature` of Windows PowerShell, SHA-256, with a timestamp; a signature that got none is told, with the day it stops counting). |
 | `ArchiveHelper.cs` | `.zip` and `.7z` extraction (SharpCompress; a solid `.7z` such as the templates of PSAppDeployToolkit 4.2 in one pass) that rejects entries escaping the destination; with 7-Zip installed on the computer, the program inside NSIS, 7z, Squirrel or Burn installers, for its icon. |
 
 ## How a package is generated
@@ -56,7 +64,7 @@ Everything a package needs is in `PackageSettings`, saved as `project.json` next
 3. `ScriptGenerator.DeployScript` keeps the header and the tail of the template's `Invoke-AppDeployToolkit.ps1` and replaces the middle (`$adtSession` and the Install / Uninstall / Repair functions) with generated code. Every user value is written as a single-quoted PowerShell literal (`ScriptGenerator.Lit`).
 4. Actions are rendered by `ActionCatalog.Generate` in their phase (before/after install or uninstall).
 5. The script is parsed by Windows PowerShell 5.1. A syntax error stops the build.
-6. Branding is applied (`config.psd1`, `strings.psd1`, `Assets`), the detection script is written (pure ASCII) and parsed.
+6. Branding is applied (`config.psd1`, `strings.psd1`, `Assets`), the detection script (and the requirement script of a package that only updates) is written in pure ASCII and parsed. The scripts are signed when the package asks for it.
 7. `IntuneWinBuilder` creates the `.intunewin` and immediately validates it (HMAC, decryption, SHA256).
 8. Instructions, `intune-app.json`, `Publish-ToIntune.ps1` and `Sandbox-Test.ps1` are written; `project.json` is saved last, so an incomplete folder is never listed as a package. A failed build removes its folder.
 
@@ -77,6 +85,18 @@ Since 3.0 a newer version is the only copy a package keeps. Since 3.0.1 one choi
 
 Exit codes (3.0.6). PSAppDeployToolkit keeps 60000-68999 for itself and ends any unhandled error with 60001 (which does not replace the exit code a failed process already set); it recommends 69000-69999 for a deployment script. A copy still installed after the removal ends the installation with `ScriptGenerator.ExitRemovalFailed` (69001), and one left by the uninstallation with `ExitUninstallLeftCopy` (69002), through `Exit-J365Deployment` (logged, then `Close-ADTSession -ExitCode`). An `.exe` setup runs with `-WaitForMsiExec` (the toolkit waits for the `Global\_MSIExecute` mutex and ends with 1618 when it stays busy; `Uninstall-ADTApplication` already did so for uninstallers), and when it fails while Windows Installer is busy or another copy of the setup runs (`Test-J365InstallerBusy`) the deployment ends with 1618, which the default return codes of Intune retry. The notes of the app carry `J365 package mark: <mark path>` (`ScriptGenerator.MarkNote`): the publishing dialog (`IntuneConnection.FindRelatedAppsAsync`) and `Publish-ToIntune.ps1` (`Find-AppsWithMark`, when no app has the name) find by it an app of the same product under another name.
 
+### Packages that only update (3.2)
+
+`PackageSettings.UpdateOnly` adds `Requirement_<App>_<Version>.ps1`, a requirement rule of Intune: `ScriptGenerator.RequirementScript` answers `Installed` when any version of the application is found, by the names of the removal and of the detection, the product code, the upgrade family of the MSI or the file. Intune runs it before anything else and shows *Not applicable* where it answers `NotInstalled`. It is refused when nothing tells the installed versions apart, and in a batch when the name also matches other applications of the database.
+
+### One order of versions (3.2)
+
+Every comparison of versions uses `VersionUtil.Key`: a text that sorts as the version does (eight numbers of eighteen digits, then a preview, the release or a patch of it). The numbers decide first; the name of an architecture or of an edition says nothing (`1.2.3 (64-bit)` is 1.2.3); a preview comes before the release; a service pack, a patch letter or a build comes after it. `ScriptGenerator.VersionKeyFunction` writes the same rules in PowerShell with the same regular expressions, `Publish-ToIntune.ps1` carries that function and `tools/CatalogBuilder` compiles `VersionUtil.cs`. The tests run the two languages against the same list of versions.
+
+## Updating the packages already made (3.2)
+
+`PackageUpdater.Plan` takes the packages of the output folder (`PackageHistory`) that have a newer version in the database, and `BatchPackager.RunAsync` runs them like any batch. Each new package starts from the `project.json` of the earlier one, so only the installer, the version and what follows from them (hash, product code, companion files, names that carry the version) change. `PickInstaller` asks for the architecture, the format and the scope of the earlier package; a version that only exists as another format, for another kind of user or with a name the detection would not find is skipped with the reason. With the publication on, the app is the one written in the `publish-result.json` of the earlier package, by its ID and only in the tenant where it was published. *My packages > Update all* and `--update-packages` are two faces of the same class.
+
 ## Silent or with notification
 
 A package is installed one of two ways (`DeployModes`, 3.0): *With notification* (`Notify`) or *Silent*. PSAppDeployToolkit 4.1 resolves `-DeployMode Auto` at the start of the session: silent with nobody signed in, during OOBE/ESP, and also when `AppProcessesToClose` lists applications and none of them is running. That last rule made the branded dialogs disappear for most deployments, so a package that notifies writes `NoProcessDetection = $true` in `$adtSession` (passed to `Open-ADTSession`) and needs no switch on the command line: its dialogs are shown whenever a user is signed in. *Silent* goes on the command line (`-DeployMode Silent`), leaves out what it never shows (countdown, messages, restart prompt) and hides the toasts of Intune. Nothing is deferred in either: the welcome dialog only warns that an open application is about to be closed. The four modes of 2.x (`Auto`, `WhenNeeded`, `Interactive`, `Silent`) are read through `DeployModes.Normalize`: everything that is not `Silent` notifies.
@@ -96,6 +116,22 @@ The database is built from winget-pkgs, which does not contain the msstore sourc
 ## Supersedence and the install status (2.8)
 
 `Publish-ToIntune.ps1 -IfExists Supersede` creates the new version as a new app and, once its content is active and before its assignment, posts its relationships (`updateRelationships` with one `mobileAppSupersedence`: the earlier app, `update` or `replace`), as the Intune admin center does. The earlier app is the one given with `-AppId` (the application passes the version chosen in the publishing dialog) or the newest app of the same name by version. A refused link does not undo the publication: `publish-result.json` records it (`supersedence`), with the superseded app and the type; the application reads it into `PublishResult`. `IntuneAppStatus` reads the status of a published app for the status window (`Views/AppStatusWindow.cs`), with the same permission; the report functions of Intune are not documented and were renamed once, so it tries them newest first and falls back to the documented export job.
+
+## The assignment of a publication (3.2)
+
+`IAssignmentDetails` holds the start, the deadline, the clock, the filter and the automatic update; `PublishOptions` (one publication) and `BatchOptions` (a batch, a kit, the command line) implement it next to the intent, the target and the excluded group. `Views/AssignmentFields.cs` draws them in both windows, and `IntunePublisher.CheckAssignment` answers for all of them. They become `installTimeSettings`, `deviceAndAppManagementAssignmentFilterId` / `...FilterType` and `autoUpdateSettings` of Microsoft Graph. What the type of the app does not have (a start time in a Store app) stops that app instead of being dropped.
+
+## The command line (3.2)
+
+`CommandLine` knows the options of each command. `Normalize` accepts the names of earlier documents and `--option=value`, and joins a list that PowerShell split at the commas. An option that does not exist, that the command does not use or that has no value ends the call with exit code 2 and the closest name; nothing is ignored in silence. A test reads every command line of the documents against this list.
+
+## The work of the window (3.2)
+
+- `RecoveryDraft` writes the open package to `recovery\` in the data folder every 20 seconds while it has changes that exist nowhere else, one file per session, and the next start offers it.
+- `LongWork` marks a build, a batch, a publication or a download: the computer does not go to sleep by itself, Windows shows what a sign-out would stop, and closing the window asks.
+- `SingleInstance` hands the file of a second start (a project, a kit, an installer) over to the window that is open.
+- Whatever may live on a server (packages, checks, the summary, the logo) is read outside the thread of the window, with a way to cancel.
+- `Views/AccessibleNames.cs` names every control for screen readers from the text on the screen, by a binding, so a new control needs nothing special and the name follows the language.
 
 ## Updating the application
 
@@ -159,7 +195,7 @@ Since 3.0.5 the builder also asks every installer link the application can packa
 | Installed per user, or read-only folder | `%LOCALAPPDATA%\J365\IntunePSApp` |
 | `J365_INTUNEPSAPP_DATA` set | That folder (used by tests and automation) |
 
-It holds `config.json`, `catalog\`, `tools\` (PSADT templates, IntuneWinAppUtil), `downloads\`, `branding\`, `logs\` and, in portable mode, `Packages\`.
+It holds `config.json`, `catalog\`, `tools\` (PSADT templates, IntuneWinAppUtil), `downloads\`, `branding\`, `recovery\`, `logs\` and, in portable mode, `Packages\`.
 
 ## Project consistency (since 2.5.1)
 

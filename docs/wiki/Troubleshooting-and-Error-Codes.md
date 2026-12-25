@@ -59,9 +59,31 @@
 ### Intune Management Extension (IME) Codes
 | Hex Code | Meaning & Resolution |
 | --- | --- |
-| **`0x87D1041C`** | **Not detected after installation succeeded.** The installer exited `0`, but `Detection_<App>.ps1` did not detect the app. Verify *Program name* (`Show matches on this PC`), architecture (`%ProgramFiles%` vs `%ProgramFiles(x86)%`), or `EnforceSignatureCheck` trust. |
+| **`0x87D1041C`** | **Not detected after installation succeeded.** The installer exited `0`, but the detection script did not find the app. **Packages made until 3.1:** an application that registers its version with text (`1.2.3 (64-bit)`, `5.0 (Build 1234)`) or its name with the version (`HeavyLoad V4.0`) is reported like this while installed: open the package in 3.2.0, generate it again and update the app. Otherwise verify *Program name* (`Show matches on this PC`), architecture (`%ProgramFiles%` vs `%ProgramFiles(x86)%`), or `EnforceSignatureCheck` trust. |
 | **`0x87D30065`** | **Content download timeout / interrupted staging.** Check endpoint network stability, proxy size limits, or Delivery Optimization peers. |
 | **`0x87D30067`** | **Failed to decrypt or stage `.intunewin` content.** Republish the package or check SSL inspection / proxy caching corrupting Azure Storage chunks. |
+
+### No Error, and Nothing Installed
+| What *Status in Intune* shows | Meaning & Resolution |
+| --- | --- |
+| **Not applicable** | The device does not meet a requirement. In a package that **only updates**, it has no version of the application, which is what the option is for. Otherwise check the architecture, the minimum Windows version and the free disk space of step 2. |
+| **Nothing at all** | The app has no assignment, or the assignment has a **start** in the future or a **filter** that leaves the devices out. *Status in Intune* lists the assignments. |
+| **Installs days later** | The assignment has a **deadline**: Intune installs a required app at that time, not earlier. |
+
+---
+
+## Messages of the Application
+
+| Message | What to do |
+| --- | --- |
+| *The assignment failed (...)* / *The supersedence of ... could not be created* | The app is in Intune and complete. Correct the reason shown (a group that does not exist, an ID that is not of a filter) and add it in the admin center. |
+| *Nothing was published: the supersedence chain of ... already has 10 apps* | Intune keeps at most 10 apps in one chain. Delete in the admin center the versions that no device runs any more, or update the app instead of superseding it. |
+| *An Intune role must be active for your account now* | With Privileged Identity Management, activate the role and try again a minute later: there is no need to connect again. |
+| *Intune has version X, newer than this package* | Publishing would put the older version in its place for every device of the assignment. Go back only on purpose. |
+| *Signed without a timestamp* | The timestamp server did not answer: the devices stop accepting the scripts on the day shown. Generate the package again when it does. |
+| *Project cannot be read* (My packages) | The `project.json` of that package is damaged or in use; the reason is on the card. The files of the package are not touched. |
+| *The settings could not be read and this session started with the default ones* | Another program holds `config.json`. What the file holds is kept: close that program and open the application again. |
+| Exit code `2` on the command line | An option that does not exist or has no value: the message suggests the right one. |
 
 ---
 

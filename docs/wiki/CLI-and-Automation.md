@@ -6,7 +6,7 @@
 
 # 10. CLI & CI/CD Automation
 
-<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/packages.png" alt="Package library and reusable .j365 projects" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/packages.png" alt="Package library and reusable projects" width="100%"></p>
 
 > [!TIP]
 > **Inspect Before Packaging in Pipelines:** Run `J365.IntunePSApp.exe --analyze <installer>` in PowerShell (`ConvertFrom-Json`) to inspect silent switches, MSI scope, `ProductCode`, processes to close, and detection metadata without opening a window.
@@ -14,6 +14,18 @@
 ---
 
 `J365.IntunePSApp.exe` includes a full headless CLI for scripting, scheduled tasks, and CI/CD pipelines (GitHub Actions, Azure DevOps, GitLab CI).
+
+## Two Rules Before Anything Else
+
+1. **End the line with `| Out-Host`.** PowerShell does not wait for a program that has a window. The pipe makes it wait, and only then is `$LASTEXITCODE` that of the application:
+
+   ```powershell
+   J365.IntunePSApp.exe --audit "C:\Packages" | Out-Host
+   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+   ```
+2. **An option that does not exist stops the command** *(3.2.0)*. An unknown option, one that the command does not use or one without its value ends with exit code `2`, and the message suggests the right one. Before, it was ignored, and a misspelled `--assign-to` could reach everyone.
+
+The names of earlier documents are accepted: `--output` (now `--out`), `--reinstall-mark` (`--reinstall`) and `--remove-previous any|older|none` (`--existing RemoveAll|KeepNewer|InstallOver`).
 
 ---
 
@@ -41,6 +53,9 @@ Flags:
 - `--existing RemoveAll|KeepNewer|InstallOver`
 - `--peruser Ignore|ActiveUser|AllUsers` (*3.1.0*: what a `SYSTEM` package does with copies installed for one user; default `ActiveUser`. Also accepted by `--batch` and as `"PerUserCopies"` in a `.j365batch.json` kit)
 - `--reinstall` (stamps a new `ReinstallRound`)
+- `--update-only` (*3.2.0*: installs only where the application already exists; see [chapter 5](Detection-Rules-and-Package-Mark.md))
+- `--install-time <minutes>` (*3.2.0*: time Intune gives the installation, 60 by default and up to 1440)
+- `--disk-space <MB>` (*3.2.0*: free disk space a device needs to get the application)
 - `--out "<Folder>"`
 - `--native` (uses the built-in `.intunewin` packager without `IntuneWinAppUtil.exe`)
 
@@ -51,15 +66,57 @@ Packages multiple winget/Store IDs or a `.j365batch.json` kit, with optional una
 J365.IntunePSApp.exe --batch "7zip.7zip,Google.Chrome,Mozilla.Firefox.ESR" `
   --mode Notify --company "Contoso" --existing KeepNewer --out "C:\Packages" `
   --publish --if-exists Supersede --supersedence Update `
-  --assign required --assign-to Group --group "00000000-0000-0000-0000-000000000000"
+  --assign required --group "00000000-0000-0000-0000-000000000000" | Out-Host
 ```
 
 Or using a saved kit file:
 ```powershell
-J365.IntunePSApp.exe --batch "@Workstation-Kit.j365batch.json" --out "C:\Packages"
+J365.IntunePSApp.exe --batch "@Workstation-Kit.j365batch.json" --out "C:\Packages" | Out-Host
 ```
 
-### 4. Audit PowerShell Scripts (`--audit`)
+It takes the options of a package (above) and, with `--publish`, those of the publication:
+
+| Option | Values |
+| --- | --- |
+| `--if-exists` | `Update` (default), `Supersede`, `CreateNew` or `Fail` |
+| `--supersedence` | `Update` (default) or `Replace` |
+| `--assign` | `none` (default), `available`, `required` or `uninstall` |
+| `--assign-to` | `AllUsers`, `AllDevices` or `Group` |
+| `--group` | Object ID of the group; it already means `--assign-to Group` |
+| `--exclude-group` *(3.2.0)* | Object ID of the group left out |
+| `--available-time`, `--deadline` *(3.2.0)* | `"yyyy-MM-dd HH:mm"`, on the clock of each device |
+| `--utc` *(3.2.0)* | The two times are UTC |
+| `--filter`, `--filter-mode` *(3.2.0)* | ID of an assignment filter; `include` (default) or `exclude` |
+| `--auto-update` *(3.2.0)* | With `available` and `Supersede`: updates by itself who installed the earlier version from the Company Portal |
+
+Exit codes: `0` every package was generated (and published), `1` one of them was not (its line says why), `2` a call that is not right.
+
+### 4. Update the Packages Already Made (`--update-packages`) — *New in 3.2.0*
+Generates the new version of the packages of the output folder that have one in the database, each with its own customisations ([chapter 7](Batch-Packaging-and-Kits.md)). It takes `all` or the winget IDs, `--out`, `--native` and the publication options above:
+
+```powershell
+J365.IntunePSApp.exe --update-packages "7zip.7zip,Google.Chrome" --out "C:\Packages" --publish --if-exists Update | Out-Host
+```
+
+Exit codes: `0` nothing was left to update, `1` a package was skipped or failed, `2` a call that is not right. With `--check` it only lists what is behind, as JSON (`Id`, `Name`, `Version`, `LatestVersion`, `Architecture`, `Folder`, `Published`), and ends with `10` when there is any. A script for a weekly scheduled task, with the user whose Windows account has the connection to Intune:
+
+```powershell
+$app = 'C:\J365\J365.IntunePSApp.exe'
+& $app --update-catalog | Out-Host
+& $app --update-packages all --publish --if-exists Update | Out-Host
+exit $LASTEXITCODE
+```
+
+### 5. Follow a Published App (`--status`) — *New in 3.2.0*
+What Intune says about an app, as JSON: assignments, supersedence, the count of devices, and each failure with what its code means. It takes a package folder, a `project.json` or the ID of the app in Intune:
+
+```powershell
+J365.IntunePSApp.exe --status "C:\Packages\7-Zip_26.00" --out "C:\Temp\status.json" | Out-Host
+```
+
+Exit codes: `0` read, `1` could not be read, `2` wrong usage, a package never published, or a computer that is not connected.
+
+### 6. Audit PowerShell Scripts (`--audit`)
 Runs rules `J365-SEC001` through `J365-SEC007` across a `.ps1` file or package folder (automatically skipping PSAppDeployToolkit's own signed module files):
 
 ```powershell
@@ -67,25 +124,25 @@ J365.IntunePSApp.exe --audit "C:\Packages\Contoso_App_1.0" --out "C:\Temp\audit.
 ```
 Exit code `1` if any `Error`-severity finding matches. Add `--user` for user-context scripts.
 
-As a CI pull-request gate, end the line with `| Out-Host`: PowerShell does not wait for a program that has a window, and without the pipe the step would pass before the audit ends.
+As a CI pull-request gate, `| Out-Host` is what makes the step wait: without it, the step would pass before the audit ends.
 
 ```powershell
 J365.IntunePSApp.exe --audit "C:\Packages" --out "audit.json" | Out-Host
 exit $LASTEXITCODE
 ```
 
-### 5. Search the Catalog (`--catalog-search`)
+### 7. Search the Catalog (`--catalog-search`)
 ```powershell
 J365.IntunePSApp.exe --catalog-search "PostgreSQL" --out "C:\Temp\results.json"
 ```
 
-### 6. Test in Windows Sandbox (`--sandbox`)
+### 8. Test in Windows Sandbox (`--sandbox`)
 ```powershell
 J365.IntunePSApp.exe --sandbox "C:\Packages\7-Zip_26.00"
 ```
 Exit codes: `0` launched, `2` invalid folder, `3` Sandbox unsupported/disabled, `4` Sandbox already running.
 
-### 7. Maintenance & Lifecycle Commands
+### 9. Maintenance & Lifecycle Commands
 ```powershell
 J365.IntunePSApp.exe --setup                         # Download & verify database, PSADT v4, and IntuneWinAppUtil
 J365.IntunePSApp.exe --update-catalog --force        # Force refresh catalog.json.gz

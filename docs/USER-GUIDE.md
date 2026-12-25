@@ -2,7 +2,7 @@
 
 # J365 IntunePSApp — User manual
 
-From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.1.0** with real captures. The examples use a fictitious company, *Contoso*, and the 7-Zip MSI. See also the **[GitHub Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
+From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32 app in Microsoft Intune: this manual walks through every screen of **J365 IntunePSApp 3.2.0** with real captures. The examples use a fictitious company, *Contoso*, and the official MSI of Google Chrome. See also the **[GitHub Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wiki)**.
 
 | You want to… | Go to |
 | --- | --- |
@@ -14,6 +14,9 @@ From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32
 | Roll a new version out gradually and follow the installation | [Supersedence](#a-new-version-group-by-group-supersedence) · [Status in Intune](#follow-the-installation) |
 | Package (and publish) many applications at once | [8. Batch deploy](#8-batch-deploy) |
 | Reopen, update or find a package | [9. My packages](#9-my-packages) |
+| Update every package that has a newer version | [Update all](#update-every-package-at-once) |
+| Update an application only where it is installed | [Step 5](#step-5--uninstall) |
+| Install at night, or only on some devices | [Start, deadline and filter](#when-and-for-which-devices) |
 | Adjust defaults, branding and the connection | [10. Settings](#10-settings) |
 | Automate | [12. Command line](#12-command-line) |
 | Solve a problem | [13. Troubleshooting](#13-logs-and-troubleshooting) |
@@ -40,18 +43,20 @@ From an installer (`.msi` or `.exe`) or an application of the catalog to a Win32
 
 - **Search the catalog** or **Package an installer** (you can also drag an `.msi`/`.exe` onto the window).
 - Four indicators: applications in the database, packages created, PSAppDeployToolkit version and the Intune connection.
-- Notices appear here when something needs attention: a new version of the application, a newer toolkit, packages whose application has a newer version in the database.
+- Notices appear here when something needs attention: a new version of the application, a newer toolkit, packages whose application has a newer version in the database ([**Update all**](#update-every-package-at-once) is one click away).
 - **Recent packages** reopens your last work.
 
-Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog · **Ctrl+N** new package · **Ctrl+O** open a project · **Ctrl+S** save · **Ctrl+Shift+S** save as · **F5** generate.
+**Nothing you were doing is lost** (3.2.0). While a package has changes that were not saved, a copy is kept aside every 20 seconds; after a sign-out, a power cut or a failure the next start asks whether to continue where you stopped. While a package is generated, downloaded or published the computer does not go to sleep by itself, and Windows shows what is in progress when it is asked to sign out. Opening a project, a kit or an installer while the application is already open opens it in that window.
+
+Shortcuts: **Ctrl+1..5** switch pages · **Ctrl+K** search the catalog · **Ctrl+N** new package · **Ctrl+O** open a project · **Ctrl+S** save · **Ctrl+Shift+S** save as · **F5** generate the open package, or read the list again in *My packages*. Every control works from the keyboard and has a name for screen readers (3.2.0).
 
 ## 3. Find an application in the catalog
 
-![Catalog: results, installers and the curated knowledge of 7-Zip](screenshots/en/catalog.png)
+![Catalog: results, installers and the curated knowledge of the application](screenshots/en/catalog.png)
 
-1. Type a name, publisher or winget ID, and filter with **All**, **Curated**, **MSI** or **EXE**. **Supported only** hides formats that cannot be packaged (MSIX, ZIP, portable) and the applications whose vendor link is dead (the database checks the links every day and, when the newest version in winget has a broken link, uses the earlier one that works); the line above the results says how many it hid.
-2. Pick a result: the details list every **installer** (architecture, type, scope, language and the **silent switches** that will be used), the license, the curation of Jornada 365 (254 enterprise applications with processes to close, name in *Installed apps*, silent install/uninstall switches and notes) and the dependencies. Click the winget ID badge to copy it.
-3. **Download and package** downloads the installer from the vendor's official address, checks its SHA256 against the winget manifest and opens it in the editor already filled in. **Add to batch** queues it for [batch deploy](#8-batch-deploy), and **Load kit** reopens a saved `.j365batch.json` selection.
+1. Type a name, publisher or winget ID, and filter with **All**, **Curated by Jornada 365**, **MSI** or **EXE**. **Supported only** hides formats that cannot be packaged (MSIX, ZIP, portable) and the applications whose vendor link is dead (the database checks the links every day and, when the newest version in winget has a broken link, uses the earlier one that works); the line above the results says how many it hid.
+2. Pick a result: the details list every **installer** (architecture, type, scope, language and the **silent switches** that will be used), the license, the curation of Jornada 365 (338 enterprise applications with processes to close, name in *Installed apps*, silent install/uninstall switches and notes) and the dependencies. Click the winget ID badge to copy it.
+3. **Download and package** downloads the installer from the vendor's official address, checks its SHA256 against the winget manifest and opens it in the editor already filled in. An interrupted download goes on from where it stopped (3.2.0). **Add to batch** queues it for [batch deploy](#8-batch-deploy), and **Load kit** reopens a saved `.j365batch.json` selection.
 
 **Apps of the Microsoft Store.** The search also asks the Microsoft Store live, by name or by product ID (for example `9PM860492SZD`). These apps are not packaged: they are published to Intune as **Microsoft Store app (new)** — Intune installs them from the Store and keeps them updated — alone or in a batch.
 
@@ -71,7 +76,7 @@ Turn on **Include every file of the installer folder** for setups that need thei
 
 ![Step 2: name, version, architecture and installation context](screenshots/en/application.png)
 
-Name, version, publisher, architecture, **installation context** (*System* for every user, or *User*), minimum Windows version, installation switches and the icon shown in the Company Portal (taken from the installer or the installed program; a generic setup icon is never used).
+Name, version, publisher, architecture, **installation context** (*System* for every user, or *User*), minimum Windows version, installation switches and the icon shown in the Company Portal (taken from the installer or the installed program; a generic setup icon is never used). **Time for the installation (minutes)** and **Free disk space required (MB)** (3.2.0) are for large applications: Intune gives up after 60 minutes unless told otherwise, up to 1440, and does not download to a device without the space.
 
 Further down, the information Intune shows: description, developer, owner, information and privacy URLs, notes. The name in Intune carries no version — the version goes to its own field.
 
@@ -86,9 +91,9 @@ Further down, the information Intune shows: description, developer, owner, infor
 | **With notification** | The windows of the package (the notice that an application will be closed, progress and completion) whenever a user is signed in, and the notifications of Intune. Silent during Autopilot or with nobody signed in. |
 | **Silent** | Nothing: no window and no notice from Intune, which does not restart the device or ask for a restart either. Open applications of the list are closed. |
 
-The installation cannot be deferred (the option to defer left in 3.0), and the notifications of Intune follow the type of installation. Also here: the **applications to close** (with a countdown), blocking the application while it installs, the disk space check, the welcome, progress and completion messages and the restart prompt.The preview on the right draws the real PSAppDeployToolkit 4 dialog, with your logo and colors, in the language of the user.
+The installation cannot be deferred (the option to defer left in 3.0), and the notifications of Intune follow the type of installation. Also here: the **applications to close** (with a countdown), blocking the application while it installs, the disk space check, the welcome, progress and completion messages and the restart prompt. The preview on the right draws the real PSAppDeployToolkit 4 dialog, with your logo and colors, in the language of the user.
 
-The preview switches between the moments of the installation — **App open**, **App closed** and **Last notice** — and shows the message **When it finishes**:
+The preview switches between the moments of the installation — **App open** and **App closed** — and shows the message **When it finishes**:
 
 ![Step 3, end: custom messages, restart and the dialogs the user will see](screenshots/en/experience-end.png)
 
@@ -97,6 +102,8 @@ The preview switches between the moments of the installation — **App open**, *
 ![Step 4: ready-made actions before and after installing or uninstalling](screenshots/en/actions.png)
 
 Ready-made actions (23 since 3.0.8), each in its phase (*before/after install*, *before/after uninstall*): install a dependency, uninstall another application, remove or create shortcuts, copy files (also to every user profile), extract a `.zip` archive, delete files and folders, set or remove registry values (also in `HKCU` across every user profile and the Default profile via `Invoke-ADTAllUsersRegistryAction`), import a `.reg` file, stop processes, stop or start services (and set their startup type), disable a scheduled task, set environment variables, **add or remove Windows Firewall rules**, **install a certificate** (`.cer`/`.crt`), **install a font** (`.ttf`/`.otf`), **remove an AppX/MSIX package**, run a program or PowerShell (with PowerShell highlighting and **Check script**, which points out what antivirus engines flag and what fails under SYSTEM, with the line), show a message, wait. Double-click an action to edit it, or filter the action picker by keyword. Extra files go with the package (`SupportFiles`).
+
+Since 3.2.0 an action never replaces the result of the installer (the restart it asked for reaches Intune), `return` in a PowerShell action ends only that script, and an action that would delete a drive, Windows, Program Files, a profile or a key such as `HKLM\SOFTWARE` is refused.
 
 ### Step 5 — Uninstall
 
@@ -114,6 +121,7 @@ Ready-made actions (23 since 3.0.8), each in its phase (*before/after install*, 
   A copy of a user never fails the deployment: what could not be removed is written to `%LOCALAPPDATA%\J365\IntunePSApp\Logs`. Packages installed for the user already see the copies of their user, so the choice is disabled for them; a package that installs over what is there removes these copies only when it is uninstalled.
 - **A copy that stays after its uninstaller** (3.1.0) gets a second chance by itself: the package closes what still runs from the folder of that copy and runs the uninstaller once more; an entry whose uninstaller and folder no longer exist (an orphan entry) is taken out of the list of installed programs. An MSI that removes its earlier versions also removes every product of its upgrade code, whatever name it registered.
 - **Reinstall also where the app is already installed** (off by default): every package of an app writes the same mark, so where an earlier package already installed the app in the required version Intune considers it installed and never runs the new package — the choice above is not even applied. On, Intune runs the package once on every device of the assignment, which removes the installed versions as chosen above and installs again. The round starts when you turn the option on: generating the package again does not reinstall again; for a new round, turn it off and on. Needs the package mark (step 6).
+- **Install only where the app already exists (update only)** (3.2.0, off by default): the package takes a requirement rule with it, and on a device without any version of the application Intune shows *Not applicable* and installs nothing. An update can then be assigned to every device.
 - **Program name in "Installed apps"** (wildcards allowed) is used to find, remove and detect the application; **Show matches on this PC** lists what it would match. MSI packages uninstall by product code; an `.exe` needs its silent uninstall switches.
 
 ### Step 6 — Detection
@@ -121,6 +129,8 @@ Ready-made actions (23 since 3.0.8), each in its phase (*before/after install*, 
 ![Step 6: detection by name and version, product code or file, and the package mark](screenshots/en/detection.png)
 
 Intune runs the detection rule before and after installing. Detect by **name and minimum version** in *Installed apps* (recommended), by **MSI product code**, by a **file** (with an optional minimum version), or by **name and file** (`RegistryAndFile`: the program in *Installed apps*, with its minimum version, and a file that must exist).
+
+The minimum version follows one order everywhere since 3.2.0 (application, package, detection and publication): the numbers decide, the name of an architecture or of an edition says nothing (`1.2.3 (64-bit)` is 1.2.3), and a preview comes before the release. Before, an application that registered its version with such a text was reported as not installed at every check.
 
 **Require the mark of this package**: the package writes `HKLM\SOFTWARE\J365\IntunePSApp\Apps\<app>` when it finishes, and the detection requires it. A copy installed by hand or by another tool therefore counts as *not installed*, so Intune runs your package there, which handles the installed versions as set in step 5. A copy installed by an earlier package of this app already has the mark and counts as installed — to reinstall on those devices too, turn on **Reinstall also where the app is already installed** (step 5). **Test on this computer** runs the rule here; **View the script** shows exactly what Intune will run.
 
@@ -134,16 +144,17 @@ Company name, logo, accent color, dialog style (*Fluent* or *Classic*), language
 
 ![Step 8: review before generating](screenshots/en/review.png)
 
-The review lists every choice and any warning (for example an `.exe` without silent switches). **Generate package** (or **F5**) builds the folder:
+The review lists every choice and any warning (for example an `.exe` without silent switches). When the files of the package are on a server that does not answer, the window says what it is waiting for and lets you cancel (3.2.0). **Generate package** (or **F5**) builds the folder:
 
 ![Generating: the real percentage and the time left](screenshots/en/progress.png)
 
 While it works, the editor shows the real percentage and the time left — also while the `.intunewin` is created, the longest step, measured by the actual work of Microsoft's tool or of the built-in packager.
 
 ```
-<Packages>\7-Zip_26.06\
+<Packages>\Google_Chrome_159.0.8154.113\
   Package\        PSAppDeployToolkit + Invoke-AppDeployToolkit.ps1 + Files\ (installer)
-  Intune\         7-Zip_26.06.intunewin, Detection_*.ps1, instructions (HTML/TXT), intune-app.json, Publish-ToIntune.ps1
+  Intune\         Google_Chrome_159.0.8154.113.intunewin, Detection_*.ps1, instructions (HTML/TXT), intune-app.json, Publish-ToIntune.ps1
+                  (and Requirement_*.ps1 in a package that only updates)
   Sandbox\        Windows Sandbox test
   project.json    every option, to reopen or rebuild
   build.log
@@ -188,11 +199,12 @@ When something fails, the window says why and what to do (role not active in PIM
 
 - **If an app with this name already exists**: *Ask* lists the apps of the tenant named like this one. Choose to **update** one of them (it keeps its assignments and gets the new content at once), to publish a **new app that supersedes** the earlier version (new in 2.8), or to create another app. Only an app with exactly this name is preselected.
 - **An app of the same product under another name** is in the list too: since 3.0.6 the package mark goes into the notes of the app in Intune. Creating another app asks for confirmation, because two apps of the same product assigned to the same devices compete for Windows Installer and one satisfies the detection of the other.
-- **Assignment**: none (assign it later in Intune — recommended), *available*, *required*, or *uninstall*, for a group, all users or all devices, with an optional **Entra ID exclusion group** and **Delivery Optimization priority** (`notConfigured` or `foreground`). A *required* or *uninstall* assignment to all users or all devices asks for confirmation.
+- **Assignment**: none (assign it later in Intune — recommended), *available*, *required*, or *uninstall*, for a group, all users or all devices, with an optional **Entra ID exclusion group**, **start, deadline and filter** ([below](#when-and-for-which-devices)) and **Delivery Optimization priority** (`notConfigured` or `foreground`). A *required* or *uninstall* assignment to all users or all devices asks for confirmation.
+- **An older package over a newer app** asks first (3.2.0): publishing it would take every device of the assignment back to the older version.
 - **Advanced options**: **Run in a PowerShell window**, or **Copy command** to run `Publish-ToIntune.ps1` yourself (it works without the application too).
 - **Validate package** checks everything without connecting.
 
-The upload shows its percentage and the time left. Intune receives the app, its icon, the install/uninstall commands, the detection script, the requirements (architecture, minimum Windows), return codes, notifications and restart behavior. An incomplete app is removed if anything fails or you cancel. The result card then links to **Open in Intune** and **Status in Intune**. See [INTUNE-PUBLISH.md](INTUNE-PUBLISH.md) for the details and the command line.
+The upload shows its percentage and the time left. Intune receives the app, its icon, the install/uninstall commands, the detection script, the requirements (architecture, minimum Windows), return codes, notifications and restart behavior. An incomplete app is removed if anything fails or you cancel. The result card says when the app is there but its assignment or its supersedence was refused, and links to **Open in Intune** and **Status in Intune**. See [INTUNE-PUBLISH.md](INTUNE-PUBLISH.md) for the details and the command line.
 
 ### A new version, group by group (supersedence)
 
@@ -205,6 +217,18 @@ The upload shows its percentage and the time left. Intune receives the app, its 
 
 Once no device runs the earlier version, unassign and delete it: Intune keeps at most 10 apps in one supersedence chain.
 
+### When, and for which devices
+
+![Assignment: excluded group, start, deadline and filter](screenshots/en/publish-assignment.png)
+
+New in 3.2.0, in the publication, in the batch and on the command line; all optional:
+
+- **Start**: an available app shows in the Company Portal from then on; a required one is downloaded from then on.
+- **Deadline** (*required* and *uninstall*): Intune downloads the app before and installs it at that time, not earlier.
+- Both are read on the clock of each device, or as UTC.
+- **Assignment filter**: narrows the assignment by the properties of the device. Create it in the Intune admin center (*Tenant administration > Assignment filters*), open it and paste its address here.
+- **Update by itself who installed the earlier version from the Company Portal**: for an *available* app that supersedes another one.
+
 ### Follow the installation
 
 ![Status in Intune: devices installed, failed and pending, assignments, supersedence and every device](screenshots/en/status.png)
@@ -215,15 +239,19 @@ Once no device runs the earlier version, unassign and delete it: Intune keeps at
 - the assignments and the supersedence;
 - every device, the ones with a problem first, with the error code and what it usually means — `0x87D1041C`, for example, is an app not detected after installing: check the detection rule.
 
-**Refresh** reads it again; click any outcome card (*Installed*, *Failed*, *Pending*, etc.) or type in the search box to filter devices; **Copy report** gives a table for a ticket and **Export CSV** saves an RFC 4180 CSV file for Excel. A device appears after its next check-in with Intune.
+**Refresh** reads it again; click any outcome card (*Installed*, *Failed*, *Pending*, etc.) or type in the search box to filter devices; **Copy report** gives a table for a ticket and **Export CSV** saves a CSV file that Excel opens in columns, whatever the country. A device appears after its next check-in with Intune.
 
 ## 8. Batch deploy
 
 ![Batch window: shared settings and every application with its state](screenshots/en/batch.png)
 
 1. In the catalog, tick several applications (or **Add to batch** on the details, or **Load kit** to open a `.j365batch.json` file) and click **Batch package**.
-2. Set what they share: company, owner, the type of installation (silent or with notification) and what every package does with the **versions already installed** — *Remove any installed version and install this one* reinstalls every application from scratch; with **Reinstall also where the app is already installed**, also where an earlier package already installed it.
-3. Optionally **Publish each package to Intune as soon as it is generated**, with what to do with an app of the same name (update it, **create a new app that supersedes it**, create another, or do not publish) and the assignment (reusing saved Entra ID group presets). The tenant and the assignment are confirmed before anything starts.
+2. Set what they share: company, owner, the type of installation (silent or with notification) and what every package does with the **versions already installed** — *Remove any installed version and install this one* reinstalls every application from scratch; with **Reinstall also where the app is already installed**, also where an earlier package already installed it. **Install only where the app already exists** makes every package an update.
+3. Optionally **Publish each package to Intune as soon as it is generated**, with what to do with an app of the same name (update it, **create a new app that supersedes it**, create another, or do not publish) and the assignment (reusing saved Entra ID group presets), with the excluded group, the start, the deadline and the filter:
+
+   ![Batch window: publication, assignment, start, deadline and filter](screenshots/en/batch-assignment.png)
+
+   The tenant and the assignment are confirmed before anything starts.
 4. **Generate N packages**. While one package builds, the next installer already downloads in the background; each installer is checked against its SHA256 and packaged as in the editor; each application shows the step it is in, with its real percentage (download, build and upload to Intune) and the time left. An `.exe` without known silent switches, or a name that also matches other applications, is **skipped with the reason** — open it in the editor to finish it by hand. **Save kit** saves the selection and options to `.j365batch.json`; a failed publication can be retried alone; **Copy report** and **Export CSV** export the results.
 
 ## 9. My packages
@@ -231,6 +259,21 @@ Once no device runs the earlier version, unassign and delete it: Intune keeps at
 ![The package library: search, sort and actions](screenshots/en/packages.png)
 
 Every package of the output folder, newest first (or *Name A–Z*, *Updates first*, and the switch **Only with a new version**). **Publish** sends any built package directly to Intune without reopening the editor, **Status** (packages published from this computer) shows [how the installation goes](#follow-the-installation), **Reopen** loads the project in the editor (a new version of the application keeps all your customizations: only the installer and the version change), and the icon buttons open the Intune instructions, open the folder in Explorer or delete the package.
+
+A project that cannot be read is listed with the reason, and the update is offered only on the newest package of each application (3.2.0). Deleting sends the package to the Recycle Bin; where Windows has none (a network share, a removable drive) the application says so and asks first.
+
+### Update every package at once
+
+![Update all: every package with a newer version, each with its own customisations](screenshots/en/update.png)
+
+**Update all** (3.2.0) generates the new version of each package that has one in the database, and publishes it if you want:
+
+1. In *My packages* (or on the notice of *Home*), select **Update all**. The list shows each package with its version and the new one.
+2. **Each package stays as you left it**: messages, actions, branding, switches, detection and uninstall come from the earlier package, which stays in the folder. Only the installer and the version change.
+3. With *Publish each package to Intune*, the app published before is updated, or superseded, **by its ID**, even if its name changed in Intune.
+4. A new version that is not like the earlier one (another format, another name in *Installed apps*, only for another kind of user) is **skipped with the reason**: open it in the editor and decide.
+
+The same without a window, for a scheduled task: `--update-packages` ([12. Command line](#12-command-line)).
 
 ## 10. Settings
 
@@ -264,10 +307,10 @@ A release published less than a minute or two ago may not show yet: if a version
 
 ```powershell
 J365.IntunePSApp.exe --analyze <installer.msi|installer.exe> [--out <file>]
-J365.IntunePSApp.exe --build <project.json|installer> [--mode Silent|Notify] [--company <name>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <folder>] [--native]
-J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [--mode Silent|Notify] [--company <name>] [--existing RemoveAll|KeepNewer|InstallOver] [--reinstall] [--out <folder>]
-                     [--publish [--if-exists Update|Supersede|CreateNew|Fail [--supersedence Update|Replace]]
-                                [--assign none|available|required|uninstall] [--assign-to AllUsers|AllDevices|Group] [--group <id>]]
+J365.IntunePSApp.exe --build <project.json|installer> [package options] [--out <folder>] [--native]
+J365.IntunePSApp.exe --batch <id1,id2,...|@kit.j365batch.json> [package options] [--out <folder>] [--publish [publication options]]
+J365.IntunePSApp.exe --update-packages <all|id1,id2,...> [--check] [--out <folder>] [--native] [--publish [publication options]]
+J365.IntunePSApp.exe --status <package folder|project.json|app id> [--out <file>]
 J365.IntunePSApp.exe --sandbox <package folder>
 J365.IntunePSApp.exe --audit <script.ps1|package folder> [--user] [--out <file>] | --catalog-search <text> [--out <file>]
 J365.IntunePSApp.exe --setup | --update-catalog [--force] | --update [--check]
@@ -275,7 +318,26 @@ J365.IntunePSApp.exe --install [--desktop-shortcut] [--quiet] | --uninstall [--p
 J365.IntunePSApp.exe --version | --help
 ```
 
-`--batch` accepts winget IDs and Microsoft Store product IDs. `--existing` chooses what each package does with the versions already installed (`RemoveAll` removes any version) and `--reinstall` reinstalls also where the app is already installed. `--publish` uses the connection of this computer (the certificate is the natural choice for scheduled runs); `--if-exists Supersede` publishes each new version as a new app that supersedes the earlier one.
+| Package options | |
+| --- | --- |
+| `--mode Silent\|Notify`, `--company <name>` | Type of installation and company of the package. |
+| `--existing RemoveAll\|KeepNewer\|InstallOver` | What to do with the versions already installed (`RemoveAll` removes any version). |
+| `--peruser Ignore\|ActiveUser\|AllUsers` | What to do with the copies installed for one user. |
+| `--reinstall` | Reinstalls also where the app is already installed. |
+| `--update-only` | Installs only where the app already exists (3.2.0). |
+| `--install-time <minutes>`, `--disk-space <MB>` | Time for the installation and free disk space (3.2.0). |
+
+| Publication options (with `--publish`) | |
+| --- | --- |
+| `--if-exists Update\|Supersede\|CreateNew\|Fail`, `--supersedence Update\|Replace` | What to do when Intune already has the application. |
+| `--assign none\|available\|required\|uninstall`, `--assign-to AllUsers\|AllDevices\|Group` | The assignment of the apps created. |
+| `--group <id>`, `--exclude-group <id>` | The group that gets the app (enough by itself) and the one left out. |
+| `--available-time`, `--deadline`, `--utc` | Start and deadline, as `"yyyy-MM-dd HH:mm"` (3.2.0). |
+| `--filter <id>`, `--filter-mode include\|exclude`, `--auto-update` | Assignment filter, and the automatic update of who installed the superseded app (3.2.0). |
+
+`--batch` accepts winget IDs and Microsoft Store product IDs. `--publish` uses the connection of this computer (the certificate is the natural choice for scheduled runs).
+
+In PowerShell, end the line with `| Out-Host`: PowerShell does not wait for a program that has a window, and only then is `$LASTEXITCODE` that of the application. An option that does not exist, that the command does not use or that has no value stops the command with the exit code `2` (3.2.0). Every command, its exit codes and examples: [wiki, chapter 10](wiki/CLI-and-Automation.md).
 
 ## 13. Logs and troubleshooting
 
@@ -295,8 +357,10 @@ J365.IntunePSApp.exe --version | --help
 | The SHA256 of the file does not match | The vendor published another file at the same link: for safety it is not used. Download it from the vendor's site and drop it on **New package**. |
 | "Could not check for new versions" | Network or proxy; the message says why (and when a GitHub API limit frees up). |
 | IntuneWinAppUtil failed | The built-in packager makes the same `.intunewin` automatically; very long paths go straight to it. A shorter packages folder lets Microsoft's tool be used. |
-| Intune says *not detected* after installing | Check the program name of step 5/6 with **Show matches on this PC** and **Test on this computer**; the detection output explains a missing package mark. |
+| Intune says *not detected* after installing | A package made until 3.1 of an application whose version has a text (`1.2.3 (64-bit)`) or whose name has the version: open it, generate it again and update the app. Otherwise check the program name of step 5/6 with **Show matches on this PC** and **Test on this computer**; the detection output explains a missing package mark. |
 | Intune refuses (401/403) | The window explains it: role not active (PIM), no Intune license or subscription, consent missing. The certificate connection avoids user roles. |
+| Intune says *Not applicable* | The device does not meet a requirement: in a package that only updates, it has no version of the app; otherwise check the architecture, the minimum Windows version and the free disk space of step 2. |
+| Nothing happens after the assignment | It has a start or a deadline that has not come, or a filter that leaves the device out. *Status in Intune* lists the assignments. |
 | Intune says *installed*, but the app was not reinstalled | An earlier package of the same app left its mark, and Intune does not run the package where the app already is in the required version. Turn on **Reinstall also where the app is already installed** (step 5), generate and publish again. |
 | *You have the latest version* right after a new release | Wait a minute or two and click **Check now** again. |
 | Tests or publishing fail with "Constrained Language" | An App Control policy restricts PowerShell; signed releases of the application keep full PowerShell. |

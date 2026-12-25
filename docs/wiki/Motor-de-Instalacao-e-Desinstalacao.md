@@ -43,6 +43,26 @@ flowchart TD
 
 ---
 
+## Novidades da Versão 3.2.0
+
+### 1. O Resultado do Instalador é o Resultado do Pacote
+O PSAppDeployToolkit dá ao pacote o código de saída do último programa que iniciou; por isso, uma ação podia esconder o que o instalador respondeu. Cada ação pronta agora devolve o código que encontrou, a não ser que a própria ação precise de um reinício:
+
+| No dispositivo | Antes | Desde a 3.2.0 |
+| --- | --- | --- |
+| O instalador pede um reinício (`3010`) e uma ação posterior inicia outro programa | O reinício se perdia | `3010` |
+| Uma dependência já está instalada e responde `1638` | O pacote terminava com `1638`, uma falha no Intune | O código do aplicativo |
+| Uma dependência instalada **antes** do aplicativo precisa de um reinício | O código do instalador encobria o reinício | `3010`, depois da instalação |
+| O código de uma ação *Script PowerShell* usa `return` | As ações seguintes e a marca do pacote não rodavam, e o Intune mostrava o aplicativo como não detectado | Só aquele script termina |
+
+### 2. Uma Só Ordem de Versões, e Nomes que Mudam com a Versão
+*Manter uma versão mais nova*, *Remover versões mais antigas* e a espera depois da remoção comparam versões com as mesmas regras da detecção e da publicação. Um `1.2.3 (64-bit)` ou `5.0 (Build 1234)` instalado não é mais tratado como mais antigo do que o pacote que o instalou: as regras estão no [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md). O nome do aplicativo aceita `[0-9]` para um dígito, além de `*` e `?`, para fabricantes que colam a versão ao nome ([capítulo 2](Catalogo-e-Analise-de-Instaladores.md)).
+
+### 3. Um Pacote que Apenas Atualiza (`UpdateOnly`)
+A regra de requisito do pacote encontra as versões instaladas com o que a remoção usa: os nomes, o código do produto, a família de upgrade do MSI e, quando as *Cópias instaladas só para um usuário* são removidas, as cópias de quem está conectado. Veja o [capítulo 5](Regras-de-Deteccao-e-Marca-do-Pacote.md).
+
+---
+
 ## Novidades da Versão 3.1.0
 
 ### 1. Cópias Instaladas só para um Usuário (`PerUserCopies`)

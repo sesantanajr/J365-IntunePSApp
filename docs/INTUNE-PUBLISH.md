@@ -4,7 +4,7 @@
 
 ## Connect with an app certificate (2.4.2, recommended)
 
-*Connect to Intune > Automatic with an app certificate* (or *Settings > Microsoft Intune > Connect with a certificate*) connects this computer **as the application** instead of a user:
+*Connect to Intune > Automatic with an app certificate* (from *Settings > Microsoft Intune* too) connects this computer **as the application** instead of a user:
 
 1. An administrator signs in once: **Global Administrator** or **Privileged Role Administrator**, because granting an *application permission* of Microsoft Graph takes one of them. *Microsoft Graph Command Line Tools* asks, besides the two permissions of the setup, for `AppRoleAssignment.ReadWrite.All`, used only to grant the permission below.
 2. The registration **J365 IntunePSApp** gets `DeviceManagementApps.ReadWrite.All` also as an **application permission**, with the admin consent (an app role assignment of Microsoft Graph). The delegated permission stays, so technicians can still connect with their own accounts.
@@ -50,17 +50,17 @@ From then on publishing needs **no sign-in, no password and no secret**, and it 
 
 ## The automatic setup in detail (2.3)
 
-*Connect to Intune > Automatic setup*:
+*Connect to Intune > Automatic with my account*:
 
 1. You sign in, in the browser, with an **administrator** of your tenant (Global Administrator; or Application Administrator plus Privileged Role Administrator for the consent). This one sign-in uses **Microsoft Graph Command Line Tools**, Microsoft's own public application (the one behind `Connect-MgGraph`), with the delegated permissions `Application.ReadWrite.All` and `DelegatedPermissionGrant.ReadWrite.All`. Those tokens are used for the setup only and are not kept.
 2. The application creates the app registration **J365 IntunePSApp** in your Entra ID: single tenant, public client with the redirect `http://localhost`, **no secret**, and only the delegated permission `DeviceManagementApps.ReadWrite.All`. It creates the enterprise application and grants the **admin consent** for the organisation. Run it again and the same registration is found and repaired, not duplicated.
-3. You sign in with the new registration. The **session is remembered**: its refresh token is stored encrypted for your Windows user (DPAPI) in the data folder of the application. *Sign out* deletes it.
+3. You sign in with the new registration. The **session is remembered**: its refresh token is stored encrypted for your Windows user (DPAPI) in the data folder of the application. *Disconnect* deletes it.
 
 From then on, *Publish to Intune* on the card of a package publishes **inside the application**: no PowerShell window, no new sign-in, with the steps, the percentage and the time left of the upload on screen. When Intune already has a version of the same application ("7-Zip 25.01" for a "7-Zip 26.06" package), the dialog offers to **update that app** (it keeps its assignments) or to create a new one.
 
 Publishing always acts **as the signed-in user**, with that user's own Intune rights. If the administrator who ran the setup cannot grant consent for Microsoft Graph, the registration is still created and the application shows the admin consent link for a Global Administrator.
 
-Prefer to create the registration yourself? The manual steps below still work: type the tenant and the application (client) ID in *Settings > Microsoft Intune > Or type the registration by hand* (or in *Advanced options* of the dialog) and sign in.
+Prefer to create the registration yourself? The manual steps below still work: type the tenant and the application (client) ID in *Settings > Microsoft Intune > Connect to Intune > Use an existing registration* and sign in.
 
 Every generated package includes `Intune\Publish-ToIntune.ps1`. It creates (or updates) the Windows app (Win32) in your tenant from `intune-app.json` and the `.intunewin` file: name, description, command lines, detection script, requirements, icon and content. By default the app is created **without assignments**, so nothing reaches devices until you assign it.
 
@@ -88,7 +88,9 @@ No client secret is created: you sign in with your own account and the permissio
 
 ## Publishing
 
-**From the application:** after generating a package, *Publish to Intune* asks for the tenant and the client ID (remembered in Settings; no secret is stored), what to do when an app with the same name exists, and an optional assignment. *Validate package* checks everything without connecting. *Publish* opens a PowerShell window; when it finishes, the result card shows the outcome and an *Open in Intune* link.
+**From the application:** *Publish to Intune*, on the result card or in *My packages*, asks what to do when Intune already has the application and for an optional assignment, with its start, deadline and filter ([below](#when-and-for-which-devices-320)). *Validate package* checks everything without connecting. *Publish now* runs inside the application, with the steps, the percentage and the time left; *Run in a PowerShell window* (*Advanced options*) opens the script instead. When it finishes, the result card shows the outcome and an *Open in Intune* link.
+
+Updating several packages at once is on *My packages > Update all*, or `--update-packages` on the command line (3.2.0): each app published before is updated, or superseded, by its ID.
 
 **By hand:**
 
@@ -105,10 +107,13 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Update
 
 # Publishes and makes it available to a pilot group
-powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent available -AssignTo Group -GroupId <object id of the group>
+powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent available -GroupId <object id of the group>
 
 # A new version as a new app that supersedes the earlier one, required for a pilot group (2.8)
-powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Supersede -AssignIntent required -AssignTo Group -GroupId <object id of the pilot group>
+powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Supersede -AssignIntent required -GroupId <object id of the pilot group>
+
+# Required for the devices of an assignment filter, downloaded now and installed on Saturday night (3.2.0)
+powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent required -AssignTo AllDevices -FilterId <id of the filter> -DeadlineTime "2027-03-20 22:00"
 ```
 
 | Parameter | Meaning |
@@ -119,10 +124,14 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 | `-SupersedenceType Update\|Replace` | With `Supersede`: `Update` (default) installs over the earlier version; `Replace` makes Intune uninstall it first. |
 | `-AppId <id>` | The app to update, or with `Supersede` the app to supersede, instead of looking it up by name. |
 | `-AssignIntent none\|available\|required\|uninstall` | Optional assignment, only for an app created by this run. Default `none`. `uninstall` (3.0.8) assigns an uninstall intent. |
-| `-AssignTo AllUsers\|AllDevices\|Group` and `-GroupId` | Target of the assignment. Intune has no "available" for all devices. |
+| `-AssignTo AllUsers\|AllDevices\|Group` and `-GroupId` | Target of the assignment. Intune has no "available" for all devices. Since 3.2.0 `-GroupId` alone means that group; before, it was left out and the app went to all users. |
 | `-ExcludeGroupId <id>` | Optional Entra ID group excluded from the assignment (`exclusionGroupAssignmentTarget`, 3.0.8). |
+| `-AvailableTime`, `-DeadlineTime` | Start and deadline of the assignment (3.2.0), as `yyyy-MM-dd HH:mm`. See [below](#when-and-for-which-devices-320). |
+| `-UtcTime` | The two times are UTC. Without it, each device reads them on its own clock. |
+| `-FilterId <id>` and `-FilterMode include\|exclude` | Assignment filter of Intune (3.2.0): only the devices that match it (`include`, the default) or every device but those (`exclude`). |
+| `-AutoUpdate` | Who installed the superseded app from the Company Portal gets the new one by itself (3.2.0). Only with `-AssignIntent available` and `-IfExists Supersede`. |
 | `-DeliveryOptimizationPriority notConfigured\|foreground` | Delivery Optimization priority on Win32 app assignments (3.0.8). |
-| `-EnforceSignatureCheck` | Intune requires a valid Authenticode signature on the detection script (3.0.8). Never turned on by itself: the application offers it only for a signed detection script, and the devices must trust the certificate ([script signing](SIGNING.md#signing-the-scripts-of-your-packages)). |
+| `-EnforceSignatureCheck` | Intune requires a valid Authenticode signature on the detection script (3.0.8) and on the requirement script of a package that only updates (3.2.0). Never turned on by itself: the application offers it only for a signed detection script, and the devices must trust the certificate ([script signing](SIGNING.md#signing-the-scripts-of-your-packages)). |
 | `-Force` | Does not ask for confirmation. |
 | `-GraphUrl`, `-LoginUrl` | Endpoints of national clouds. |
 
@@ -131,11 +140,11 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 1. Reads `intune-app.json`, checks that the files exist, that the `.intunewin` matches the SHA256 recorded when it was generated and that its `Detection.xml` carries the encryption data.
 2. Signs in: authorization code with PKCE in your browser, answered on a local port (or a device code).
 3. Looks for an app with exactly the same name; when there is none, for an app of the same product under another name (the line `J365 package mark: ...` of its notes, written since 3.0.6). Two apps of one product assigned to the same devices compete for Windows Installer and satisfy each other's detection, so creating another one anyway is said in the output. (Inside the application, the list of earlier versions shows the apps named like the application as a whole word, "Git 2.45" but never "GitHub Desktop"; only an app with exactly this name is preselected. An app of the same name that J365 IntunePSApp did not create is updated only when chosen, and the script says so.)
-4. Creates the app, creates a content version, uploads the encrypted content in blocks (four at a time when you run the script yourself with PowerShell 7; one after another on Windows PowerShell 5.1, which the application uses), commits it and waits until Intune confirms it. Throttling and temporary errors are retried.
-5. If anything fails after the app was created, **the incomplete app is deleted again**: no empty entry is left in the tenant.
-6. With `-IfExists Supersede`, links the new app to the earlier version (supersedence) once its content is active. A refused link leaves the new app published and says why.
-7. Optionally assigns it.
-8. Writes `publish-result.json` in the same folder: status (`published`, `failed`, `cancelled`), app id, link to the admin center, the supersedence, or the error. Exit codes: `0` published or validated, `1` failed, `2` cancelled.
+4. Creates the app, creates a content version, uploads the encrypted content in blocks (four at a time, since 3.2.0 in Windows PowerShell 5.1 too, which the application uses), commits it and waits until Intune confirms it. Throttling and temporary errors are retried, and a line that falls after the upload no longer throws the upload away.
+5. If anything fails, or you cancel, after the app was created, **the incomplete app is deleted again**: no empty entry is left in the tenant. What could not be deleted is named.
+6. With `-IfExists Supersede`, links the new app to the earlier version (supersedence) once its content is active. A refused link leaves the new app published and says why. An app of the same version is updated instead, a newer one is never superseded by an older one, and a chain that already has the 10 apps Intune accepts is told before anything is created (3.2.0).
+7. Optionally assigns it, with the excluded group, the start, the deadline and the filter. An updated app keeps its assignments, and the output says when it has none.
+8. Writes `publish-result.json` in the same folder: status (`published`, `failed`, `cancelled`), app id, link to the admin center, the supersedence and the assignment (each with `failed: ...` when Intune refused it), or the error. Exit codes: `0` published or validated, `1` failed, `2` cancelled.
 
 Afterwards: open the link (or the [Intune admin center](https://intune.microsoft.com) > *Apps > Windows*), review the app and assign it to a pilot group before a broad deployment.
 
@@ -160,19 +169,33 @@ Supersedence follows the rules of Intune ([documentation](https://learn.microsof
 
 The publishing dialog lists the apps of the tenant named like the application and, since 3.0.6, the apps of the same product under another name (same package mark; creating a second app asks first), with *Update* for each one and *New app that supersedes* for the newest earlier version. *Create a new app that supersedes it* (in the dialog, the batch window, or `--if-exists Supersede` on the command line) supersedes the newest app with the same name. When Intune refuses the link, the new app stays published and the result card says why; add the link in the admin center (the new app > *Properties > Supersedence*).
 
+### When, and for which devices (3.2.0)
+
+The publication window, the batch and the command line share these choices of an assignment. All of them are optional, and they only apply to an app created by the publication.
+
+<p align="center"><img src="screenshots/en/publish-assignment.png" alt="The assignment of a publication: excluded group, start, deadline and filter" width="70%"></p>
+
+- **Start.** An available app shows in the Company Portal from then on; a required one is downloaded from then on.
+- **Deadline**, for *required* and *uninstall*. Intune downloads the app before and installs it **at that time, not earlier**. Without a deadline, as soon as possible. A deadline that has passed is refused: every device would install at once.
+- **The clock.** Each device reads the times on its own clock (22:00 is 22:00 in every branch office), or everyone at the same moment with UTC.
+- **Assignment filter.** Narrows the assignment by the properties of the device (model, Windows version, category...). Create it in *Tenant administration > Assignment filters*, open it and paste its address, or only the ID, in the window. The application does not list the filters because that would need a second Microsoft Graph permission.
+- **Update by itself who installed the earlier version.** For an *available* app that supersedes another one: Intune installs the new version on the devices whose user got the earlier one from the Company Portal, with the user signed in, within about two check-ins (8 to 16 hours). See [auto-update with supersedence](https://learn.microsoft.com/intune/app-management/deployment/configure-win32-supersedence#use-auto-update-with-app-supersedence).
+
+Only the devices that already have the application: that is a choice of the **package**, not of the assignment (*Install only where the app already exists*, step 5 of the editor). Its requirement script goes with the publication, and Intune shows *Not applicable* on every other device.
+
 **Status in Intune.** *Status in Intune* on the result card of a published package, and *Status* in *My packages*, read with the connection of this computer and the same permission:
 
 - how many devices have the app installed, failed, pending, not installed or not applicable (since 3.0.7, clicking any outcome card filters the device table, alongside live device/user/error search);
 - the assignments (groups saved during publishing display their friendly name alongside the object ID) and the supersedence;
 - every device, the ones with a problem first, with its error code and what the code usually means (for example `0x87D1041C`: not detected after installing; `0x87D30065` / `0x87D30067`: content download timeout or staging/decryption error; `0x80070642`: the user deferred; `1601` / `1624` / `1625` / `1638` / `1639`: Windows Installer service, transform, policy, version or argument errors; `3010`: restart pending; `60008`/`60012`/`69001`/`69002`: PSAppDeployToolkit and J365 exit codes).
 
-The device install report comes from the report functions of Intune (`retrieveDeviceAppInstallationStatusReport`, or the older `getDeviceInstallStatusReport`, following `@odata.nextLink` across pages), or else from an export of the documented report `DeviceInstallStatusByApp`. A device appears after its next check-in, as in the admin center. *Copy report* gives a tab-separated table and *Export CSV* (3.0.7) writes an RFC 4180 CSV file for Excel or tickets. Nothing is changed in the tenant.
+The device install report comes from the report functions of Intune (`retrieveDeviceAppInstallationStatusReport`, or the older `getDeviceInstallStatusReport`, following `@odata.nextLink` across pages), or else from an export of the documented report `DeviceInstallStatusByApp`. A device appears after its next check-in, as in the admin center. *Copy report* gives a tab-separated table and *Export CSV* (3.0.7) writes an RFC 4180 CSV file for Excel or tickets. Nothing is changed in the tenant. The same report as JSON, for a script or a ticket: `J365.IntunePSApp.exe --status <package folder, project.json or app id>` (3.2.0).
 
 ## Several applications at once, and apps of the Microsoft Store (2.6, expanded in 3.0.7)
 
-**Batch deploy.** In the catalog, tick several applications (or *Add to batch*, or *Load kit* for a saved `.j365batch.json` file) and choose *Batch package*. One window sets what every package shares (company, owner, silent installation or with notification, existing version handling, force reinstall) and, with *Publish each package to Intune*, what to do with an app of the same name (*update it as a new version*, *create a new app that supersedes it*, *create another*, *do not publish*) and the assignment of the apps it creates (reusing saved Entra ID group presets). *Save kit* saves the selection and shared options to `.j365batch.json`. The tenant and the assignment are confirmed before anything starts. While one package builds, the next installer downloads in the background; each package is published as soon as it is generated, inside the application, with the connection of this computer; a publication that fails is tried again alone, and *Export CSV* saves the batch report. An application that needs a decision (an `.exe` without known silent switches, a name that also matches other applications) is skipped with the reason and opens in the editor. Command line: `J365.IntunePSApp.exe --batch 7zip.7zip,VideoLAN.VLC --mode Silent --publish --assign required --assign-to Group --group <group id>` or `J365.IntunePSApp.exe --batch @workstations.j365batch.json`.
+**Batch deploy.** In the catalog, tick several applications (or *Add to batch*, or *Load kit* for a saved `.j365batch.json` file) and choose *Batch package*. One window sets what every package shares (company, owner, silent installation or with notification, existing version handling, force reinstall) and, with *Publish each package to Intune*, what to do with an app of the same name (*update it as a new version*, *create a new app that supersedes it*, *create another*, *do not publish*) and the assignment of the apps it creates (reusing saved Entra ID group presets). *Save kit* saves the selection and shared options to `.j365batch.json`. The tenant and the assignment are confirmed before anything starts. While one package builds, the next installer downloads in the background; each package is published as soon as it is generated, inside the application, with the connection of this computer; a publication that fails is tried again alone, and *Export CSV* saves the batch report. An application that needs a decision (an `.exe` without known silent switches, a name that also matches other applications) is skipped with the reason and opens in the editor. Command line: `J365.IntunePSApp.exe --batch 7zip.7zip,VideoLAN.VLC --mode Silent --publish --assign required --group <group id>` or `J365.IntunePSApp.exe --batch @workstations.j365batch.json`.
 
-**Apps of the Microsoft Store.** The catalog searches the Microsoft Store live (name or product id, for example `9PM860492SZD` for Microsoft PC Manager). These apps are not packaged: they are created in Intune as **Microsoft Store app (new)** (Graph `winGetApp`, which only the beta endpoint of Microsoft Graph has: 2.6 called v1.0 and failed), which Intune installs from the Store and keeps current, with the description of the Store and its official logo. UWP/MSIX apps install in the system context; a Win32 app of the Store that only installs per user, in the user context. An app with the same product id already in Intune is kept, refreshed (texts and logo; its assignments stay) or created again, as chosen. The same connection permission is used (`DeviceManagementApps.ReadWrite.All`). The creation is never sent twice: after a timeout or a 5xx answer the app of the same product id is looked for instead, so a lost answer does not leave a duplicate.
+**Apps of the Microsoft Store.** The catalog searches the Microsoft Store live (name or product id, for example `9PM860492SZD` for Microsoft PC Manager). These apps are not packaged: they are created in Intune as **Microsoft Store app (new)** (Graph `winGetApp`, which only the beta endpoint of Microsoft Graph has: 2.6 called v1.0 and failed), which Intune installs from the Store and keeps current, with the description of the Store and its official logo. UWP/MSIX apps install in the system context; a Win32 app of the Store that only installs per user, in the user context. An app with the same product id already in Intune is kept, refreshed (texts and logo; its assignments stay) or created again, as chosen. The same connection permission is used (`DeviceManagementApps.ReadWrite.All`). The creation is never sent twice: after a timeout or a 5xx answer the app of the same product id is looked for instead, so a lost answer does not leave a duplicate. The excluded group, the *uninstall* intent, the deadline and the filter of the batch reach these apps too (3.2.0). Intune has no start time and no requirement rule for them: with a start, or with *only where the app already exists*, a Store app is left out with the reason instead of being sent to everyone.
 
 **Notifications and restarts.** Assignments created by the publication follow the type of installation of the package: a silent package hides Intune's toasts (`hideAll`) and one that notifies shows them (`showAll`); a silent package also sets the device restart behavior to *No specific action*. Assignments that already exist in Intune keep their own settings.
 
@@ -187,11 +210,13 @@ The device install report comes from the report functions of Intune (`retrieveDe
 | `AADSTS53003` | Conditional Access blocked the sign-in. With `-DeviceCode`, use the browser sign-in instead. |
 | "The sign-in was not completed within 5 minutes" | The browser window was closed. Run the script again. |
 | `HTTP 401` (`UnknownError`) from Intune, with any connection | The tenant has **no active Microsoft Intune subscription** (none, only *Basic Mobility and Security*, or a trial that ended): Intune refuses every request then. The setup reads the subscriptions of the tenant and says so; for a connection set up before, use **Check the subscription** (Settings > Microsoft Intune, or the publishing dialog). An administrator activates *Microsoft Intune Plan 1*, or its free trial, in the Microsoft 365 admin center. |
-| `HTTP 401` or `HTTP 403` (`Forbidden`) from Intune | Microsoft Graph accepted the sign-in and **Intune** refused it. First, the subscription of the tenant (above). With your account: an Intune role must be **active** now (Intune Administrator or Global Administrator; with PIM, activate it), your account needs an Intune license unless *Allow access to unlicensed admins* is on (*Intune admin center > Tenant administration > Roles > Administrator licensing*), and the tenant needs an active Intune subscription. The app certificate depends on none of the roles or licenses of an account. The application lists these causes with the error. |
+| `HTTP 401` or `HTTP 403` (`Forbidden`) from Intune | Microsoft Graph accepted the sign-in and **Intune** refused it. First, the subscription of the tenant (above). With your account: an Intune role must be **active** now (Intune Administrator or Global Administrator; with PIM, activate it: since 3.2.0 it counts from the next request, without signing in again), your account needs an Intune license unless *Allow access to unlicensed admins* is on (*Intune admin center > Tenant administration > Roles > Administrator licensing*), and the tenant needs an active Intune subscription. The app certificate depends on none of the roles or licenses of an account. The application lists these causes with the error. |
 | `AADSTS700027` (certificate) | The public part of the certificate of this computer is not in the registration, or it was added a moment ago: wait a minute, or connect with the certificate again. |
 | `AADSTS700024` | The clock of this computer is wrong: correct the date and time of Windows. |
 | "An app named ... already exists" | Use `-IfExists Update`, `-IfExists Supersede` or `-IfExists CreateNew`. Intune shows only one of two apps with the same name in the Company Portal. |
 | "The .intunewin file does not match the SHA256" | The file changed after it was generated: generate the package again. |
+| "The supersedence chain of ... is full" | Nothing was created. Delete the versions no device runs any more in the admin center, or use `-IfExists Update`. |
+| "The app was published, but the assignment failed" | The new app is complete, without the assignment. The message has the answer of Intune: a group or a filter that does not exist, for example. Assign it in the admin center. |
 | "The app was published, but the supersedence failed" | The new app is complete, without the link. Intune refuses a chain longer than its limit, or an account without the *Relate* permission: delete the versions no longer installed anywhere, or add the supersedence in the admin center. |
 | "Intune did not let this connection read the install report" | The status is in the admin center (the app > *Device install status*). The assignments and the supersedence are still shown. |
 
@@ -201,7 +226,7 @@ The device install report comes from the report functions of Intune (`retrieveDe
 
 ## Conectar com certificado do aplicativo (2.4.2, recomendado)
 
-*Conectar ao Intune > Automático com certificado do aplicativo* (ou *Configurações > Microsoft Intune > Conectar com certificado*) conecta este computador **como o aplicativo**, e não como um usuário:
+*Conectar ao Intune > Automático com certificado do aplicativo* (também a partir de *Configurações > Microsoft Intune*) conecta este computador **como o aplicativo**, e não como um usuário:
 
 1. Um administrador entra uma vez: **Administrador Global** ou **Administrador de Funções Privilegiadas**, porque conceder uma *permissão de aplicativo* do Microsoft Graph exige uma delas. O *Microsoft Graph Command Line Tools* pede, além das duas permissões da configuração, `AppRoleAssignment.ReadWrite.All`, usada só para conceder a permissão abaixo.
 2. O registro **J365 IntunePSApp** recebe `DeviceManagementApps.ReadWrite.All` também como **permissão de aplicativo**, com o consentimento do administrador (uma atribuição de função de aplicativo do Microsoft Graph). A permissão delegada continua, então os técnicos ainda podem conectar com a própria conta.
@@ -247,17 +272,17 @@ A partir daí a publicação **não pede login, senha nem segredo** e não depen
 
 ## A configuração automática em detalhe (2.3)
 
-*Conectar ao Intune > Configuração automática*:
+*Conectar ao Intune > Automático com a minha conta*:
 
 1. Você entra, no navegador, com um **administrador** do seu tenant (Administrador Global; ou Administrador de Aplicativos mais Administrador de Função Privilegiada para o consentimento). Esse login usa o **Microsoft Graph Command Line Tools**, o aplicativo público da própria Microsoft (o mesmo do `Connect-MgGraph`), com as permissões delegadas `Application.ReadWrite.All` e `DelegatedPermissionGrant.ReadWrite.All`. Esses tokens servem só para a configuração e não são guardados.
 2. O aplicativo cria o registro **J365 IntunePSApp** no seu Entra ID: um único tenant, cliente público com o redirecionamento `http://localhost`, **sem segredo** e só com a permissão delegada `DeviceManagementApps.ReadWrite.All`. Cria o aplicativo empresarial e concede o **consentimento do administrador** para a organização. Executando de novo, o mesmo registro é encontrado e corrigido, não duplicado.
-3. Você entra com o novo registro. A **sessão fica lembrada**: o refresh token é guardado criptografado para o seu usuário do Windows (DPAPI) na pasta de dados do aplicativo. *Sair* o apaga.
+3. Você entra com o novo registro. A **sessão fica lembrada**: o refresh token é guardado criptografado para o seu usuário do Windows (DPAPI) na pasta de dados do aplicativo. *Desconectar* o apaga.
 
 Daí em diante, *Publicar no Intune* no cartão de um pacote publica **dentro do aplicativo**: sem janela do PowerShell, sem novo login, com as etapas, a porcentagem e o tempo restante do envio na tela. Quando o Intune já tem uma versão do mesmo aplicativo ("7-Zip 25.01" para um pacote "7-Zip 26.06"), a janela oferece **atualizar esse app** (ele mantém as atribuições) ou criar um novo.
 
 A publicação sempre age **como o usuário conectado**, com os direitos de Intune desse usuário. Se o administrador que executou a configuração não puder conceder consentimento para o Microsoft Graph, o registro é criado mesmo assim e o aplicativo mostra o link de consentimento para um Administrador Global.
 
-Prefere criar o registro você mesmo? Os passos manuais abaixo continuam valendo: informe o tenant e o ID do aplicativo (cliente) em *Configurações > Microsoft Intune > Ou informe o registro manualmente* (ou em *Opções avançadas* da janela) e entre.
+Prefere criar o registro você mesmo? Os passos manuais abaixo continuam valendo: informe o tenant e o ID do aplicativo (cliente) em *Configurações > Microsoft Intune > Conectar ao Intune > Usar um registro que já existe* e entre.
 
 Todo pacote gerado inclui o `Intune\Publish-ToIntune.ps1`. Ele cria (ou atualiza) o aplicativo do Windows (Win32) no seu locatário a partir do `intune-app.json` e do arquivo `.intunewin`: nome, descrição, comandos, script de detecção, requisitos, ícone e conteúdo. Por padrão o aplicativo é criado **sem atribuições**, então nada chega aos dispositivos até você atribuir.
 
@@ -285,7 +310,9 @@ Nenhum segredo de cliente é criado: você entra com a sua própria conta e a pe
 
 ## Publicando
 
-**Pelo aplicativo:** depois de gerar um pacote, *Publicar no Intune* pede o tenant e o ID do cliente (ficam lembrados em Configurações; nenhum segredo é guardado), o que fazer quando já existe um app com o mesmo nome e uma atribuição opcional. *Validar pacote* confere tudo sem conectar. *Publicar* abre uma janela do PowerShell; quando ela termina, o cartão de resultado mostra o que aconteceu e um link *Abrir no Intune*.
+**Pelo aplicativo:** *Publicar no Intune*, no cartão de resultado ou em *Meus pacotes*, pergunta o que fazer quando o Intune já tem o aplicativo e pede uma atribuição opcional, com início, prazo e filtro ([abaixo](#quando-e-para-quais-dispositivos-320)). *Validar pacote* confere tudo sem conectar. *Publicar agora* roda dentro do aplicativo, com as etapas, a porcentagem e o tempo restante; *Executar numa janela do PowerShell* (*Opções avançadas*) abre o script. No fim, o cartão de resultado mostra o que aconteceu e um link *Abrir no Intune*.
+
+Atualizar vários pacotes de uma vez fica em *Meus pacotes > Atualizar todos*, ou no `--update-packages` da linha de comando (3.2.0): cada app publicado antes é atualizado, ou substituído, pelo ID dele.
 
 **Manualmente:**
 
@@ -302,10 +329,13 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Update
 
 # Publica e deixa disponível para um grupo piloto
-powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent available -AssignTo Group -GroupId <ID do objeto do grupo>
+powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent available -GroupId <ID do objeto do grupo>
 
 # Uma versão nova como app novo que substitui o anterior, obrigatória para um grupo piloto (2.8)
-powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Supersede -AssignIntent required -AssignTo Group -GroupId <ID do objeto do grupo piloto>
+powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -IfExists Supersede -AssignIntent required -GroupId <ID do objeto do grupo piloto>
+
+# Obrigatória para os dispositivos de um filtro de atribuição, baixada agora e instalada no sábado à noite (3.2.0)
+powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contoso.onmicrosoft.com -ClientId <id> -AssignIntent required -AssignTo AllDevices -FilterId <ID do filtro> -DeadlineTime "2027-03-20 22:00"
 ```
 
 | Parâmetro | Significado |
@@ -316,10 +346,14 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 | `-SupersedenceType Update\|Replace` | Com `Supersede`: `Update` (padrão) instala por cima da versão anterior; `Replace` faz o Intune desinstalá-la antes. |
 | `-AppId <id>` | O app a atualizar ou, com `Supersede`, o app a substituir, em vez de procurá-lo pelo nome. |
 | `-AssignIntent none\|available\|required\|uninstall` | Atribuição opcional, só para um app criado nesta execução. Padrão `none`. `uninstall` (3.0.8) atribui intenção de desinstalação. |
-| `-AssignTo AllUsers\|AllDevices\|Group` e `-GroupId` | Destino da atribuição. O Intune não tem "disponível" para todos os dispositivos. |
+| `-AssignTo AllUsers\|AllDevices\|Group` e `-GroupId` | Destino da atribuição. O Intune não tem "disponível" para todos os dispositivos. Desde a 3.2.0, `-GroupId` sozinho já significa esse grupo; antes ele era deixado de lado e o app ia para todos os usuários. |
 | `-ExcludeGroupId <id>` | Grupo opcional do Entra ID excluído da atribuição (`exclusionGroupAssignmentTarget`, 3.0.8). |
+| `-AvailableTime`, `-DeadlineTime` | Início e prazo da atribuição (3.2.0), como `yyyy-MM-dd HH:mm`. Veja [abaixo](#quando-e-para-quais-dispositivos-320). |
+| `-UtcTime` | Os dois horários são UTC. Sem ele, cada dispositivo os lê no próprio relógio. |
+| `-FilterId <id>` e `-FilterMode include\|exclude` | Filtro de atribuição do Intune (3.2.0): só os dispositivos que correspondem a ele (`include`, o padrão) ou todos menos eles (`exclude`). |
+| `-AutoUpdate` | Quem instalou o app substituído pelo Portal da Empresa recebe o novo sozinho (3.2.0). Só com `-AssignIntent available` e `-IfExists Supersede`. |
 | `-DeliveryOptimizationPriority notConfigured\|foreground` | Prioridade da Otimização de Entrega nas atribuições Win32 (3.0.8). |
-| `-EnforceSignatureCheck` | O Intune exige assinatura Authenticode válida no script de detecção (3.0.8). Nunca é ligado sozinho: o aplicativo só o oferece para um script de detecção assinado, e os dispositivos precisam confiar no certificado ([assinatura de scripts](SIGNING.md#assinar-os-scripts-dos-seus-pacotes)). |
+| `-EnforceSignatureCheck` | O Intune exige assinatura Authenticode válida no script de detecção (3.0.8) e no script de requisito de um pacote que apenas atualiza (3.2.0). Nunca é ligado sozinho: o aplicativo só o oferece para um script de detecção assinado, e os dispositivos precisam confiar no certificado ([assinatura de scripts](SIGNING.md#assinar-os-scripts-dos-seus-pacotes)). |
 | `-Force` | Não pede confirmação. |
 | `-GraphUrl`, `-LoginUrl` | Endereços das nuvens nacionais. |
 
@@ -328,11 +362,11 @@ powershell -ExecutionPolicy Bypass -File .\Publish-ToIntune.ps1 -TenantId contos
 1. Lê o `intune-app.json`, confere se os arquivos existem, se o `.intunewin` bate com o SHA256 registrado quando foi gerado e se o `Detection.xml` dele traz os dados de criptografia.
 2. Faz o login: código de autorização com PKCE no seu navegador, respondido em uma porta local (ou código de dispositivo).
 3. Procura um app com exatamente o mesmo nome; quando não há, um app do mesmo produto com outro nome (a linha `J365 package mark: ...` das observações, gravada a partir da 3.0.6). Dois apps do mesmo produto atribuídos aos mesmos dispositivos disputam o Windows Installer e um satisfaz a detecção do outro, por isso criar outro mesmo assim é avisado na saída. (Dentro do aplicativo, a lista de versões anteriores mostra os apps com o nome do aplicativo como palavra inteira, "Git 2.45" mas nunca "GitHub Desktop"; só um app com exatamente este nome vem pré-selecionado. Um app do mesmo nome que o J365 IntunePSApp não criou só é atualizado quando escolhido, e o script avisa.)
-4. Cria o app, cria uma versão de conteúdo, envia o conteúdo criptografado em blocos (quatro de cada vez quando você executa o script com o PowerShell 7; um depois do outro no Windows PowerShell 5.1, que o aplicativo usa), confirma e espera o Intune validar. Limite de requisições e erros temporários são repetidos.
-5. Se algo falhar depois de o app ter sido criado, **o app incompleto é apagado**: não fica nenhuma entrada vazia no locatário.
-6. Com `-IfExists Supersede`, liga o app novo à versão anterior (substituição) assim que o conteúdo dele estiver ativo. Se o Intune recusar a ligação, o app novo continua publicado e o motivo é informado.
-7. Opcionalmente atribui.
-8. Grava o `publish-result.json` na mesma pasta: situação (`published`, `failed`, `cancelled`), ID do app, link para o centro de administração, a substituição ou o erro. Códigos de saída: `0` publicado ou validado, `1` falhou, `2` cancelado.
+4. Cria o app, cria uma versão de conteúdo, envia o conteúdo criptografado em blocos (quatro de cada vez, desde a 3.2.0 também no Windows PowerShell 5.1, que o aplicativo usa), confirma e espera o Intune validar. Limite de requisições e erros temporários são repetidos, e uma queda da rede depois do envio não joga mais o envio fora.
+5. Se algo falhar, ou se você cancelar, depois de o app ter sido criado, **o app incompleto é apagado**: não fica nenhuma entrada vazia no locatário. O que não pôde ser apagado é informado.
+6. Com `-IfExists Supersede`, liga o app novo à versão anterior (substituição) assim que o conteúdo dele estiver ativo. Se o Intune recusar a ligação, o app novo continua publicado e o motivo é informado. Um app da mesma versão é atualizado em vez de substituído, um mais novo nunca é substituído por um mais antigo, e uma cadeia que já tem os 10 apps que o Intune aceita é avisada antes de qualquer criação (3.2.0).
+7. Opcionalmente atribui, com o grupo excluído, o início, o prazo e o filtro. Um app atualizado mantém as atribuições dele, e a saída avisa quando ele não tem nenhuma.
+8. Grava o `publish-result.json` na mesma pasta: situação (`published`, `failed`, `cancelled`), ID do app, link para o centro de administração, a substituição e a atribuição (cada uma com `failed: ...` quando o Intune a recusou) ou o erro. Códigos de saída: `0` publicado ou validado, `1` falhou, `2` cancelado.
 
 Depois: abra o link (ou o [centro de administração do Intune](https://intune.microsoft.com) > *Aplicativos > Windows*), revise o aplicativo e atribua a um grupo piloto antes de uma implantação ampla.
 
@@ -357,19 +391,33 @@ A substituição segue as regras do Intune ([documentação](https://learn.micro
 
 A janela de publicação lista os apps do tenant com o nome do aplicativo e, a partir da 3.0.6, os apps do mesmo produto com outro nome (mesma marca do pacote; criar um segundo app pede confirmação), com *Atualizar* para cada um e *App novo que substitui* para a versão anterior mais nova. *Criar um app novo que substitui o existente* (na janela, no lote ou com `--if-exists Supersede` na linha de comando) substitui o app mais novo com o mesmo nome. Se o Intune recusar a ligação, o app novo continua publicado e o cartão de resultado diz o motivo; adicione a ligação no centro de administração (o app novo > *Propriedades > Substituição*).
 
+### Quando, e para quais dispositivos (3.2.0)
+
+A janela de publicação, o lote e a linha de comando têm as mesmas opções de atribuição. Todas são opcionais e só valem para um app criado pela publicação.
+
+<p align="center"><img src="screenshots/pt-BR/publish-assignment.png" alt="A atribuição de uma publicação: grupo excluído, início, prazo e filtro" width="70%"></p>
+
+- **Início.** Um app disponível aparece no Portal da Empresa a partir dele; um obrigatório é baixado a partir dele.
+- **Prazo**, para *obrigatório* e *desinstalar*. O Intune baixa o app antes e instala **nessa hora, não antes**. Sem prazo, assim que possível. Um prazo que já passou é recusado: todos os dispositivos instalariam na hora.
+- **O relógio.** Cada dispositivo lê os horários no próprio relógio (22:00 é 22:00 em cada filial), ou todos no mesmo momento, com UTC.
+- **Filtro de atribuição.** Restringe a atribuição por propriedades do dispositivo (modelo, versão do Windows, categoria...). Crie-o em *Administração de locatários > Filtros de atribuição*, abra-o e cole o endereço, ou só o ID, na janela. O aplicativo não lista os filtros porque isso exigiria uma segunda permissão do Microsoft Graph.
+- **Atualizar sozinho quem instalou a versão anterior.** Para um app *disponível* que substitui outro: o Intune instala a versão nova nos dispositivos cujo usuário obteve a anterior pelo Portal da Empresa, com o usuário conectado, em até duas sincronizações (8 a 16 horas). Veja a [atualização automática com substituição](https://learn.microsoft.com/intune/app-management/deployment/configure-win32-supersedence#use-auto-update-with-app-supersedence).
+
+Só os dispositivos que já têm o aplicativo: essa é uma escolha do **pacote**, não da atribuição (*Instalar só onde o app já existe*, etapa 5 do editor). O script de requisito dele vai junto na publicação, e o Intune mostra *Não aplicável* em todos os outros dispositivos.
+
 **Status no Intune.** *Status no Intune*, no cartão de resultado de um pacote publicado, e *Status*, em *Meus pacotes*, leem com a conexão deste computador e a mesma permissão:
 
 - quantos dispositivos têm o app instalado, com falha, pendente, não instalado ou não aplicável (a partir da 3.0.7, clicar em qualquer cartão de resumo filtra os dispositivos, além da busca por dispositivo, usuário ou erro);
 - as atribuições (grupos salvos durante a publicação exibem o nome amigável junto ao ID do objeto) e a substituição;
 - cada dispositivo, os com problema primeiro, com o código do erro e o que ele costuma significar (por exemplo `0x87D1041C`: não detectado depois de instalar; `0x87D30065` / `0x87D30067`: tempo esgotado ou falha ao preparar/descriptografar o conteúdo; `0x80070642`: o usuário adiou; `1601` / `1624` / `1625` / `1638` / `1639`: serviço, transformação `.mst`, política, versão ou argumento do Windows Installer; `3010`: reinicialização pendente; `60008`/`60012`/`69001`/`69002`: códigos do PSAppDeployToolkit e do J365).
 
-O relatório de instalação por dispositivo vem das funções de relatório do Intune (`retrieveDeviceAppInstallationStatusReport`, ou a antiga `getDeviceInstallStatusReport`, seguindo `@odata.nextLink` entre páginas) ou, se nenhuma responder, de uma exportação do relatório documentado `DeviceInstallStatusByApp`. Um dispositivo aparece depois da próxima sincronização, como no centro de administração. *Copiar relatório* gera uma tabela separada por tabulações e *Exportar CSV* (3.0.7) grava um arquivo CSV para Excel ou chamados. Nada é alterado no tenant.
+O relatório de instalação por dispositivo vem das funções de relatório do Intune (`retrieveDeviceAppInstallationStatusReport`, ou a antiga `getDeviceInstallStatusReport`, seguindo `@odata.nextLink` entre páginas) ou, se nenhuma responder, de uma exportação do relatório documentado `DeviceInstallStatusByApp`. Um dispositivo aparece depois da próxima sincronização, como no centro de administração. *Copiar relatório* gera uma tabela separada por tabulações e *Exportar CSV* (3.0.7) grava um arquivo CSV para Excel ou chamados. Nada é alterado no tenant. O mesmo relatório em JSON, para um script ou um chamado: `J365.IntunePSApp.exe --status <pasta do pacote, project.json ou ID do app>` (3.2.0).
 
 ## Vários aplicativos de uma vez e apps da Microsoft Store (2.6, ampliado na 3.0.7)
 
-**Deploy em lote.** No catálogo, marque vários aplicativos (ou *Adicionar ao lote*, ou *Carregar kit* para abrir um arquivo `.j365batch.json`) e escolha *Gerar em lote*. Uma janela define o que todos os pacotes compartilham (empresa, proprietário, instalação silenciosa ou com notificação, versões já instaladas e reinstalação forçada) e, com *Publicar cada pacote no Intune*, o que fazer com um app de mesmo nome (*atualizar como nova versão*, *criar app novo que substitui*, *criar outro*, *não publicar*) e a atribuição dos apps criados (reaproveitando grupos salvos do Entra ID). *Salvar kit* grava a seleção e as opções em `.j365batch.json`. O tenant e a atribuição são confirmados antes de começar. Enquanto um pacote gera, o próximo instalador é baixado em segundo plano; cada pacote é publicado assim que é gerado, dentro do aplicativo, com a conexão deste computador; uma publicação que falha é tentada de novo sozinha, e *Exportar CSV* salva o relatório do lote. Um aplicativo que precisa de decisão (um `.exe` sem parâmetros silenciosos conhecidos, um nome que também corresponde a outros aplicativos) é pulado com o motivo e abre no editor. Linha de comando: `J365.IntunePSApp.exe --batch 7zip.7zip,VideoLAN.VLC --mode Silent --publish --assign required --assign-to Group --group <id do grupo>` ou `J365.IntunePSApp.exe --batch @estacoes.j365batch.json`.
+**Deploy em lote.** No catálogo, marque vários aplicativos (ou *Adicionar ao lote*, ou *Carregar kit* para abrir um arquivo `.j365batch.json`) e escolha *Gerar em lote*. Uma janela define o que todos os pacotes compartilham (empresa, proprietário, instalação silenciosa ou com notificação, versões já instaladas e reinstalação forçada) e, com *Publicar cada pacote no Intune*, o que fazer com um app de mesmo nome (*atualizar como nova versão*, *criar app novo que substitui*, *criar outro*, *não publicar*) e a atribuição dos apps criados (reaproveitando grupos salvos do Entra ID). *Salvar kit* grava a seleção e as opções em `.j365batch.json`. O tenant e a atribuição são confirmados antes de começar. Enquanto um pacote gera, o próximo instalador é baixado em segundo plano; cada pacote é publicado assim que é gerado, dentro do aplicativo, com a conexão deste computador; uma publicação que falha é tentada de novo sozinha, e *Exportar CSV* salva o relatório do lote. Um aplicativo que precisa de decisão (um `.exe` sem parâmetros silenciosos conhecidos, um nome que também corresponde a outros aplicativos) é pulado com o motivo e abre no editor. Linha de comando: `J365.IntunePSApp.exe --batch 7zip.7zip,VideoLAN.VLC --mode Silent --publish --assign required --group <id do grupo>` ou `J365.IntunePSApp.exe --batch @estacoes.j365batch.json`.
 
-**Apps da Microsoft Store.** O catálogo pesquisa a Microsoft Store ao vivo (nome ou ID do produto, por exemplo `9PM860492SZD` para o Microsoft PC Manager). Esses apps não são empacotados: são criados no Intune como **Aplicativo da Microsoft Store (novo)** (Graph `winGetApp`, que só existe no endpoint beta do Microsoft Graph: a 2.6 chamava o v1.0 e falhava), que o Intune instala pela Store e mantém atualizado, com a descrição da Store e o logo oficial. Apps UWP/MSIX instalam no contexto do sistema; um app Win32 da Store que só instala por usuário, no contexto do usuário. Um app com o mesmo ID já existente no Intune é mantido, atualizado (textos e logo; as atribuições ficam) ou criado de novo, conforme a escolha. A permissão da conexão é a mesma (`DeviceManagementApps.ReadWrite.All`). A criação nunca é enviada duas vezes: depois de um timeout ou de uma resposta 5xx, o app do mesmo ID é procurado, então uma resposta perdida não deixa duplicata.
+**Apps da Microsoft Store.** O catálogo pesquisa a Microsoft Store ao vivo (nome ou ID do produto, por exemplo `9PM860492SZD` para o Microsoft PC Manager). Esses apps não são empacotados: são criados no Intune como **Aplicativo da Microsoft Store (novo)** (Graph `winGetApp`, que só existe no endpoint beta do Microsoft Graph: a 2.6 chamava o v1.0 e falhava), que o Intune instala pela Store e mantém atualizado, com a descrição da Store e o logo oficial. Apps UWP/MSIX instalam no contexto do sistema; um app Win32 da Store que só instala por usuário, no contexto do usuário. Um app com o mesmo ID já existente no Intune é mantido, atualizado (textos e logo; as atribuições ficam) ou criado de novo, conforme a escolha. A permissão da conexão é a mesma (`DeviceManagementApps.ReadWrite.All`). A criação nunca é enviada duas vezes: depois de um timeout ou de uma resposta 5xx, o app do mesmo ID é procurado, então uma resposta perdida não deixa duplicata. O grupo excluído, a intenção *desinstalar*, o prazo e o filtro do lote chegam também a esses apps (3.2.0). O Intune não tem horário de início nem regra de requisito para eles: com um início, ou com *só onde o app já existe*, um app da Store fica de fora, com o motivo, em vez de ser enviado a todos.
 
 **Notificações e reinicialização.** As atribuições criadas pela publicação seguem o tipo de instalação do pacote: um pacote silencioso oculta as notificações do Intune (`hideAll`) e um com notificação mostra todas (`showAll`); um pacote silencioso também define o comportamento de reinicialização como *Nenhuma ação específica*. Atribuições que já existem no Intune mantêm a configuração delas.
 
@@ -384,10 +432,12 @@ O relatório de instalação por dispositivo vem das funções de relatório do 
 | `AADSTS53003` | O Acesso Condicional bloqueou o login. Com `-DeviceCode`, use o login pelo navegador. |
 | "The sign-in was not completed within 5 minutes" | A janela do navegador foi fechada. Execute o script de novo. |
 | `HTTP 401` (`UnknownError`) do Intune, com qualquer conexão | O tenant **não tem uma assinatura ativa do Microsoft Intune** (nenhuma, só a *Mobilidade e Segurança Básicas*, ou uma avaliação que terminou): aí o Intune recusa qualquer pedido. A configuração lê as assinaturas do tenant e avisa; para uma conexão configurada antes, use **Verificar a assinatura** (Configurações > Microsoft Intune, ou a janela de publicação). Um administrador ativa o *Microsoft Intune Plan 1*, ou a avaliação gratuita, no Centro de administração do Microsoft 365. |
-| `HTTP 401` ou `HTTP 403` (`Forbidden`) do Intune | O Microsoft Graph aceitou o login e o **Intune** recusou. Primeiro, a assinatura do tenant (acima). Com a sua conta: uma função do Intune precisa estar **ativa** agora (Administrador do Intune ou Administrador Global; com PIM, ative-a), a sua conta precisa de licença do Intune a menos que *Permitir acesso a administradores sem licença* esteja ligado (*centro de administração do Intune > Administração de locatários > Funções > Licenciamento de administrador*), e o tenant precisa de uma assinatura ativa do Intune. O certificado do aplicativo não depende de função nem de licença de uma conta. O aplicativo lista essas causas junto com o erro. |
+| `HTTP 401` ou `HTTP 403` (`Forbidden`) do Intune | O Microsoft Graph aceitou o login e o **Intune** recusou. Primeiro, a assinatura do tenant (acima). Com a sua conta: uma função do Intune precisa estar **ativa** agora (Administrador do Intune ou Administrador Global; com PIM, ative-a: desde a 3.2.0 ela vale a partir do próximo pedido, sem novo login), a sua conta precisa de licença do Intune a menos que *Permitir acesso a administradores sem licença* esteja ligado (*centro de administração do Intune > Administração de locatários > Funções > Licenciamento de administrador*), e o tenant precisa de uma assinatura ativa do Intune. O certificado do aplicativo não depende de função nem de licença de uma conta. O aplicativo lista essas causas junto com o erro. |
 | `AADSTS700027` (certificado) | A parte pública do certificado deste computador não está no registro, ou foi adicionada agora: aguarde um minuto, ou refaça a conexão com certificado. |
 | `AADSTS700024` | O relógio deste computador está errado: corrija a data e a hora do Windows. |
 | "An app named ... already exists" | Use `-IfExists Update`, `-IfExists Supersede` ou `-IfExists CreateNew`. O Intune mostra só um de dois apps com o mesmo nome no Portal da Empresa. |
 | "The .intunewin file does not match the SHA256" | O arquivo mudou depois de gerado: gere o pacote novamente. |
+| "The supersedence chain of ... is full" | Nada foi criado. Exclua no centro de administração as versões que nenhum dispositivo usa mais, ou use `-IfExists Update`. |
+| "The app was published, but the assignment failed" | O app novo está completo, sem a atribuição. A mensagem traz a resposta do Intune: um grupo ou um filtro que não existe, por exemplo. Atribua-o no centro de administração. |
 | "The app was published, but the supersedence failed" | O app novo está completo, sem a ligação. O Intune recusa uma cadeia maior que o limite dele, ou uma conta sem a permissão *Relacionar*: exclua as versões que não estão mais instaladas em lugar nenhum, ou adicione a substituição no centro de administração. |
 | "O Intune não deixou esta conexão ler o relatório de instalação" | O status está no centro de administração (o app > *Status de instalação do dispositivo*). As atribuições e a substituição continuam aparecendo. |

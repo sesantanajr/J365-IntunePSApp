@@ -25,12 +25,12 @@ public class Release309Tests
         string root = Repo.Root;
         string csproj = File.ReadAllText(Path.Combine(root, "src", "IntunePSApp", "IntunePSApp.csproj"));
         string manifest = File.ReadAllText(Path.Combine(root, "src", "IntunePSApp", "app.manifest"));
-        Assert.Contains("<Version>3.1.0</Version>", csproj);
+        Assert.Contains("<Version>3.2.0</Version>", csproj);
         Assert.Contains("<AssemblyVersion>$(Version).0</AssemblyVersion>", csproj);
         Assert.Contains("<FileVersion>$(Version).0</FileVersion>", csproj);
         Assert.Contains("<CETCompat>true</CETCompat>", csproj);
-        Assert.Contains("version=\"3.1.0.0\"", manifest);
-        Assert.Equal("3.1.0", AppInfo.Version);
+        Assert.Contains("version=\"3.2.0.0\"", manifest);
+        Assert.Equal("3.2.0", AppInfo.Version);
         Assert.Contains("W11_25H2", PackageBuilder.MinimumOsOptions);
     }
 
