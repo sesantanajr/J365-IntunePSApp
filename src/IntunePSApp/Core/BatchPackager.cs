@@ -319,6 +319,7 @@ namespace J365.IntunePSApp.Core
         public static async Task RunAsync(IReadOnlyList<BatchItem> items, BatchOptions o, CancellationToken ct)
         {
             var cfg = ConfigStore.Current;
+            using var work = LongWork.Begin(Loc.Count("Batch_Status", items.Count));
             // The lines of a publication arrive on threads of the process; they reach the items where the batch started.
             var context = SynchronizationContext.Current;
             void Post(Action a) { if (context == null) a(); else context.Post(_ => a(), null); }

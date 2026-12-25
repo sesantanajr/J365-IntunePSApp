@@ -446,6 +446,7 @@ namespace J365.IntunePSApp.Core
         {
             // The package log and tool cache are process-wide. Capture inputs before waiting.
             var snapshot = input.Clone();
+            using var work = LongWork.Begin(T("Work_Building", $"{input.AppName} {input.AppVersion}".Trim()));
             await BuildGate.WaitAsync(ct);
             try { return await BuildCoreAsync(snapshot, forceNative, ct, progress); }
             finally { BuildGate.Release(); }

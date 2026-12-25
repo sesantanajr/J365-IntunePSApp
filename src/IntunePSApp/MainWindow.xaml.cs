@@ -150,6 +150,14 @@ namespace J365.IntunePSApp
                 e.Handled = true;
                 return;
             }
+            // F5: generates the open package; in My packages, reads the list again.
+            if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None && !IsModalOverlayOpen && (PageHost.Content == Editor || PageHost.Content == Packages))
+            {
+                if (PageHost.Content == Editor) Editor.GenerateShortcut();
+                else Packages.Refresh();
+                e.Handled = true;
+                return;
+            }
             if ((Keyboard.Modifiers == ModifierKeys.Control || (e.Key == Key.S && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))) && !IsModalOverlayOpen && PageHost.Content == Editor
                 && (e.Key == Key.S || e.Key == Key.O || e.Key == Key.N))
             {
@@ -209,6 +217,45 @@ namespace J365.IntunePSApp
             else await Editor.AnalyzeFileAsync(file);
         }
 
+        /// <summary>The start is over: the database is loaded, and nothing of the start is asked any more.</summary>
+        internal bool IsReady { get; private set; }
+
+        /// <summary>
+        /// The files of later starts of the application (a double click, "Open with"), which only wake this window. While it
+        /// works on something, what it works on must not change under it: the file is named and left.
+        /// </summary>
+        internal async Task OpenRequestedAsync()
+        {
+            foreach (string file in SingleInstance.Take())
+            {
+                if (IsModalOverlayOpen || System.Windows.Interop.ComponentDispatcher.IsThreadModal || LongWork.Current != null) Toast(T("Main_OpenLater", Path.GetFileName(file)), "warn");
+                else await OpenFileAsync(file);
+            }
+        }
+
+        /// <summary>
+        /// A package that an earlier session did not get to save (a sign-out, a power cut, a failure) is offered again. Left
+        /// for later, it is offered at the next start too. From then on the package of this session is kept aside.
+        /// </summary>
+        internal async Task OfferDraftsAsync()
+        {
+            try
+            {
+                foreach (var draft in await Task.Run(RecoveryDraft.All))
+                {
+                    string name = $"{draft.Settings.AppName} {draft.Settings.AppVersion}".Trim();
+                    bool? answer = Ui.Choose(T("Draft_Question", name.Length > 0 ? name : T("Draft_Unnamed"), draft.Kept.ToString("g", Loc.Instance.Culture)),
+                        T("Draft_Open"), T("Draft_Discard"), T("Draft_Later"));
+                    if (answer == false) { RecoveryDraft.Remove(draft.File); continue; }
+                    if (answer == true) await Editor.OpenDraftAsync(draft);
+                    break;
+                }
+            }
+            // A folder that cannot be read, or a draft that cannot be deleted, does not keep the application from starting.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn(T("Log_DraftFailed", ex.Message)); }
+            Editor.StartKeepingDrafts();
+        }
+
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
             UpdateToolsStatus();
@@ -225,8 +272,10 @@ namespace J365.IntunePSApp
             if (SetupService.NeedsSetup && !App.HasArg("--no-setup")) await ShowSetupAsync(refresh: false);
             else if (!App.HasArg("--no-update")) _ = BackgroundChecksAsync();
 
-            string open = App.Args.FirstOrDefault(a => !a.StartsWith("-") && File.Exists(a));
-            if (open != null) await OpenFileAsync(open);
+            if (App.FileArg is string file) { Editor.StartKeepingDrafts(); await OpenFileAsync(file); }
+            else await OfferDraftsAsync();
+            IsReady = true;
+            await OpenRequestedAsync();
         }
 
         /// <summary>Quiet housekeeping after start: database, optional tools and new versions. Never interrupts the user.</summary>
@@ -768,7 +817,35 @@ namespace J365.IntunePSApp
             BtnMax.Content = WindowState == WindowState.Maximized ? "" : "";
         }
 
-        private bool _closingWithoutQuestions;
+        private bool _closingWithoutQuestions, _keepDraft;
+
+        /// <summary>The window is about to be closed by something other than the person: no question, and the open package waits for the next start.</summary>
+        internal void CloseKeepingDraft()
+        {
+            Editor?.KeepDraftNow();
+            _closingWithoutQuestions = _keepDraft = true;
+        }
+
+        /// <summary>
+        /// Windows wants to end the session. True: the window may close. False: something runs that would be cut in the
+        /// middle; Windows shows what, and the person decides. The open package is on the disk in both cases.
+        /// </summary>
+        internal bool EndSession()
+        {
+            if (LongWork.Current is not string work) { CloseKeepingDraft(); return true; }
+            Editor?.KeepDraftNow();
+            IntPtr window = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (window != IntPtr.Zero && NativeMethods.ShutdownBlockReasonCreate(window, T("Main_SessionWaits", work)))
+            {
+                void Done()
+                {
+                    LongWork.Ended -= Done;
+                    Dispatcher.BeginInvoke(new Action(() => NativeMethods.ShutdownBlockReasonDestroy(window)));
+                }
+                LongWork.Ended += Done;
+            }
+            return false;
+        }
 
         /// <summary>
         /// Before a step that closes the application by itself (update, installation for the user, uninstall of this
@@ -786,11 +863,12 @@ namespace J365.IntunePSApp
         private bool ConfirmLosses()
         {
             if (App.HasArg("--snapshot")) return true;
-            static bool Accepted(string key) => Ui.Confirm(T(key), T("Main_ExitAnyway"), T("Common_Cancel"), danger: true);
-            return (!Editor.IsPublishing || Accepted("Main_ConfirmExitPublishing"))
+            static bool Accepted(string question) => Ui.Confirm(question, T("Main_ExitAnyway"), T("Common_Cancel"), danger: true);
+            // The package being generated has its own question; this one is for a publication or a batch.
+            return (Editor.IsBuilding || LongWork.Current is not string work || Accepted(T("Main_ConfirmExitWork", work)))
                 // Changes to the open package that were neither saved nor generated.
-                && (Editor.IsBuilding || !Editor.HasUnsavedChanges || Accepted("Main_ConfirmExitUnsaved"))
-                && (Settings?.HasUnsavedChanges != true || Accepted("Main_ConfirmExitSettings"));
+                && (Editor.IsBuilding || !Editor.HasUnsavedChanges || Accepted(T("Main_ConfirmExitUnsaved")))
+                && (Settings?.HasUnsavedChanges != true || Accepted(T("Main_ConfirmExitSettings")));
         }
 
         /// <summary>Closes the application after <see cref="ConfirmClosing"/>: nothing more is asked, the window placement is saved.</summary>
@@ -808,6 +886,8 @@ namespace J365.IntunePSApp
                 if (Editor != null && Editor.IsBuilding && !Ui.Confirm(T("Main_ConfirmExitBuilding"), danger: true)) { e.Cancel = true; return; }
                 if (Editor != null && !ConfirmLosses()) { e.Cancel = true; return; }
             }
+            // Closed by the person: what was not saved was given up.
+            if (!_keepDraft) Editor?.GiveUpDraft();
             SavePlacement();
             base.OnClosing(e);
         }

@@ -586,6 +586,7 @@ namespace J365.IntunePSApp.Core
             string script = Prepare(intuneFolder);
             string cancelFile = CancelFile(script);
             var started = DateTime.UtcNow;
+            using var work = LongWork.Begin(T("Work_Publishing"));
             using (var p = LaunchInApp(script, o, refreshToken, onLine))
             using (var killCts = new CancellationTokenSource())
             {

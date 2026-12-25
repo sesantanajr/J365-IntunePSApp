@@ -206,10 +206,71 @@ namespace J365.IntunePSApp.Views
         }
 
         /// <summary>Remembers the package as saved, generated or loaded: what changes after this is "unsaved".</summary>
-        private void MarkClean() { _cleanSnapshot = Snapshot(); UpdateWorkspaceState(); }
+        private void MarkClean()
+        {
+            _cleanSnapshot = Snapshot();
+            UpdateWorkspaceState();
+            if (_draftTimer.IsEnabled) ForgetDraft();
+        }
 
         /// <summary>The package on screen exists nowhere else yet (customisations carried to another version, a recovered draft).</summary>
         private void MarkUnsaved() { _cleanSnapshot = ""; UpdateWorkspaceState(); }
+
+        // ------------------------------------------------------------------ the package kept aside (RecoveryDraft)
+
+        private readonly System.Windows.Threading.DispatcherTimer _draftTimer = new(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(20) };
+        private string _draftFile, _draftSnapshot;
+        private Task _draftWork = Task.CompletedTask;
+
+        /// <summary>From now on the open package is kept aside while it has changes: called once those of earlier sessions were offered.</summary>
+        internal void StartKeepingDrafts()
+        {
+            _draftTimer.Tick += (s, e) => KeepDraft();
+            _draftTimer.Start();
+        }
+
+        /// <summary>Writes the open package aside when it has changes that exist nowhere else, and takes it away once they are saved, generated or given up.</summary>
+        internal void KeepDraft()
+        {
+            if (_loading) return;
+            string now = HasUnsavedChanges ? Snapshot() : null;
+            if (now == null) { ForgetDraft(); return; }
+            if (now == _draftSnapshot) return;
+            _draftSnapshot = now;
+            var s = Collect();
+            string file = _draftFile ??= RecoveryDraft.NewFile(), project = _projectPath;
+            OnDraft(() => RecoveryDraft.Save(file, s, project));
+        }
+
+        /// <summary>The same, on the disk when it returns: the session is about to end.</summary>
+        internal void KeepDraftNow()
+        {
+            KeepDraft();
+            _draftWork.Wait(TimeSpan.FromSeconds(5));
+        }
+
+        /// <summary>The window is closing and what was not saved was given up.</summary>
+        internal void GiveUpDraft()
+        {
+            _draftTimer.Stop();
+            ForgetDraft();
+            _draftWork.Wait(TimeSpan.FromSeconds(5));
+        }
+
+        private void ForgetDraft()
+        {
+            _draftSnapshot = null;
+            if (_draftFile is not string file) return;
+            _draftFile = null;
+            OnDraft(() => RecoveryDraft.Remove(file));
+        }
+
+        /// <summary>One after the other, away from the window: the data folder of a portable copy may be on a slow drive.</summary>
+        private void OnDraft(Action step) => _draftWork = _draftWork.ContinueWith(_ =>
+        {
+            try { step(); }
+            catch (Exception ex) { Log.Warn(T("Log_DraftFailed", ex.Message)); }
+        }, TaskScheduler.Default);
 
         private bool IsCurrentBuild => !NumericInputErrors().Any() && _last != null && _builtSnapshot != null && _builtSnapshot == PackageRevision.Fingerprint(Collect());
 
@@ -1790,7 +1851,7 @@ namespace J365.IntunePSApp.Views
         private bool _publishInApp;
 
         /// <summary>A publication that ends with this window is running.</summary>
-        public bool IsPublishing => _publishRunning && _publishInApp;
+
 
         private async void Publish_Click(object sender, RoutedEventArgs e)
         {
@@ -2013,13 +2074,23 @@ namespace J365.IntunePSApp.Views
 
         public Task<bool> LoadProjectAsync(string path) => LoadProjectAsync(path, quiet: false);
 
+        /// <summary>Opens a package that an earlier session did not get to save: it goes on as changes of the project it came from.</summary>
+        internal async Task OpenDraftAsync(RecoveryDraft draft)
+        {
+            if (!await LoadProjectAsync(draft.File, quiet: true, draft)) return;
+            // The same file until it is saved: nothing is lost if the next session ends the same way.
+            _draftFile = draft.File;
+            MarkUnsaved();
+        }
+
         private bool _opening;
 
         /// <summary>
         /// Opens a project. Its files are read aside: a package or an installer on a server that does not answer (a notebook
         /// away from the network of the company) takes about 20 seconds to fail, and the window must not stop with it.
         /// </summary>
-        private async Task<bool> LoadProjectAsync(string path, bool quiet)
+        /// <param name="draft">The project is the draft of an earlier session; its place is the project it came from.</param>
+        private async Task<bool> LoadProjectAsync(string path, bool quiet, RecoveryDraft draft = null)
         {
             if (IsBuilding) { MainWindow.Current.Toast(T("Ed_BusyBuilding"), "warn"); return false; }
             if (_opening) return false;
@@ -2032,7 +2103,8 @@ namespace J365.IntunePSApp.Views
                 var reading = Task.Run(() =>
                 {
                     var project = PackageBuilder.LoadProject(path);
-                    return (Settings: project, Rebuild: !PackageRevision.Matches(Path.GetDirectoryName(path), project), Last: PackageBuilder.TryLoadResult(path, project),
+                    if (draft != null) path = File.Exists(draft.Project) ? draft.Project : null;
+                    return (Settings: project, Rebuild: path != null && !PackageRevision.Matches(Path.GetDirectoryName(path), project), Last: draft != null ? null : PackageBuilder.TryLoadResult(path, project),
                         NoInstaller: !string.IsNullOrEmpty(project.InstallerPath) && !File.Exists(project.InstallerPath));
                 });
                 // Said only when it takes a moment: a package of this computer opens at once.
@@ -2073,6 +2145,12 @@ namespace J365.IntunePSApp.Views
                 return false;
             }
             finally { _opening = false; }
+        }
+
+        /// <summary>F5: the button "Generate package".</summary>
+        internal void GenerateShortcut()
+        {
+            if (BtnGenerate.IsEnabled && IsEnabled) Generate_Click(BtnGenerate, new RoutedEventArgs());
         }
 
         public void ProjectShortcut(System.Windows.Input.Key key)

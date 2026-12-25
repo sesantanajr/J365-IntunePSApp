@@ -49,6 +49,7 @@ namespace J365.IntunePSApp.Core
             destination = Path.GetFullPath(destination);
             string folder = Path.GetDirectoryName(destination);
             Directory.CreateDirectory(folder);
+            using var work = LongWork.Begin(T("Work_Downloading", Path.GetFileName(destination)), holdsSession: false);
             RemoveAbandonedParts(destination);
             // A name of its own: a batch and the editor (or two windows) may be downloading the same installer.
             string part = $"{destination}.{Guid.NewGuid().ToString("N")[..8]}.part";

@@ -38,6 +38,21 @@ namespace J365.IntunePSApp.Core
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool GetProcessIoCounters(Microsoft.Win32.SafeHandles.SafeProcessHandle hProcess, out IoCounters lpIoCounters);
 
+        /// <summary>Why the computer is kept awake (REASON_CONTEXT with a simple string).</summary>
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct REASON_CONTEXT
+        {
+            public uint Version;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.LPWStr)] public string Reason;
+        }
+
+        public const uint POWER_REQUEST_CONTEXT_SIMPLE_STRING = 1;
+        public const int PowerRequestSystemRequired = 1;
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern Microsoft.Win32.SafeHandles.SafeWaitHandle PowerCreateRequest(ref REASON_CONTEXT context);
+        [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool PowerSetRequest(Microsoft.Win32.SafeHandles.SafeWaitHandle request, int type);
+        [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] public static extern bool PowerClearRequest(Microsoft.Win32.SafeHandles.SafeWaitHandle request, int type);
+
         // ---------------- wintrust.dll
         [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false, CharSet = CharSet.Unicode)]
         public static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid pgActionID, IntPtr pWVTData);
@@ -46,6 +61,9 @@ namespace J365.IntunePSApp.Core
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         public static extern uint PrivateExtractIcons(string lpszFile, int nIconIndex, int cxIcon, int cyIcon, IntPtr[] phicon, uint[] piconid, uint nIcons, uint flags);
         [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
+        /// <summary>What Windows shows when it asks whether to sign out without waiting for this application.</summary>
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool ShutdownBlockReasonCreate(IntPtr window, string reason);
+        [DllImport("user32.dll", SetLastError = true)] public static extern bool ShutdownBlockReasonDestroy(IntPtr window);
         [DllImport("kernel32.dll")] public static extern bool AttachConsole(int dwProcessId);
 
         // ---------------- crypt32.dll (DPAPI: data readable only by the same Windows user)

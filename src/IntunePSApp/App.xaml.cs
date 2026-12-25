@@ -22,6 +22,9 @@ namespace J365.IntunePSApp
 
         public static bool HasArg(string name) => CommandLine.Has(Args, name);
 
+        /// <summary>The file the application was started with (a double click, a file dropped on its icon), or null.</summary>
+        internal static string FileArg => Args.FirstOrDefault(a => !a.StartsWith('-') && File.Exists(a));
+
         protected override void OnStartup(StartupEventArgs e)
         {
             Args = CommandLine.Normalize(e.Args);
@@ -56,7 +59,7 @@ namespace J365.IntunePSApp
             if (!HasArg("--snapshot") && !SingleInstance.Claim(waitForPrevious: HasArg("--updated") || HasArg("--installed")))
             {
                 Log.Info(T("Log_AlreadyOpen"));
-                SingleInstance.ActivateOther();
+                SingleInstance.ActivateOther(FileArg);
                 Shutdown(0);
                 return;
             }
@@ -72,6 +75,16 @@ namespace J365.IntunePSApp
                 w.ShowInTaskbar = false;
             }
             w.Show();
+        }
+
+        /// <summary>
+        /// Windows signs out, restarts or shuts down. The open package is put aside for the next start; while something runs
+        /// that would be cut in the middle, Windows shows what it is and the person decides.
+        /// </summary>
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            base.OnSessionEnding(e);
+            if (MainWindow is MainWindow w && !w.EndSession()) e.Cancel = true;
         }
 
         private bool _showingError;
@@ -98,7 +111,11 @@ namespace J365.IntunePSApp
             catch { }
             finally { _showingError = false; }
             // The window never opened (or the same failure repeats): ending is better than an invisible process.
-            if (MainWindow == null || !MainWindow.IsLoaded || _recentErrors.Count > 3) Shutdown(1);
+            if (MainWindow == null || !MainWindow.IsLoaded || _recentErrors.Count > 3)
+            {
+                (MainWindow as MainWindow)?.CloseKeepingDraft();
+                Shutdown(1);
+            }
         }
 
         /// <summary>How this copy runs, for the log: installed for the user, portable, or with a data folder of its own.</summary>
