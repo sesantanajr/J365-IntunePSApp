@@ -19,6 +19,8 @@ internal sealed class TenantStandIn : IDisposable
 {
     private readonly ScriptedServer _server;
     public List<(string Id, string Name, string Version)> Apps { get; } = new List<(string, string, string)>();
+    /// <summary>The devices and the account an app is for, by its id (the others do not say it).</summary>
+    public Dictionary<string, (string Architectures, string Account)> Devices { get; } = new Dictionary<string, (string, string)>();
     /// <summary>The list of apps waits for this one (null: it answers at once).</summary>
     public TaskCompletionSource Hold { get; set; }
 
@@ -32,7 +34,11 @@ internal sealed class TenantStandIn : IDisposable
             else
             {
                 if (Hold is { } hold) await hold.Task;
-                answer = JsonSerializer.Serialize(new { value = Apps.Select(a => new { id = a.Id, displayName = a.Name, displayVersion = a.Version }) });
+                answer = JsonSerializer.Serialize(new { value = Apps.Select(a => new
+                {
+                    id = a.Id, displayName = a.Name, displayVersion = a.Version, allowedArchitectures = Devices.GetValueOrDefault(a.Id).Architectures, applicableArchitectures = "none",
+                    installExperience = Devices.TryGetValue(a.Id, out var d) ? new { runAsAccount = d.Account } : null
+                }) });
             }
             byte[] bytes = Encoding.UTF8.GetBytes(answer);
             ctx.Response.ContentType = "application/json";
@@ -95,7 +101,7 @@ public class Release320ScreensTests
         Screen.SignIn();
         var d = Publication(folder);
         d.Show();
-        d.ShowSampleMatches(new List<(string, string, string, bool)> { ("app-1", "Contoso App", "1.0", true) });
+        d.ShowSampleMatches(new List<RelatedApp> { new RelatedApp("app-1", "Contoso App", "1.0", SameMark: true) });
         var openBrowser = EntraAuth.OpenBrowser;
         using var tenant = new TenantStandIn();
         try
@@ -108,6 +114,59 @@ public class Release320ScreensTests
         Assert.Equal(Visibility.Collapsed, Matches(d).Visibility);
         Assert.Equal(Visibility.Collapsed, Screen.Field<TextBlock>(d, "_existsNote").Visibility);
         Assert.False(Screen.Field<bool>(d, "_sameProductFound"));
+        d.Close();
+    });
+
+    [Theory]
+    // The devices and the account of the app, those of the package, and whether the app is its earlier version.
+    [InlineData("x64", "system", "x64", "system", true)]
+    [InlineData("x64,x86", "system", "x64", "system", true)]
+    [InlineData("x64, arm64", "system", "x64", "system", true)]
+    [InlineData("x64", "system", "x64x86", "system", true)]
+    [InlineData("neutral", "system", "arm64", "system", true)]
+    [InlineData("", "", "arm64", "user", true)]                      // made by hand, without a choice
+    [InlineData("arm64", "system", "arm64", "system", true)]
+    [InlineData("arm64", "system", "x64", "system", false)]
+    [InlineData("x64", "system", "arm64", "system", false)]
+    [InlineData("x64,arm64", "system", "arm64", "system", false)]    // the x64 devices would be left without theirs
+    [InlineData("x86", "system", "x64", "system", false)]
+    [InlineData("x64", "user", "x64", "system", false)]
+    [InlineData("x64", "system", "x64", "", true)]                   // a package that does not say it
+    [InlineData("x64", "system", "", "", true)]
+    public void The_earlier_version_is_for_the_same_devices_and_the_same_kind_of_user(string devices, string account, string architecture, string context, bool same)
+        => Assert.Equal(same, new RelatedApp("app-1", "Contoso App", "1.0", Architectures: devices, Account: account).IsFor(architecture, context));
+
+    [Fact]
+    public void An_app_for_other_devices_is_not_chosen_and_says_what_it_is_for() => Screen.Run(async () =>
+    {
+        using var folder = new TempFolder();
+        folder.File(@"Intune\intune-app.json", "{\"displayName\":\"Contoso App\",\"architecture\":\"x64\",\"installExperience\":\"system\"}");
+        using var tenant = new TenantStandIn();
+        tenant.Apps.Add(("app-arm", "Contoso App", "1.9"));
+        tenant.Apps.Add(("app-x64", "Contoso App", "1.0"));
+        tenant.Devices["app-arm"] = ("arm64", "system");
+        tenant.Devices["app-x64"] = ("x64", "system");
+        Screen.SignIn();
+        var d = Publication(folder);
+        d.Show();
+        async Task<List<RadioButton>> Find()
+        {
+            Matches(d).Children.Clear();
+            Matches(d).Visibility = Visibility.Collapsed;
+            Screen.Click(Publish(d));
+            await Screen.Until(() => Matches(d).Visibility == Visibility.Visible, "the apps of the tenant");
+            return Matches(d).Children.OfType<RadioButton>().ToList();
+        }
+        var choices = await Find();
+        // The ARM64 app is newer than the x64 one: it was the one offered to be superseded, and the one chosen.
+        Assert.Equal(new[] { "app-x64", "supersede:app-x64", "app-arm", "new" }, choices.Select(c => (string)c.Tag));
+        Assert.Equal("app-x64", (string)choices.Single(c => c.IsChecked == true).Tag);
+        Assert.Equal(T("Publish_UpdateOtherTarget", "Contoso App", "1.9", "ARM64 · " + T("Publish_ForComputer")), choices[2].Content);
+        // Only that one is there: nothing is updated without being chosen.
+        tenant.Apps.RemoveAt(1);
+        choices = await Find();
+        Assert.Equal(new[] { "app-arm", "new" }, choices.Select(c => (string)c.Tag));
+        Assert.Equal("new", (string)choices.Single(c => c.IsChecked == true).Tag);
         d.Close();
     });
 

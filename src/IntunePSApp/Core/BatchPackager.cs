@@ -660,14 +660,24 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>
-        /// Loads a reusable batch kit (.j365batch.json). A value nobody knows (a kit written by hand) stops here with its
-        /// name, instead of becoming another choice: an unknown target used to be everyone.
+        /// Loads a reusable batch kit (.j365batch.json). A value or a field nobody knows (a kit written by hand) stops here with
+        /// its name, instead of becoming another choice: an unknown target used to be everyone, and an excluded group under
+        /// another name nobody.
         /// </summary>
         public static BatchManifest LoadManifest(string path)
         {
-            var m = System.Text.Json.JsonSerializer.Deserialize<BatchManifest>(File.ReadAllText(path, Encoding.UTF8), Json.Options)
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            var m = System.Text.Json.JsonSerializer.Deserialize<BatchManifest>(text, Json.Options)
                     ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
             m.Apps ??= new List<string>();
+            var fields = typeof(BatchManifest).GetProperties().Select(p => p.Name).ToArray();
+            using (var kit = System.Text.Json.JsonDocument.Parse(text, new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true }))
+                foreach (string name in kit.RootElement.EnumerateObject().Select(p => p.Name))
+                {
+                    // "$schema", "_note", "//": a note somebody left there.
+                    if (name.Length == 0 || name[0] is '$' or '_' or '/' || fields.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                    throw new InvalidDataException(CommandLine.Similar(name, fields) is string similar ? T("Batch_KitUnknownSimilar", name, similar) : T("Batch_KitUnknown", name));
+                }
             void Known(string name, string value, string[] choices, string[] alsoAccepted = null)
             {
                 if (!string.IsNullOrWhiteSpace(value) && BatchOptions.Choice(value, choices.Concat(alsoAccepted ?? Array.Empty<string>()).ToArray()) == null)

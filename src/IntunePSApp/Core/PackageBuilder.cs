@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -44,6 +45,14 @@ namespace J365.IntunePSApp.Core
             => names.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists);
 
         public static string FindProject(string folder) => FirstFile(folder, ProjectFile, LegacyProjectFile);
+
+        /// <summary>Intune\intune-app.json: what the package tells Intune; null when it is not there or cannot be read.</summary>
+        public static JsonNode ReadMetadata(string intuneFolder)
+        {
+            try { return JsonNode.Parse(File.ReadAllText(Path.Combine(intuneFolder, MetadataFile))); }
+            catch { return null; }
+        }
+
         public static string FindInstructions(string folder) => FirstFile(Path.Combine(folder, IntuneDir), InstructionsHtml, LegacyInstructionsHtml);
         public static string FindIcon(string folder) => FirstFile(Path.Combine(folder, IntuneDir), AppIcon, LegacyAppIcon);
 

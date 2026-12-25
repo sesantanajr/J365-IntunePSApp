@@ -1087,11 +1087,16 @@ namespace J365.IntunePSApp.Views
         /// The apps of the tenant named like this one: update one of them (a new version keeps its assignments), create a new
         /// app that supersedes the newest earlier version (a gradual rollout), or create another app.
         /// </summary>
-        private void ShowMatches(List<(string Id, string Name, string Version, bool SameMark)> found)
+        /// <param name="architecture">The devices this package is for, as its metadata says it (empty: unknown).</param>
+        /// <param name="account">system or user: who it is installed for.</param>
+        private void ShowMatches(List<RelatedApp> found, string architecture, string account)
         {
             ForgetMatches();
-            _sameProductFound = found.Any(f => f.SameMark);
-            _existsNote.Text = T("Publish_RelatedFound", _appName, found.Count) + (found.Any(f => f.SameMark && !string.Equals(f.Name, _displayName, StringComparison.OrdinalIgnoreCase)) ? " " + T("Publish_SameProductNote") : "");
+            var others = found.Where(f => !f.IsFor(architecture, account)).ToList();
+            var same = found.Except(others).ToList();
+            _sameProductFound = same.Any(f => f.SameMark);
+            _existsNote.Text = T("Publish_RelatedFound", _appName, found.Count) + (found.Any(f => f.SameMark && !string.Equals(f.Name, _displayName, StringComparison.OrdinalIgnoreCase)) ? " " + T("Publish_SameProductNote") : "")
+                + (others.Count > 0 ? " " + T("Publish_OtherTargetNote") : "");
             _existsNote.Visibility = Visibility.Visible;
             RadioButton Choice(string tag, string text, bool chosen)
             {
@@ -1102,8 +1107,9 @@ namespace J365.IntunePSApp.Views
             // Only an app with exactly this name is chosen for the user (the list starts with it); otherwise "create a new
             // app" is, so a click never replaces the content of an app with another name.
             bool preselected = false;
-            foreach (var (id, name, version, sameMark) in found.Take(8))
+            foreach (var app in same.Take(8))
             {
+                var (id, name, version, sameMark) = (app.Id, app.Name, app.Version, app.SameMark);
                 bool exact = string.Equals(name, _displayName, StringComparison.OrdinalIgnoreCase);
                 // Since 2.5 the name in Intune carries no version: "the same version" is told by the version itself.
                 int order = _appVersion.Length > 0 && version.Length > 0 ? VersionUtil.Compare(version, _appVersion) : -1;
@@ -1116,19 +1122,21 @@ namespace J365.IntunePSApp.Views
             }
             // The newest earlier version can also be superseded by a new app: Intune then moves the devices that have it to
             // this version group by group, as the new app is assigned, and the earlier app stays for a rollback.
-            var earlier = found.Where(f => _appVersion.Length == 0 || f.Version.Length == 0 || VersionUtil.Compare(f.Version, _appVersion) < 0)
+            var earlier = same.Where(f => _appVersion.Length == 0 || f.Version.Length == 0 || VersionUtil.Compare(f.Version, _appVersion) < 0)
                 .OrderByDescending(f => f.Version, Comparer<string>.Create(VersionUtil.Compare)).FirstOrDefault();
-            if (earlier.Id != null)
+            if (earlier != null)
                 _matches.Children.Add(Choice("supersede:" + earlier.Id, T("Publish_SupersedeOlder", PublishTexts.AppLabel(earlier.Name, earlier.Version)), false));
+            foreach (var app in others.Take(4))
+                _matches.Children.Add(Choice(app.Id, T("Publish_UpdateOtherTarget", app.Name, string.IsNullOrEmpty(app.Version) ? "?" : app.Version, app.Target), false));
             _matches.Children.Add(Choice("new", T("Publish_CreateNewApp", _displayName), !preselected));
             _matches.Visibility = Visibility.Visible;
             UpdateCommand();
         }
 
         /// <summary>Capture mode: the list as it shows after the lookup, with the supersedence chosen (nothing is asked to Intune).</summary>
-        public void ShowSampleMatches(List<(string Id, string Name, string Version, bool SameMark)> found)
+        public void ShowSampleMatches(List<RelatedApp> found)
         {
-            ShowMatches(found);
+            ShowMatches(found, "", "");
             if (_matches.Children.OfType<RadioButton>().FirstOrDefault(r => (r.Tag as string)?.StartsWith("supersede:", StringComparison.Ordinal) == true) is RadioButton supersede)
                 supersede.IsChecked = true;
         }
@@ -1186,13 +1194,14 @@ namespace J365.IntunePSApp.Views
                 try
                 {
                     var found = await IntuneConnection.FindRelatedAppsAsync(_appName, _cts.Token, _markNote);
+                    var package = await Task.Run(() => PackageLayout.ReadMetadata(Path.GetDirectoryName(_script)));
                     SetBusy(false);
                     _refusal = null;
                     RenderConnection();
                     if (found.Count > 0)
                     {
                         // The user decides here, before anything is sent.
-                        ShowMatches(found);
+                        ShowMatches(found, package?["architecture"]?.ToString(), package?["installExperience"]?.ToString());
                         return;
                     }
                     o.IfExists = "Fail";   // nothing with this name: create (and stop if one appears meanwhile)

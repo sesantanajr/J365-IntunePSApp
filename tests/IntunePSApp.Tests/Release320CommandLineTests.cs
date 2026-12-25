@@ -54,6 +54,31 @@ public class Release320CommandLineTests
         Assert.Equal(args[0], CommandLine.Command(CommandLine.Normalize(args)));
     }
 
+    [Theory]
+    [InlineData("--group", "--batch", "7zip.7zip", "--publish", "--assign", "required", "--group", Pilot, "--group", Excluded)]
+    [InlineData("--out", "--build", "app.msi", "--output", "C:\\A", "--out", "C:\\B")]   // the same option under two names
+    [InlineData("--company", "--batch", "7zip.7zip", "--company", "Contoso", "--COMPANY=Fabrikam")]
+    public void An_option_given_twice_is_refused_instead_of_keeping_one_of_its_values(string option, params string[] args) => Lang.With("en", () =>
+        Assert.Equal(Loc.T("Cli_OptionTwice", option), Problem(args)));
+
+    [Fact]
+    public void A_mistyped_command_stops_with_the_right_one_instead_of_opening_the_window() => Lang.With("en", () =>
+    {
+        // In a scheduled task or a pipeline the window opened and nothing was packaged, without an error.
+        Assert.Equal(Loc.T("Cli_UnknownOptionSimilar", "--bacth", "--batch"), Problem("--bacth", "7zip.7zip", "--publish"));
+        Assert.Equal(Loc.T("Cli_UnknownOptionSimilar", "--update-package", "--update-packages"), Problem("--update-package", "all"));
+        Assert.Equal(Loc.T("Cli_UnknownOption", "--silent-mode"), Problem("app.msi", "--silent-mode"));
+        Assert.Equal(Loc.T("Cli_UnknownOptionSimilar", "-batch", "--batch"), Problem("-batch", "7zip.7zip"));
+        // The command itself was forgotten: its options have nobody to tell.
+        Assert.Equal(Loc.T("Cli_NeedsCommand", "--publish"), Problem("7zip.7zip", "--publish"));
+        // What opens the window keeps opening it.
+        Assert.Null(Problem());
+        Assert.Null(Problem("C:\\Apps\\project.json"));
+        Assert.Null(Problem("C:\\Apps\\project.json", "--no-update", "--lang", "en", "--theme", "Dark"));
+        Assert.Null(Problem("--updated", "3.1.0", "--no-setup"));
+        Assert.Null(Problem("--snapshot", "C:\\Out", "--snapshot-size", "1440x900", "--snapshot-search", "7-Zip"));
+    });
+
     [Fact]
     public void The_window_opens_with_its_own_options_and_never_stops_at_one()
     {
@@ -162,7 +187,63 @@ public class Release320CommandLineTests
         Assert.NotNull(Batch("--assign", "available", "--exclude-group", "interns").Problem);
     }
 
+    [Fact]
+    public void An_option_that_only_means_something_with_another_one_asks_for_it() => Lang.With("en", () =>
+    {
+        // The filter was forgotten: "every device but those of the filter" became every device.
+        Assert.Equal(Loc.T("Cli_FilterModeAlone"), Batch("--assign", "required", "--filter-mode", "exclude").Problem);
+        Assert.Null(Batch("--assign", "required", "--filter-mode", "exclude", "--filter", Pilot).Problem);
+        // The app of the tenant would be updated, and nothing superseded.
+        Assert.Equal(Loc.T("Cli_SupersedenceAlone"), Batch("--supersedence", "Replace").Problem);
+        Assert.Equal(Loc.T("Cli_SupersedenceAlone"), Batch("--supersedence", "Replace", "--if-exists", "CreateNew").Problem);
+        Assert.Null(Batch("--supersedence", "Replace", "--if-exists", "Supersede").Problem);
+    });
+
+    [Fact]
+    public void The_command_line_over_a_kit_says_the_filter_and_how_it_is_used()
+    {
+        using var tmp = new TempFolder();
+        (BatchOptions O, string Problem) Over(params string[] args)
+        {
+            var o = new BatchOptions();
+            o.Apply(Kit(tmp, $"\"AssignIntent\": \"required\", \"FilterId\": \"{Pilot}\", \"FilterMode\": \"exclude\", \"IfExists\": \"Supersede\""));
+            return (o, CommandLine.Apply(o, CommandLine.Normalize(new[] { "--batch", "@kit.json" }.Concat(args))));
+        }
+        Assert.Equal((Pilot, "exclude"), (Over().O.FilterId, Over().O.FilterMode));
+        // The mode was of the filter of the kit: another filter is, as documented, of the devices that get the app.
+        var other = Over("--filter", Excluded);
+        Assert.Null(other.Problem);
+        Assert.Equal((Excluded, "include"), (other.O.FilterId, other.O.FilterMode));
+        // The filter, or the supersedence, may be the one of the kit.
+        var mode = Over("--filter-mode", "include", "--supersedence", "Replace");
+        Assert.Null(mode.Problem);
+        Assert.Equal((Pilot, "include", "Replace"), (mode.O.FilterId, mode.O.FilterMode, mode.O.SupersedenceType));
+    }
+
     // ------------------------------------------------------------------ kits
+
+    [Theory]
+    [InlineData("ExcludeGroup", "ExcludeGroupId")]
+    [InlineData("Group", "GroupId")]
+    [InlineData("Deadline", null)]
+    public void A_field_a_kit_does_not_have_is_refused_with_its_name(string field, string similar) => Lang.With("en", () =>
+    {
+        // The excluded group went unread, and its people received the application.
+        using var tmp = new TempFolder();
+        var ex = Assert.Throws<InvalidDataException>(() => Kit(tmp, $"\"AssignIntent\": \"required\", \"{field}\": \"{Excluded}\""));
+        Assert.Equal(similar == null ? Loc.T("Batch_KitUnknown", field) : Loc.T("Batch_KitUnknownSimilar", field, similar), ex.Message);
+    });
+
+    [Fact]
+    public void A_kit_of_any_version_and_a_note_left_in_it_are_read()
+    {
+        using var tmp = new TempFolder();
+        var kit = Kit(tmp, $"\"schema\": 1, \"assignintent\": \"required\", \"GROUPID\": \"{Pilot}\", \"$schema\": \"kit\", \"_note\": \"asked by IT\" // and a comment\n");
+        Assert.Equal(("required", Pilot), (kit.AssignIntent, kit.GroupId));
+        string saved = Path.Combine(tmp.Path, "saved.j365batch.json");
+        BatchPackager.SaveManifest(saved, new[] { new BatchItem(new CatalogApp { Id = "7zip.7zip", Name = "7-Zip" }, null) }, new BatchOptions { UpdateOnly = true, FilterId = Pilot, AutoUpdate = true, MaxInstallMinutes = 90, MinimumFreeDiskMB = 10 });
+        Assert.Equal(90, BatchPackager.LoadManifest(saved).MaxInstallMinutes);
+    }
 
     private static BatchManifest Kit(TempFolder tmp, string fields)
         => BatchPackager.LoadManifest(tmp.File("kit.j365batch.json", "{ \"Apps\": [\"7zip.7zip\"], \"Publish\": true, " + fields + " }"));
@@ -253,6 +334,21 @@ public class Release320CommandLineTests
         Assert.Equal(Pilot, IntuneAppStatus.AppIdOf(" " + Pilot.ToUpperInvariant() + " "));
         Assert.Null(Problem("--status", package, "--out", "status.json"));
     }
+
+    [Fact]
+    public void Status_says_which_devices_an_assignment_reaches_and_when() => Lang.With("en", () =>
+    {
+        static string Label(string json) => IntuneAppStatus.AssignmentLabel(System.Text.Json.Nodes.JsonNode.Parse(json));
+        const string Everyone = "\"@odata.type\": \"#microsoft.graph.allLicensedUsersAssignmentTarget\"";
+        Assert.Equal("Required for all users", Label("{ \"intent\": \"required\", \"target\": { " + Everyone + ", \"deviceAndAppManagementAssignmentFilterType\": \"none\" }, \"settings\": { \"installTimeSettings\": null } }"));
+        // Shown without its filter, an assignment to the devices of a pilot read as one to everybody.
+        Assert.Equal("Required for all users · only the devices of the filter " + Pilot + " · from 2026-12-28 08:00 · installed by 2026-12-31 18:30 (time of each device)",
+            Label("{ \"intent\": \"required\", \"target\": { " + Everyone + ", \"deviceAndAppManagementAssignmentFilterId\": \"" + Pilot + "\", \"deviceAndAppManagementAssignmentFilterType\": \"include\" }, "
+                + "\"settings\": { \"installTimeSettings\": { \"useLocalTime\": true, \"startDateTime\": \"2026-12-28T08:00:00Z\", \"deadlineDateTime\": \"2026-12-31T18:30:00Z\" } } }"));
+        Assert.Equal("Available for all users · every device but those of the filter " + Pilot + " · from 2026-12-28 08:00 (UTC) · replaces the earlier version by itself",
+            Label("{ \"intent\": \"available\", \"target\": { " + Everyone + ", \"deviceAndAppManagementAssignmentFilterId\": \"" + Pilot + "\", \"deviceAndAppManagementAssignmentFilterType\": \"exclude\" }, "
+                + "\"settings\": { \"installTimeSettings\": { \"useLocalTime\": false, \"startDateTime\": \"2026-12-28T08:00:00Z\" }, \"autoUpdateSettings\": { \"autoUpdateSupersededAppsState\": \"enabled\" } } }"));
+    });
 
     [Fact]
     public void Status_is_a_report_a_pipeline_can_read()

@@ -127,20 +127,25 @@ namespace J365.IntunePSApp.Core
             return i >= 0 && i + 1 < args.Length && !IsOption(args[i + 1]) ? args[i + 1] : null;
         }
 
-        /// <summary>What is wrong with a command, in the language of the interface; null when it can run (or when there is no command).</summary>
+        /// <summary>What is wrong with a command line, in the language of the interface; null when it can run, or opens the window.</summary>
         public static string Problem(string[] args)
         {
-            if (Command(args) is not string command || Is(command, "--help") || Is(command, "-h") || Is(command, "/?")) return null;
+            args ??= None;
+            if (Command(args) is not string command) return ProblemWithoutCommand(args);
+            if (Is(command, "--help") || Is(command, "-h") || Is(command, "/?")) return null;
             // The toasts of Intune follow the mode since 3.0: a script that still chooses them is told, not silently ignored.
             if (Has(args, "--notifications")) return T("Cli_NotificationsRemoved");
+            var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < args.Length; i++)
             {
                 string arg = args[i];
                 bool isCommand = Is(arg, command);
                 if (!isCommand && !IsOption(arg)) return T("Cli_ExtraArgument", arg);
-                if (!isCommand && !Exists(arg)) return Similar(arg, command) is string similar ? T("Cli_UnknownOptionSimilar", arg, similar) : T("Cli_UnknownOption", arg);
+                if (!isCommand && !Exists(arg)) return Unknown(arg, Commands[command]);
                 if (!isCommand && !Commands[command].Concat(Global).Contains(arg, StringComparer.OrdinalIgnoreCase)) return T("Cli_OptionNotUsed", arg, command);
                 if (Flags.Contains(arg)) continue;
+                // Only one of the values would be used: two groups, and one of them without the application.
+                if (!given.Add(arg)) return T("Cli_OptionTwice", arg);
                 bool hasValue = i + 1 < args.Length && !IsOption(args[i + 1]) && args[i + 1].Trim().Length > 0;
                 if (hasValue) i++;
                 else if (!isCommand) return T("Cli_OptionNeedsValue", arg);   // a command without its value shows how it is used
@@ -148,9 +153,26 @@ namespace J365.IntunePSApp.Core
             return null;
         }
 
-        /// <summary>The option of the command a mistyped one is closest to; null when none is close.</summary>
-        private static string Similar(string option, string command)
-            => Commands[command].Select(o => (o, d: Distance(option.ToLowerInvariant(), o))).Where(x => x.d <= 2).OrderBy(x => x.d).Select(x => x.o).FirstOrDefault();
+        /// <summary>
+        /// Arguments without a command open the window, with a file or not. A command with a typing mistake is none: the window
+        /// would open in a pipeline or in a scheduled task, where nobody sees it, and nothing would be done.
+        /// </summary>
+        private static string ProblemWithoutCommand(string[] args)
+        {
+            foreach (string arg in args.Where(a => a.StartsWith('-') && !Global.Contains(a, StringComparer.OrdinalIgnoreCase)))
+            {
+                if (arg.StartsWith("--snapshot", StringComparison.OrdinalIgnoreCase)) continue;   // the captures of the documents
+                return Exists(arg) ? T("Cli_NeedsCommand", arg) : Unknown(arg, Commands.Keys.Concat(Global));
+            }
+            return null;
+        }
+
+        private static string Unknown(string arg, IEnumerable<string> options)
+            => Similar(arg, options) is string similar ? T("Cli_UnknownOptionSimilar", arg, similar) : T("Cli_UnknownOption", arg);
+
+        /// <summary>The name a mistyped one is closest to; null when none is close.</summary>
+        internal static string Similar(string typed, IEnumerable<string> names)
+            => names.Select(n => (n, d: Distance(typed.ToLowerInvariant(), n.ToLowerInvariant()))).Where(x => x.d <= 2).OrderBy(x => x.d).Select(x => x.n).FirstOrDefault();
 
         private static int Distance(string a, string b)
         {
@@ -217,6 +239,7 @@ namespace J365.IntunePSApp.Core
                 ?? Choose(args, "--assign-to", v => o.AssignTo = v, Targets)
                 ?? Choose(args, "--filter-mode", v => o.FilterMode = v, FilterModes);
             if (problem != null) return problem;
+            if (Has(args, "--supersedence") && o.IfExists != "Supersede") return T("Cli_SupersedenceAlone");
             if (Value(args, "--group") is string group)
             {
                 if (!IntunePublisher.IsGuid(group)) return T("Publish_InvalidGroup");
@@ -231,7 +254,12 @@ namespace J365.IntunePSApp.Core
             if (Value(args, "--available-time") is string from) o.AvailableTime = from;
             if (Value(args, "--deadline") is string deadline) o.DeadlineTime = deadline;
             if (Has(args, "--utc")) o.UtcTime = true;
-            if (Value(args, "--filter") is string filter) o.FilterId = filter;
+            if (Value(args, "--filter") is string filter)
+            {
+                o.FilterId = filter;
+                if (!Has(args, "--filter-mode")) o.FilterMode = FilterModes[0];   // that of a kit was for its own filter
+            }
+            if (Has(args, "--filter-mode") && string.IsNullOrWhiteSpace(o.FilterId)) return T("Cli_FilterModeAlone");
             if (Has(args, "--auto-update")) o.AutoUpdate = true;
             return IntunePublisher.CheckAssignment(o.PublishOptions(certificate: false)) is string wrong ? T(wrong) : null;
         }

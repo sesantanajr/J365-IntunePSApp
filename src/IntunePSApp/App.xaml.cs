@@ -43,12 +43,13 @@ namespace J365.IntunePSApp
             _ = AppUpdater.CleanupAsync();
             InstallService.RefreshRegistration();
 
-            // A command runs without opening the main window.
-            if (CommandLine.Command(Args) is string command)
+            // A command runs without opening the main window; so does a mistyped one, which only says what is wrong.
+            string command = CommandLine.Command(Args);
+            if (command != null || CommandLine.Problem(Args) != null)
             {
                 // Keep the application alive while dialogs of --install/--uninstall are open.
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                int code = RunCli(command.ToLowerInvariant());
+                int code = RunCli(command?.ToLowerInvariant());
                 Shutdown(code);
                 return;
             }
@@ -155,7 +156,14 @@ namespace J365.IntunePSApp
             NativeMethods.AttachConsole(-1);
             try
             {
-                if (CommandLine.Problem(Args) is string problem) { Console.WriteLine(problem); return 2; }
+                if (CommandLine.Problem(Args) is string problem)
+                {
+                    Log.Error(problem);
+                    Console.WriteLine(problem);
+                    // From a shortcut with a mistyped option there is no console to read it in: the person who opened it is told.
+                    if (command == null && Environment.UserInteractive && Console.OpenStandardOutput() == Stream.Null) Ui.Warn(problem);
+                    return 2;
+                }
                 switch (command)
                 {
                     case "--help": case "-h": case "/?": Console.WriteLine(); Console.WriteLine(T("Cli_Help", AppInfo.Name, AppInfo.Version)); return 0;
@@ -316,7 +324,8 @@ namespace J365.IntunePSApp
             string kitCandidate = rawArg.StartsWith("@", StringComparison.Ordinal) ? rawArg.Substring(1).Trim() : rawArg;
             if (!string.IsNullOrEmpty(kitCandidate) && kitCandidate.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && File.Exists(kitCandidate))
             {
-                manifest = BatchPackager.LoadManifest(kitCandidate);
+                try { manifest = BatchPackager.LoadManifest(kitCandidate); }
+                catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException or IOException or UnauthorizedAccessException) { Console.WriteLine(ex.Message); return 2; }
                 ids = manifest.Apps.ToArray();
             }
             else

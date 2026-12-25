@@ -227,10 +227,10 @@ namespace J365.IntunePSApp
                     Views.PublishDialog Publish()
                     {
                         var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, name, name, version);
-                        publish.ShowSampleMatches(new System.Collections.Generic.List<(string Id, string Name, string Version, bool SameMark)>
+                        publish.ShowSampleMatches(new System.Collections.Generic.List<RelatedApp>
                         {
-                            ("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, true),
-                            ("5a9c3e1f-2b4d-4c6e-8f1a-3b5d7e9f1a2c", name, EarlierVersion(earlier), true)
+                            new RelatedApp("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, SameMark: true),
+                            new RelatedApp("5a9c3e1f-2b4d-4c6e-8f1a-3b5d7e9f1a2c", name, EarlierVersion(earlier), SameMark: true)
                         });
                         return publish;
                     }

@@ -200,7 +200,7 @@ namespace J365.IntunePSApp.Core
             return all;
         }
 
-        /// <summary>"Required for all users", "Available for group 1a2b...".</summary>
+        /// <summary>"Required for all users", "Available for group 1a2b...", with the filter, the times and the automatic update it has.</summary>
         internal static string AssignmentLabel(JsonNode a)
         {
             string intent = Text(a?["intent"]);
@@ -218,8 +218,24 @@ namespace J365.IntunePSApp.Core
                 "uninstall" => T("AppStatus_IntentUninstall"),
                 _ => intent
             };
-            return T("AppStatus_Assignment", what, who);
+            var parts = new List<string> { T("AppStatus_Assignment", what, who) };
+            string filter = Text(target?["deviceAndAppManagementAssignmentFilterId"]);
+            string mode = Text(target?["deviceAndAppManagementAssignmentFilterType"]).ToLowerInvariant();
+            if (filter.Length > 0 && mode is "include" or "exclude") parts.Add(T(mode == "include" ? "AppStatus_FilterInclude" : "AppStatus_FilterExclude", filter));
+            var settings = a?["settings"] as JsonObject;
+            var times = settings?["installTimeSettings"] as JsonObject;
+            var when = new List<string>();
+            if (Time(times?["startDateTime"]) is string from) when.Add(T("AppStatus_From", from));
+            if (Time(times?["deadlineDateTime"]) is string deadline) when.Add(T("AppStatus_Deadline", deadline));
+            if (when.Count > 0) parts.Add(string.Join(" · ", when) + " (" + (Text(times["useLocalTime"]).Equals("true", StringComparison.OrdinalIgnoreCase) ? T("AppStatus_DeviceTime") : "UTC") + ")");
+            if (Text((settings?["autoUpdateSettings"] as JsonObject)?["autoUpdateSupersededAppsState"]).Equals("enabled", StringComparison.OrdinalIgnoreCase)) parts.Add(T("AppStatus_AutoUpdate"));
+            return string.Join(" · ", parts);
         }
+
+        /// <summary>The hour as it was typed in the assignment: Intune keeps it with a Z also when it is the hour of each device.</summary>
+        private static string Time(JsonNode value)
+            => DateTimeOffset.TryParse(Text(value), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t)
+                ? t.UtcDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null;
 
         private static string ResolveGroupLabel(string groupId)
         {

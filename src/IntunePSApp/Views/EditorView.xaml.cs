@@ -1959,7 +1959,7 @@ namespace J365.IntunePSApp.Views
         /// <summary>A text field of Intune\intune-app.json (displayName, appVersion...), or null.</summary>
         private static string IntuneMetadata(string intuneFolder, string field)
         {
-            try { return System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(intuneFolder, PackageLayout.MetadataFile)))?[field]?.GetValue<string>(); }
+            try { return PackageLayout.ReadMetadata(intuneFolder)?[field]?.GetValue<string>(); }
             catch { return null; }
         }
 

@@ -363,6 +363,39 @@ namespace J365.IntunePSApp.Core
         public string TenantName { get; init; } = "";
     }
 
+    /// <summary>A Win32 app of the tenant that may be an earlier version of a package.</summary>
+    /// <param name="Architectures">The devices it is offered to ("x64,x86"); empty when the app does not say it.</param>
+    /// <param name="Account">system or user: who it is installed for.</param>
+    public sealed record RelatedApp(string Id, string Name, string Version, bool SameMark = false, string Architectures = "", string Account = "")
+    {
+        /// <summary>
+        /// The app is for the devices and the kind of user a package is for (<paramref name="architecture"/> and
+        /// <paramref name="account"/> as in its intune-app.json), by the rule of Publish-ToIntune.ps1: the x64 and the ARM64
+        /// packages of a product have the same name and the same mark, and one never takes the place of the other. What the app
+        /// or the package does not say is no difference.
+        /// </summary>
+        public bool IsFor(string architecture, string account)
+        {
+            if (!string.IsNullOrEmpty(Account) && !string.IsNullOrEmpty(account) && !Account.Equals(account, StringComparison.OrdinalIgnoreCase)) return false;
+            string[] theirs = Architectures.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (theirs.Length == 0 || theirs.Contains("neutral") || string.IsNullOrEmpty(architecture)) return true;
+            // An app for x64 devices can also be offered to ARM64 ones: an ARM64 package would leave the first without it.
+            if (architecture == "arm64") return theirs.All(a => a == "arm64");
+            return theirs.Any(a => architecture == "x64x86" ? a is "x64" or "x86" : a == architecture);
+        }
+
+        /// <summary>What the app is for, to read: "ARM64 · whole computer".</summary>
+        public string Target => string.Join(" · ", new[]
+        {
+            string.Join(" + ", Architectures.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(a => a == "arm64" ? "ARM64" : a)),
+            Account == "system" ? T("Publish_ForComputer") : Account == "user" ? T("Publish_ForUser") : ""
+        }.Where(t => t.Length > 0));
+
+        /// <summary>The devices of an app of Microsoft Graph: apps made by hand may have them in the older property.</summary>
+        internal static string ArchitecturesOf(JsonNode app)
+            => new[] { "allowedArchitectures", "applicableArchitectures" }.Select(p => app?[p]?.ToString() ?? "").FirstOrDefault(v => v.Length > 0 && v != "none") ?? "";
+    }
+
     /// <summary>
     /// The connection to Microsoft Intune: the app registration of the tenant (created automatically or typed by hand) and
     /// the session of the signed-in user. The refresh token is kept encrypted for the Windows user (DPAPI), so publishing
@@ -1215,15 +1248,15 @@ namespace J365.IntunePSApp.Core
         /// "7-Zip 25.01"), and apps of any name whose notes carry the same package mark (<paramref name="markNote"/>): the
         /// earlier versions this package can update, so a new version does not become a second app of the same product.
         /// </summary>
-        public static async Task<List<(string Id, string Name, string Version, bool SameMark)>> FindRelatedAppsAsync(string appName, CancellationToken ct, string markNote = null)
+        public static async Task<List<RelatedApp>> FindRelatedAppsAsync(string appName, CancellationToken ct, string markNote = null)
         {
             var t = await RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
             var g = Client(t);
-            var result = new List<(string Id, string Name, string Version, bool SameMark)>();
+            var result = new List<RelatedApp>();
             string name = (appName ?? "").Trim();
             if (name.Length == 0) return result;
             // Use OData type-cast with $select first (~90% smaller Graph responses), falling back to isof() on older/mock endpoints.
-            string path = "/beta/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=id,displayName,displayVersion,notes&$top=999";
+            string path = "/beta/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=id,displayName,displayVersion,notes,allowedArchitectures,applicableArchitectures,installExperience&$top=999";
             bool usedFallback = false;
             for (int page = 0; path != null && page < 100; page++)
             {
@@ -1241,7 +1274,8 @@ namespace J365.IntunePSApp.Core
                     string dn = a?["displayName"]?.GetValue<string>() ?? "";
                     bool sameMark = HasMarkNote(a?["notes"]?.GetValue<string>(), markNote);
                     if (IsRelatedName(dn, name) || sameMark)
-                        result.Add((a?["id"]?.GetValue<string>() ?? "", dn, a?["displayVersion"]?.GetValue<string>() ?? "", sameMark));
+                        result.Add(new RelatedApp(a?["id"]?.GetValue<string>() ?? "", dn, a?["displayVersion"]?.GetValue<string>() ?? "", sameMark,
+                            RelatedApp.ArchitecturesOf(a), a?["installExperience"]?["runAsAccount"]?.ToString() ?? ""));
                 }
                 string next = data?["@odata.nextLink"]?.GetValue<string>();
                 path = next != null && next.StartsWith(EntraAuth.GraphUrl, StringComparison.OrdinalIgnoreCase) ? next.Substring(EntraAuth.GraphUrl.Length) : null;
