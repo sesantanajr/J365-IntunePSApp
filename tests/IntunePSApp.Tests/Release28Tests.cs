@@ -118,12 +118,21 @@ internal sealed class IntuneGraphMock : IDisposable
 
     private static string Error(string code, string message) => new JsonObject { ["error"] = new JsonObject { ["code"] = code, ["message"] = message } }.ToJsonString();
 
+    private static string Length(Stream content)
+    {
+        var part = new byte[1 << 16];
+        long length = 0;
+        for (int read; (read = content.Read(part, 0, part.Length)) > 0;) length += read;
+        return length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private void Handle(HttpListenerContext ctx)
     {
         var req = ctx.Request;
         string path = Uri.UnescapeDataString(req.Url.AbsolutePath);
         string query = Uri.UnescapeDataString(req.Url.Query);
-        string body = new StreamReader(req.InputStream, Encoding.UTF8).ReadToEnd();
+        // The blocks of a package are only counted: the content of a large one would fill the memory of the tests.
+        string body = path.StartsWith("/blob/") && query.Contains("comp=block&") ? Length(req.InputStream) : new StreamReader(req.InputStream, Encoding.UTF8).ReadToEnd();
         int before;
         lock (Calls)
         {
@@ -361,7 +370,7 @@ public class Release28Tests
         + "<ProfileIdentifier>ProfileVersion1</ProfileIdentifier><FileDigest>ZGlnZXN0</FileDigest><FileDigestAlgorithm>SHA256</FileDigestAlgorithm></EncryptionInfo></ApplicationInfo>";
 
     /// <summary>The Intune folder of a package "Contoso Tool 2.0.0", with its .intunewin, detection, intune-app.json and the current script.</summary>
-    internal static string Package(TempFolder tmp, string notes = "Packaged with J365 IntunePSApp", int contentBytes = 3000)
+    internal static string Package(TempFolder tmp, string notes = "Packaged with J365 IntunePSApp", long contentBytes = 3000)
     {
         string intune = Path.Combine(tmp.Path, PackageLayout.IntuneDir);
         Directory.CreateDirectory(intune);
@@ -369,7 +378,8 @@ public class Release28Tests
         {
             using (var w = new StreamWriter(zip.CreateEntry("IntuneWinPackage/Metadata/Detection.xml").Open(), new UTF8Encoding(false))) w.Write(DetectionXml);
             using var content = zip.CreateEntry("IntuneWinPackage/Contents/IntunePackage.intunewin", CompressionLevel.Fastest).Open();
-            content.Write(new byte[contentBytes], 0, contentBytes);
+            var zeros = new byte[1 << 20];
+            for (long left = contentBytes; left > 0; left -= zeros.Length) content.Write(zeros, 0, (int)Math.Min(left, zeros.Length));
         }
         File.WriteAllText(Path.Combine(intune, "Detection_Contoso_Tool.ps1"), "Write-Output 'Detected'", new UTF8Encoding(false));
         var meta = new JsonObject

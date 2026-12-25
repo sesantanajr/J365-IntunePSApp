@@ -28,7 +28,7 @@
   <img alt="PSAppDeployToolkit 4" src="https://img.shields.io/badge/PSADT-v4-D99B26?style=flat-square">
 </p>
 
-<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.2.0: 17.500+ Apps, 338 Apps Curados, 23 Ações, 1.274 Testes, ~70 MB Portátil" width="100%"></p>
+<p align="center"><img src="docs/assets/metrics-pt-BR.svg" alt="Métricas do J365 IntunePSApp v3.2.0: 17.500+ Apps, 338 Apps Curados, 23 Ações, 1.276 Testes, ~70 MB Portátil" width="100%"></p>
 
 ---
 
@@ -259,7 +259,7 @@ A 3.2.0 é a maior atualização até agora. Metade dela é alcance novo; a outr
 - **Pacotes que só atualizam:** *Instalar só onde o app já existe* leva uma regra de requisito no pacote, e a atualização pode ser atribuída a todos os dispositivos: o Intune responde *Não aplicável* onde o aplicativo não existe.
 - **Atribuição completa:** início, prazo (na hora de cada dispositivo ou em UTC), filtro de atribuição, grupo excluído e atualização automática de quem instalou a versão anterior pelo Portal da Empresa, além do tempo que o Intune dá à instalação (até 1440 minutos) e do espaço livre em disco que ele exige.
 - **Uma só ordem de versões:** um aplicativo que se registra como `1.2.3 (64-bit)` ou `5.0 (Build 1234)` não é mais relatado como não detectado (`0x87D1041C`), e um nome que carrega a versão (`HeavyLoad V4.0`) encontra a próxima.
-- **Publicação que faz o que diz:** substituir não sobrescreve mais o app anterior no Windows PowerShell 5.1, um destino escrito errado não chega mais a *todos os usuários* e uma queda da rede depois do envio não joga mais o envio fora.
+- **Publicação que faz o que diz:** um pacote com mais de 2 GB é enviado inteiro (parava depois do primeiro bloco), substituir não sobrescreve mais o app anterior no Windows PowerShell 5.1, um destino escrito errado não chega mais a *todos os usuários* e uma queda da rede depois do envio não joga mais o envio fora.
 - **O que você mudou no Intune fica:** atualizar um app mantém o nome, a descrição, os códigos de retorno e os requisitos que alguém alterou no centro de administração, e diz quais. O pacote x64 nunca toma o lugar do app ARM64, nem um pacote o lugar de um app em outro tenant.
 - **Ações prontas que preservam o resultado do instalador:** o código de saída dele e o reinício que ele pediu chegam ao Intune, um `return` em uma ação PowerShell encerra só aquele script, e *excluir* recusa unidades, pastas do Windows, perfis e chaves como `HKLM\SOFTWARE`.
 - **Uma linha de comando que recusa o que não conhece**, o que está repetido e o que não teria efeito, em vez de ignorar, com `--status` (dispositivos, falhas e o significado de cada código, em JSON) e uma ajuda com uma opção por linha.
@@ -324,7 +324,7 @@ Mais no [capítulo 4 da Wiki](https://github.com/sesantanajr/J365-IntunePSApp/wi
 
 ## Evolução com qualidade
 
-Cada release passa por **1.274 testes automatizados** no Windows: os scripts gerados rodam no Windows PowerShell 5.1 (instalação, remoção, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, regra de requisito, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas), uma só ordem de versões vale para o aplicativo, o pacote e o banco de dados, downloads são interrompidos de propósito, o `Publish-ToIntune.ps1` roda de ponta a ponta contra um Microsoft Graph simulado, as telas de verdade são abertas em uma área de trabalho que ninguém vê, e são conferidos o lote, os kits `.j365batch.json`, as 338 entradas curadas, os dois idiomas e os links desta documentação. O **CodeQL** analisa cada pull request, e todas as telas são renderizadas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
+Cada release passa por **1.276 testes automatizados** no Windows: os scripts gerados rodam no Windows PowerShell 5.1 (instalação, remoção, detecção incluindo `RegistryAndFile` e resgate de `DisplayVersion` vazio, regra de requisito, códigos de retorno personalizados, transformações `.mst`, as 23 ações prontas), uma só ordem de versões vale para o aplicativo, o pacote e o banco de dados, downloads são interrompidos de propósito, o `Publish-ToIntune.ps1` roda de ponta a ponta contra um Microsoft Graph simulado, as telas de verdade são abertas em uma área de trabalho que ninguém vê, e são conferidos o lote, os kits `.j365batch.json`, as 338 entradas curadas, os dois idiomas e os links desta documentação. O **CodeQL** analisa cada pull request, e todas as telas são renderizadas nos dois idiomas e temas. Veja a [revisão de qualidade](docs/QUALITY.md).
 
 Projetos antigos continuam legíveis. Atualizar o editor não altera automaticamente aplicativos já publicados no tenant. **Compatibilidade:** editor WPF/.NET 10 para Windows x64. Parâmetros silenciosos, detecção e reinício dependem do instalador — valide sempre com um grupo piloto antes da distribuição ampla.
 

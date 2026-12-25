@@ -78,6 +78,7 @@
 | --- | --- |
 | *A atribuição falhou (...)* / *A substituição de ... não pôde ser criada* | O app está no Intune e completo. Corrija o motivo mostrado (um grupo que não existe, um ID que não é de um filtro) e inclua-a no centro de administração. |
 | *Nada foi publicado: a cadeia de substituição de ... já tem 10 apps* | O Intune mantém no máximo 10 apps em uma cadeia. Exclua no centro de administração as versões que nenhum dispositivo usa mais, ou atualize o app em vez de substituí-lo. |
+| *Não é possível converter o argumento "val2" ... para "Max" para o tipo "System.Int32"* | O pacote tem mais de 2 GB, e as versões anteriores à 3.2.0 paravam o envio depois do primeiro bloco. Atualize o J365 IntunePSApp e publique de novo: o pacote que já foi gerado serve. |
 | *Sua conta precisa de uma função do Intune ativa agora* | Com o Privileged Identity Management, ative a função e tente de novo depois de um minuto: não é preciso conectar outra vez. |
 | *O Intune tem a versão X, mais nova que este pacote* | Publicar colocaria a versão mais antiga no lugar dela em todos os dispositivos da atribuição. Volte só de propósito. |
 | *Gerado, não publicado: o pacote anterior foi publicado em outro tenant* | **Atualizar todos** nunca leva um pacote para um tenant que não seja o dele. Conecte-se a esse tenant e publique por *Meus pacotes*. |

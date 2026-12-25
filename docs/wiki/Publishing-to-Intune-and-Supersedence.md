@@ -94,7 +94,7 @@ The x64 and the ARM64 edition of an application, or the one for the whole comput
 - When Intune does not say whether the app was created or changed, the result says exactly that, and what to look at.
 - The result tells apart *published*, *published without the assignment* and *published without the supersedence*, with the reason and what to do.
 - A role activated with **Privileged Identity Management** after the sign-in counts from the next request: there is no need to sign in again.
-- Large packages travel four blocks at a time, in Windows PowerShell 5.1 too.
+- Large packages travel four blocks at a time, in Windows PowerShell 5.1 too, and those of more than 2 GB arrive whole (earlier versions stopped after the first block).
 
 ---
 

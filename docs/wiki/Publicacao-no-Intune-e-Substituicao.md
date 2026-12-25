@@ -94,7 +94,7 @@ A edição x64 e a ARM64 de um aplicativo, ou a do computador inteiro e a de cad
 - Quando o Intune não diz se o app foi criado ou alterado, o resultado diz exatamente isso, e o que conferir.
 - O resultado separa *publicado*, *publicado sem a atribuição* e *publicado sem a substituição*, com o motivo e o que fazer.
 - Uma função ativada no **Privileged Identity Management** depois do login vale a partir do próximo pedido: não é preciso entrar de novo.
-- Pacotes grandes seguem em quatro blocos por vez, também no Windows PowerShell 5.1.
+- Pacotes grandes seguem em quatro blocos por vez, também no Windows PowerShell 5.1, e os que passam de 2 GB chegam inteiros (as versões anteriores paravam depois do primeiro bloco).
 
 ---
 

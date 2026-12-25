@@ -23,6 +23,7 @@ A **3.2.0** é a maior atualização do aplicativo até agora. Metade dela é co
 
 **Correções na publicação**
 
+- **Um pacote com mais de 2 GB nunca chegava ao Intune** (desde a 2.1.2): o envio parava depois do primeiro bloco. Os pacotes já gerados podem ser publicados com esta versão.
 - **Substituir (*supersedence*) sobrescrevia o app** quando havia só uma versão anterior, no Windows PowerShell 5.1.
 - **`--assign-to group` em minúsculas, `--group` sozinho ou um destino escrito errado em um kit atribuía o aplicativo a todos os usuários.** Valores e campos desconhecidos agora são recusados.
 - **Atualizar um app apagava o que alguém tinha alterado no centro de administração.** Nome, descrição, códigos de retorno, requisitos e outros ajustes feitos lá agora ficam, e a saída diz quais.
@@ -65,6 +66,7 @@ A **3.2.0** é a maior atualização do aplicativo até agora. Metade dela é co
 
 **Fixed in the publication**
 
+- **A package of more than 2 GB never reached Intune** (since 2.1.2): the upload stopped after the first block. Packages already generated can be published with this version.
 - **Supersede overwrote the app** when there was only one earlier version, in Windows PowerShell 5.1.
 - **`--assign-to group` in lower case, `--group` alone or a misspelled target in a kit assigned the application to all users.** Unknown values and fields are now refused.
 - **Updating an app wiped what someone had changed in the admin center.** The name, the description, the return codes, the requirements and other settings changed there now stay, and the output says which.

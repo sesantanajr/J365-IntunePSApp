@@ -78,6 +78,7 @@
 | --- | --- |
 | *The assignment failed (...)* / *The supersedence of ... could not be created* | The app is in Intune and complete. Correct the reason shown (a group that does not exist, an ID that is not of a filter) and add it in the admin center. |
 | *Nothing was published: the supersedence chain of ... already has 10 apps* | Intune keeps at most 10 apps in one chain. Delete in the admin center the versions that no device runs any more, or update the app instead of superseding it. |
+| *Cannot convert argument "val2" ... for "Max" to type "System.Int32"* | The package has more than 2 GB, and the versions before 3.2.0 stopped its upload after the first block. Update J365 IntunePSApp and publish again: the package that is already generated will do. |
 | *An Intune role must be active for your account now* | With Privileged Identity Management, activate the role and try again a minute later: there is no need to connect again. |
 | *Intune has version X, newer than this package* | Publishing would put the older version in its place for every device of the assignment. Go back only on purpose. |
 | *Generated, not published: the earlier package was published in another tenant* | **Update all** never takes a package to a tenant other than its own. Connect to that tenant and publish it from *My packages*. |

@@ -1709,7 +1709,8 @@ try
                     Send-Block $block
                 }
                 $sent += $block.Data.Length
-                $percent = [int]([math]::Floor($sent * 100 / [math]::Max(1, $encryptedSize)))
+                # Both numbers in 64 bits: with a plain 1, PowerShell takes the 32-bit Max, and a package of more than 2 GB does not fit.
+                $percent = [int]([math]::Floor($sent * 100 / [math]::Max([int64]1, $encryptedSize)))
                 if (($percent -gt $lastShown -and $shownClock.ElapsedMilliseconds -ge 1000) -or $sent -ge $encryptedSize)
                 {
                     Write-Host ('  ' + $percent + ' %') -ForegroundColor Gray

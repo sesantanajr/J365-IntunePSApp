@@ -34,6 +34,7 @@ The largest update of the application so far. Half of it is about trust: the ord
 
 **Publication in Microsoft Intune**
 
+- **A package of more than 2 GB never reached Intune** (since 2.1.2): the upload stopped after the first block with *"Value was either too large or too small for an Int32"*, because PowerShell worked out its percentage in 32 bits. A package of that size is now part of the tests.
 - **Supersede overwrote the app** when there was only one earlier version, in Windows PowerShell 5.1. A newer version in Intune is no longer superseded by an older one (going back is asked first), and the same version published again updates its app instead of adding another.
 - **`--assign-to group` in lower case, `--group` alone or a misspelled target in a kit assigned the application to all users.** Unknown values are refused with the choices that exist, and a group alone is the target. A field of a kit that does not exist is refused too, with the closest name: `"ExcludeGroup"` was ignored, and the group received the application.
 - **An update wrote over what someone had changed in the admin center.** The publication compares the app with what the last one from this computer asked for, and keeps what a person changed since: name, description and the other texts, lines added to the notes, return codes, requirements, restart behavior, installation time, ARM64 devices added to an x64 app. The output names what was kept.

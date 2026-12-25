@@ -890,4 +890,22 @@ public class Release320PublishTests
         // Every block arrived, the two refused ones twice.
         Assert.Equal(9, mock.Requests("PUT", "comp=block&").Count);
     }
+
+    /// <summary>The size of a package of more than 2 GB does not fit in 32 bits: its upload stopped after the first block.</summary>
+    [Fact]
+    public void A_package_of_more_than_2_GB_is_uploaded_whole()
+    {
+        const long size = 2L * 1024 * 1024 * 1024 + 7;
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock();
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp, contentBytes: size), mock, "-IfExists Fail");
+
+        Assert.True(exit == 0, output);
+        Assert.True(r.IsPublished, r.Error);
+        Assert.Equal(size, mock.Requests("PUT", "comp=block&").Sum(c => long.Parse(c.Body, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(size, (long)System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(mock.Requests("POST", "/contentVersions/1/files"), c => c.Path.EndsWith("/files", StringComparison.Ordinal)).Body)!["sizeEncrypted"]!);
+        var shown = System.Text.RegularExpressions.Regex.Matches(output, @"(\d+) %").Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        Assert.Equal(shown.Order(), shown);
+        Assert.Equal(100, shown[^1]);
+    }
 }
