@@ -503,6 +503,7 @@ namespace J365.IntunePSApp.Core
             var bp = PlanProgress(s, outRoot, forceNative, progress);
             var sw = Stopwatch.StartNew();
             Log.Step(T("Log_BuildStart", s.AppName, s.AppVersion));
+            RequireSpace(s, outRoot);
             if (ScriptGenerator.Reinstalls(s)) Log.Info(T("Log_ReinstallRound", ScriptGenerator.RoundLabel(s.ReinstallRound)));
             Log.Step(T("Log_CheckingPsadt"));
             bp.Begin("psadt", T("Log_CheckingPsadt"));
@@ -837,6 +838,27 @@ namespace J365.IntunePSApp.Core
                 ("hash", BuildProgress.Seconds(content, 500)),
                 ("finish", 0.3)
             });
+        }
+
+        /// <summary>
+        /// Says before anything is copied that the package does not fit on the disk. It took minutes, twice (IntuneWinAppUtil,
+        /// then the built-in packager), and the whole disk to find out.
+        /// </summary>
+        private static void RequireSpace(PackageSettings s, string outRoot)
+        {
+            long content;
+            try
+            {
+                var inst = new FileInfo(s.InstallerPath);
+                var files = s.IncludeInstallerFolder ? InstallerFolderFiles(inst, outRoot) : new List<string> { inst.FullName };
+                foreach (var f in s.ExtraFiles)
+                    if (File.Exists(f)) files.Add(f);
+                    else if (Directory.Exists(f)) files.AddRange(Directory.GetFiles(f, "*", SearchOption.AllDirectories));
+                content = IntuneWinBuilder.DenseBytes(files);
+            }
+            // A file that cannot be read says so when it is copied.
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return; }
+            DiskSpace.RequireForPackage(AppPaths.Temp, outRoot, content);
         }
 
         private static long ExtraBytes(PackageSettings s) => s.ExtraFiles.Sum(f =>

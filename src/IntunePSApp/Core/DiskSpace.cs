@@ -32,11 +32,29 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>Throws when <paramref name="bytes"/> do not fit in the disk of <paramref name="folder"/>.</summary>
-        public static void Require(string folder, long bytes)
+        public static void Require(string folder, long bytes, string message = "Err_DiskSpace")
         {
-            long? free;
-            try { free = Free(folder); } catch { return; }
-            if (free.HasValue && free.Value < bytes) throw new DiskSpaceException(T("Err_DiskSpace", Path.GetPathRoot(Path.GetFullPath(folder)), Text(bytes), Text(free.Value)));
+            long? free = FreeIn(folder);
+            if (free < bytes) throw new DiskSpaceException(T(message, Path.GetPathRoot(Path.GetFullPath(folder)), Text(bytes), Text(free.Value)));
+        }
+
+        private static long? FreeIn(string folder) { try { return Free(folder); } catch { return null; } }
+
+        /// <summary>
+        /// Throws when a package does not fit while it is made: a copy of its content and the .intunewin go to the folder of the
+        /// packages, the zip of that copy and its encrypted copy to the temporary folder. <paramref name="content"/> is only
+        /// what hardly gets smaller (<see cref="IntuneWinBuilder.DenseBytes"/>), and a compressed copy counts for nine tenths
+        /// of it: a package that would fit is not refused.
+        /// </summary>
+        internal static void RequireForPackage(string temporary, string output, long content)
+        {
+            if (content <= 0) return;
+            long packed = content / 10 * 9;
+            // The same free space is the same disk, whatever the paths say (a share, a mounted folder). The zip is gone when the
+            // .intunewin is written, so one disk holds the copy of the content and two compressed copies at most.
+            bool oneDisk = FreeIn(temporary) == FreeIn(output);
+            Require(temporary, 2 * packed + (oneDisk ? content : 0), "Err_DiskSpacePackage");
+            Require(output, content + packed, "Err_DiskSpacePackage");
         }
 
         /// <summary>True for the errors Windows gives when a disk is full (ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL).</summary>

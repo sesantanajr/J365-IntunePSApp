@@ -58,6 +58,7 @@
   "Err_DownloadStalled": "O download parou de responder.",
   "Err_DownloadCut": "A conexão foi encerrada antes do fim do arquivo ({0} de {1}).",
   "Err_DiskSpace": "Não há espaço suficiente em {0}: são necessários {1} e há {2} livres. Libere espaço ou escolha outra pasta em Configurações.",
+  "Err_DiskSpacePackage": "Não há espaço suficiente em {0} para gerar este pacote: são necessários pelo menos {1} e há {2} livres. Libere espaço ou escolha em Configurações uma pasta de pacotes em outro disco.",
   "Err_WebPage": "{0} respondeu com uma página web em vez do arquivo. Um proxy ou uma página de login desta rede pode estar no caminho.",
   "Err_CatalogEmpty": "O arquivo do banco de dados está vazio ou é inválido.",
   "Err_TemplateStructure": "O template Invoke-AppDeployToolkit.ps1 não tem a estrutura esperada do PSAppDeployToolkit 4.",
