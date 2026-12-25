@@ -1127,8 +1127,10 @@ try
         # A new version of an app already in Intune: update that very app (assignments and history are kept), or create a
         # new app that supersedes it.
         if ($IfExists -eq 'Supersede') { Write-Step 'Looking for the app to supersede...' } else { Write-Step 'Looking for the app to update...' }
-        $current = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + [uri]::EscapeDataString($AppId.Trim()))
-        if (-not $current -or [string]$current.'@odata.type' -ne '#microsoft.graph.win32LobApp') { throw ('The app ' + $AppId + ' was not found in Intune, or it is not a Windows app (Win32).') }
+        $current = $null
+        try { $current = Invoke-Graph -Method 'GET' -Path ('/deviceAppManagement/mobileApps/' + [uri]::EscapeDataString($AppId.Trim())) }
+        catch { if ($_.Exception.Message -notmatch 'answered HTTP 404') { throw } }
+        if (-not $current -or [string]$current.'@odata.type' -ne '#microsoft.graph.win32LobApp') { throw ('The app ' + $AppId.Trim() + ' was not found in Intune, or it is not a Windows app (Win32).') }
         if ($IfExists -eq 'Supersede' -and (Test-Supersedes $current ([string]$app.appVersion)))
         {
             $supersede = $current

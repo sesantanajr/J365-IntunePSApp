@@ -144,14 +144,17 @@ namespace J365.IntunePSApp.Core
     {
         public event PropertyChangedEventHandler PropertyChanged;
 
-        public BatchItem(CatalogApp app, CatalogInstaller installer)
+        public BatchItem(CatalogApp app, CatalogInstaller installer, PackageHistoryItem earlier = null)
         {
             App = app;
             Installer = installer;
+            Earlier = earlier;
         }
 
         public CatalogApp App { get; }
         public CatalogInstaller Installer { get; }
+        /// <summary>The package this one updates (<see cref="PackageUpdater"/>); null for a package made from the choices of the batch.</summary>
+        public PackageHistoryItem Earlier { get; }
         public List<string> Warnings { get; } = new List<string>();
 
         public BatchState State { get; private set; } = BatchState.Waiting;
@@ -176,7 +179,9 @@ namespace J365.IntunePSApp.Core
         /// <summary>The outcome of the publication, when the batch published.</summary>
         public PublishResult Publication { get; internal set; }
 
-        public string Title => $"{App?.Name} {App?.Version}".Trim();
+        /// <summary>The name of the application, as the package being updated writes it.</summary>
+        public string Name => Earlier?.AppName ?? App?.Name;
+        public string Title => (Earlier == null ? $"{Name} {App?.Version}" : $"{Name} {Earlier.PackagedVersion} \u2192 {App?.Version}").Trim();
         public string Initials => App?.Initials ?? "?";
         public string AvatarColor => App?.AvatarColor ?? "#0A5CA8";
         public string InstallerLabel => Installer?.IsStore == true ? T("Batch_StoreInstaller")
@@ -372,6 +377,8 @@ namespace J365.IntunePSApp.Core
                     var next = items[k];
                     if (next.Succeeded || next.State == BatchState.PublishFailed || next.App?.IsStore == true) continue;
                     if (next.Installer == null || !next.Installer.CanDownload) continue;
+                    // Two packages of one application (two names, two architectures of one file): the file on its way serves both.
+                    if (k > 0 && items[k - 1].Installer == next.Installer) return;
                     prefetchedIndex = k;
                     prefetched = DownloadAsync(next, ct);
                     return;
@@ -437,16 +444,16 @@ namespace J365.IntunePSApp.Core
                 CatalogService.Apply(info, item.App, item.Installer, "download");
                 if (byHash) info.CatalogMatch = "hash";
 
-                var s = Settings(info, cfg, o);
+                var s = item.Earlier != null ? PackageUpdater.Settings(item.Earlier, info, cfg) : Settings(info, cfg, o);
                 var v = PackageBuilder.Validate(s);
-                var blockers = Blockers(s, v, item.App);
+                var blockers = item.Earlier != null ? PackageUpdater.Blockers(item.Earlier, s, v, info, item.Installer) : Blockers(s, v, item.App);
                 if (blockers.Count > 0)
                 {
                     Log.Warn(T("Log_BatchSkipped", item.Title, string.Join(" ", blockers)));
                     item.Finish(BatchState.Skipped, string.Join(" ", blockers));
                     return;
                 }
-                item.Warnings.AddRange(Notes(s, v, item.App, item.Installer));
+                item.Warnings.AddRange(item.Earlier != null ? PackageUpdater.Notes(item, s, v, info) : Notes(s, v, item.App, item.Installer));
 
                 item.Update(BatchState.Building, T("Log_CheckingPsadt"), 0);
                 var build = new Progress<BuildProgressInfo>(p => { if (item.State == BatchState.Building) item.Update(BatchState.Building, p.Step, p.Percent); });
@@ -493,9 +500,10 @@ namespace J365.IntunePSApp.Core
                 // The certificate connects by itself in the script; a user session hands over its refresh token.
                 bool certificate = IntuneConnection.UsesCertificate;
                 if (session == null || (!certificate && string.IsNullOrEmpty(session.RefreshToken))) { item.Finish(BatchState.PublishFailed, T("Auth_ErrNotSignedIn")); return; }
-                var po = o.PublishOptions(certificate);
+                var po = PackageUpdater.Publication(item.Earlier, o.PublishOptions(certificate));
+                if (po == null) { item.Finish(BatchState.Warning, T("PkgUpdate_OtherTenant", item.Earlier.Publication.TenantId)); return; }
                 if (IntunePublisher.Check(po) is string problem) { item.Finish(BatchState.PublishFailed, T(problem)); return; }
-                var r = await IntunePublisher.RunInAppAsync(intune, po, certificate ? null : session.RefreshToken, line => post(() => OnPublishLine(item, line)), ct);
+                var r = await PackageUpdater.PublishAsync(po, p => IntunePublisher.RunInAppAsync(intune, p, certificate ? null : session.RefreshToken, line => post(() => OnPublishLine(item, line)), ct));
                 item.Publication = r;
                 PublishTexts.NoteAnswer(r);
                 if (r?.IsPublished == true)
@@ -573,7 +581,7 @@ namespace J365.IntunePSApp.Core
             var sb = new StringBuilder();
             sb.Append(T("Batch_ReportHeader")).Append("\r\n");
             foreach (var i in items ?? Enumerable.Empty<BatchItem>())
-                sb.Append(Cell(i.App?.Name)).Append('\t').Append(Cell(i.App?.Version)).Append('\t').Append(Cell(i.StateLabel)).Append('\t')
+                sb.Append(Cell(i.Name)).Append('\t').Append(Cell(i.App?.Version)).Append('\t').Append(Cell(i.StateLabel)).Append('\t')
                   .Append(Cell(i.PackageFolder)).Append('\t').Append(Cell(i.Message)).Append("\r\n");
             return sb.ToString();
         }
@@ -585,7 +593,7 @@ namespace J365.IntunePSApp.Core
             var sb = new StringBuilder();
             void Line(IEnumerable<string> fields) => sb.Append(string.Join(separator, fields.Select(Csv))).Append("\r\n");
             Line((T("Batch_ReportHeader") ?? "").Split('\t'));
-            foreach (var i in items ?? Enumerable.Empty<BatchItem>()) Line(new[] { i.App?.Name, i.App?.Version, i.StateLabel, i.PackageFolder, i.Message });
+            foreach (var i in items ?? Enumerable.Empty<BatchItem>()) Line(new[] { i.Name, i.App?.Version, i.StateLabel, i.PackageFolder, i.Message });
             return sb.ToString();
         }
 

@@ -82,6 +82,13 @@ namespace J365.IntunePSApp
                     await ShotDialog(win, "02-batch", () => win.ShowSampleStates());
                     win = new Views.BatchWindow(apps) { Width = 1120, Height = 780 };
                     await ShotDialog(win, "02-batch-assignment", () => win.ShowSampleAssignment());
+                    // The same window updating packages already made: one of each application, of an earlier version.
+                    var updates = apps.Select(a => new BatchItem(a, PackageUpdater.PickInstaller(a, "x64", "", "System", ConfigStore.Current), new PackageHistoryItem
+                    {
+                        CatalogId = a.Id, AppName = a.Name, PackagedVersion = EarlierVersion(a.Version), LatestVersion = a.Version, Architecture = "x64"
+                    }));
+                    win = new Views.BatchWindow(updates, null, updating: true) { Width = 1120, Height = 780 };
+                    await ShotDialog(win, "02-update", () => win.ShowSampleStates());
                 }
                 if (App.HasArg("--snapshot-setup"))
                 {

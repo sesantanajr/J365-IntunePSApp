@@ -698,9 +698,7 @@ namespace J365.IntunePSApp.Views
             var main = MainWindow.Current;
             var app = CatalogService.Instance.ById(_s?.CatalogId);
             if (app == null) { main.Toast(T("Ed_UpdateNoCatalog"), "warn"); return; }
-            bool? preferMsi = _s.InstallerType == "MSI" ? true : _s.InstallerType == "EXE" ? false : (bool?)null;
-            string arch = string.IsNullOrEmpty(_s.AppArch) ? ConfigStore.Current.PreferredArch : _s.AppArch;
-            var inst = CatalogService.PickInstaller(app, arch, ConfigStore.Current.PreferredLocale, preferMsi);
+            var inst = PackageUpdater.PickInstaller(app, _s.AppArch, _s.InstallerType, _s.InstallBehavior, ConfigStore.Current);
             if (inst == null) { main.Toast(T("Catalog_PickSupported"), "warn"); return; }
             string file = await CatalogView.DownloadWithBusyAsync(app, inst);
             if (file == null) return;

@@ -1,0 +1,336 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using J365.IntunePSApp.Core;
+using J365.IntunePSApp.Views;
+using Xunit;
+using static J365.IntunePSApp.Localization.Loc;
+
+namespace J365.IntunePSApp.Tests;
+
+/// <summary>3.2.0: the packages that have a newer version in the database are updated together, each from its own project.</summary>
+[Collection("Environment")]
+public class Release320UpdateTests
+{
+    private const string Tenant = "11111111-2222-3333-4444-555555555555", OtherTenant = "66666666-7777-8888-9999-000000000000";
+    private const string AppId = "aaaaaaaa-1111-4111-8111-000000000001";
+
+    private static CatalogInstaller Setup(string type = "exe", string arch = "x64", string scope = "machine", string registers = "Contoso App 2.0") => new CatalogInstaller
+    {
+        Type = type, Arch = arch, Scope = scope, Silent = "/S", Sha256 = new string('0', 64),
+        Url = $"https://example.invalid/{arch}-{scope}/ContosoApp.{(type is "msi" or "wix" ? "msi" : "exe")}",
+        Arp = new List<ArpEntry> { new ArpEntry { DisplayName = registers, DisplayVersion = "2.0" } }
+    };
+
+    private static CatalogApp App(params CatalogInstaller[] installers)
+        => new CatalogApp { Id = "Contoso.App", Name = "Contoso App", Publisher = "Contoso", Version = "2.0", NameLower = "contoso app", Installers = installers.ToList() };
+
+    /// <summary>A package of version 1.0 made before, as "My packages" lists it.</summary>
+    private static PackageHistoryItem Package(TempFolder tmp, Action<PackageSettings> change = null, string folder = "Contoso_App_1.0", PublishResult published = null)
+    {
+        var s = new PackageSettings
+        {
+            AppName = "Contoso App", AppVersion = "1.0", CatalogId = "Contoso.App", CatalogVersion = "1.0", AppArch = "x64", InstallerType = "EXE", InstallArgs = "/S /NOICONS",
+            UninstallPattern = "Contoso App*", DetectionNamePattern = "Contoso App*", DetectionMethod = "Registry", InstallBehavior = "System"
+        };
+        change?.Invoke(s);
+        tmp.File(Path.Combine(folder, "project.json"), JsonSerializer.Serialize(s, Json.Options));
+        if (published != null) tmp.File(Path.Combine(folder, "Intune", IntunePublisher.ResultFileName), JsonSerializer.Serialize(published, Json.Options));
+        return PackageBuilder.History(tmp.Path).Single(i => Path.GetFileName(i.Folder) == folder);
+    }
+
+    private static InstallerInfo Analysed(string path = @"C:\made-up\ContosoApp.exe", string type = "EXE", string args = "/S") => new InstallerInfo
+    {
+        Path = path, Type = type, AppName = "Contoso App", AppVersion = "2.0", CatalogId = "Contoso.App", CatalogVersion = "2.0", CatalogMatch = "download",
+        AppArch = "x64", InstallArgs = args, UninstallPattern = "Contoso App*", DetectionVersion = "2.0"
+    };
+
+    private static PublishResult Published(string tenant = Tenant) => new PublishResult { Status = "published", Action = "created", AppId = AppId, TenantId = tenant, DisplayName = "Contoso App" };
+
+    // ------------------------------------------------------------------ what is updated, and with which installer
+
+    [Fact]
+    public void The_new_version_comes_in_the_format_the_architecture_and_for_the_user_of_the_package()
+    {
+        using var tmp = new TempFolder();
+        CatalogInstaller exe = Setup(), msi = Setup("msi"), arm = Setup(arch: "arm64"), user = Setup(scope: "user");
+        using var catalog = TestCatalog.With(App(msi, exe, arm, user));
+        CatalogInstaller For(Action<PackageSettings> change) => Assert.Single(PackageUpdater.Plan(new[] { Package(tmp, change) }, new AppConfig())).Installer;
+        Assert.Same(exe, For(s => { }));
+        Assert.Same(msi, For(s => s.InstallerType = "MSI"));
+        Assert.Same(arm, For(s => s.AppArch = "arm64"));
+        // A package that installs for the signed-in user got the installer of the whole computer, that asks for elevation.
+        Assert.Same(user, For(s => s.InstallBehavior = "User"));
+    }
+
+    [Fact]
+    public void Every_package_with_a_newer_version_is_one_item_with_both_versions_in_its_name()
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup(), Setup(arch: "arm64")), new CatalogApp { Id = "Contoso.Done", Name = "Done", Version = "1.0" });
+        Package(tmp);
+        Package(tmp, s => { s.AppName = "Contoso App for the lab"; s.AppArch = "arm64"; }, "Lab_1.0");
+        Package(tmp, s => s.CatalogId = "Contoso.Done", "Done_1.0");
+        Package(tmp, s => s.CatalogId = "", "ByHand_1.0");
+        var items = PackageUpdater.Plan(PackageBuilder.History(tmp.Path), new AppConfig());
+        Assert.Equal(new[] { "Contoso App 1.0 → 2.0", "Contoso App for the lab 1.0 → 2.0" }, items.Select(i => i.Title).OrderBy(t => t, StringComparer.Ordinal));
+        Assert.All(items, i => Assert.Equal("1.0", i.Earlier.AppVersion));
+    }
+
+    // ------------------------------------------------------------------ what the new package keeps
+
+    [Fact]
+    public void The_new_package_is_the_earlier_one_with_the_new_installer()
+    {
+        using var tmp = new TempFolder();
+        var earlier = Package(tmp, s =>
+        {
+            s.WelcomeMessage = "Written by the team";
+            s.CompanyName = "Contoso";
+            s.DeployMode = DeployModes.Silent;
+            s.UpdateOnly = true;
+            s.Actions.Add(new PackageAction { Type = "ShowMessage" });
+        });
+        var s = PackageUpdater.Settings(earlier, Analysed(), new AppConfig { CompanyName = "Another company", OutputFolder = tmp.Path });
+        Assert.Equal(("2.0", "2.0", @"C:\made-up\ContosoApp.exe", "2.0"), (s.AppVersion, s.CatalogVersion, s.InstallerPath, s.DetectionVersion));
+        Assert.Equal(("Written by the team", "Contoso", DeployModes.Silent, true, "/S /NOICONS"), (s.WelcomeMessage, s.CompanyName, s.DeployMode, s.UpdateOnly, s.InstallArgs));
+        Assert.Single(s.Actions);
+    }
+
+    [Fact]
+    public void The_new_package_goes_beside_the_earlier_one()
+    {
+        using var tmp = new TempFolder();
+        using var elsewhere = new TempFolder();
+        // The packages were moved, and the folder their project names still exists: the list would offer the update for ever.
+        var earlier = Package(tmp, s => s.OutputRoot = elsewhere.Path);
+        Assert.Equal(tmp.Path, PackageUpdater.Settings(earlier, Analysed(), new AppConfig { OutputFolder = elsewhere.Path }).OutputRoot);
+        // The folder of Settings stays unsaid, so the project works on another computer.
+        Assert.Equal("", PackageUpdater.Settings(earlier, Analysed(), new AppConfig { OutputFolder = tmp.Path + @"\" }).OutputRoot);
+    }
+
+    // ------------------------------------------------------------------ what someone has to look at first
+
+    [Fact]
+    public void A_new_version_that_is_not_like_the_earlier_one_waits_for_a_decision() => Lang.With("en", () =>
+    {
+        using var tmp = new TempFolder();
+        List<string> Reasons(Action<PackageSettings> change, CatalogInstaller installer, InstallerInfo info = null)
+        {
+            info ??= Analysed();
+            var earlier = Package(tmp, change);
+            var s = PackageUpdater.Settings(earlier, info, new AppConfig { OutputFolder = tmp.Path });
+            return PackageUpdater.Blockers(earlier, s, null, info, installer);
+        }
+        Assert.Empty(Reasons(s => { }, Setup()));
+        Assert.Equal(new[] { T("PkgUpdate_OtherFormat", "MSI", "EXE") }, Reasons(s => { }, Setup("msi"), Analysed(type: "MSI")));
+        Assert.Equal(new[] { T("PkgUpdate_OnlyForUser") }, Reasons(s => { }, Setup(scope: "user")));
+        Assert.Equal(new[] { T("PkgUpdate_OnlyForMachine") }, Reasons(s => s.InstallBehavior = "User", Setup()));
+        // The switches already say for whom it installs, whatever the database says of the installer.
+        Assert.Empty(Reasons(s => s.InstallArgs = "/VERYSILENT /ALLUSERS", Setup(scope: "user")));
+        // Windows would list it under a name the detection does not look for: installed again and again.
+        Assert.Equal(new[] { T("PkgUpdate_OtherName", "Fabrikam Studio 2.0", "Contoso App*") }, Reasons(s => { }, Setup(registers: "Fabrikam Studio 2.0")));
+        Assert.Empty(Reasons(s => { s.DetectionMethod = "File"; s.DetectionFilePath = @"C:\Program Files\Contoso\app.exe"; s.UninstallPattern = "Fabrikam*"; }, Setup(registers: "Fabrikam Studio 2.0")));
+        // The manifest says nothing: nothing to compare.
+        Assert.Empty(Reasons(s => { }, Setup(registers: null)));
+    });
+
+    [Fact]
+    public void A_switch_the_database_adds_is_told_and_one_of_the_package_is_not() => Lang.With("en", () =>
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup()));
+        var item = Assert.Single(PackageUpdater.Plan(new[] { Package(tmp) }, new AppConfig()));
+        List<string> Notes(string suggested)
+        {
+            var info = Analysed(args: suggested);
+            return PackageUpdater.Notes(item, PackageUpdater.Settings(item.Earlier, info, new AppConfig()), null, info);
+        }
+        Assert.Empty(Notes("/S"));
+        Assert.Empty(Notes(""));
+        Assert.Equal(new[] { T("PkgUpdate_OtherSwitches", "/S /AllUsers", "/S /NOICONS") }, Notes("/S /AllUsers"));
+    });
+
+    [Fact]
+    public async Task What_is_skipped_opens_in_the_editor_and_a_shared_installer_is_downloaded_once()
+    {
+        using var tmp = new TempFolder();
+        byte[] file = File.ReadAllBytes(SampleInstallers.Contoso2);
+        int asked = 0;
+        using var server = new ScriptedServer(async (ctx, n) => { Interlocked.Increment(ref asked); await Task.Delay(300); await ScriptedServer.SendAsync(ctx, file, "\"v1\""); });
+        var installer = Setup(registers: "Fabrikam Studio 2.0");
+        installer.Url = $"{server.Base}{Guid.NewGuid():N}.exe";
+        installer.Sha256 = Convert.ToHexString(SHA256.HashData(file));
+        using var catalog = TestCatalog.With(App(installer));
+        Package(tmp);
+        Package(tmp, s => s.AppName = "Contoso App for the lab", "Lab_1.0");
+        var items = PackageUpdater.Plan(PackageBuilder.History(tmp.Path), new AppConfig());
+        Assert.Equal(2, items.Count);
+        await BatchPackager.RunAsync(items, new BatchOptions(), CancellationToken.None);
+        Assert.All(items, i => Assert.Contains("Fabrikam Studio 2.0", i.Message));
+        Assert.All(items, i => Assert.Equal((BatchState.Skipped, true), (i.State, i.CanOpenInEditor)));
+        Assert.Equal(1, asked);
+    }
+
+    // ------------------------------------------------------------------ the app in Intune
+
+    [Fact]
+    public void The_app_published_before_is_the_one_updated_or_superseded()
+    {
+        using var tmp = new TempFolder();
+        string before = ConfigStore.Current.IntuneTenantId;
+        try
+        {
+            ConfigStore.Current.IntuneTenantId = Tenant;
+            PublishOptions For(PublishResult published, string ifExists = "Update")
+                => PackageUpdater.Publication(Package(tmp, published: published), new PublishOptions { TenantId = ConfigStore.Current.IntuneTenantId, IfExists = ifExists });
+            Assert.Equal(AppId, For(Published()).AppId);
+            Assert.Equal(AppId, For(Published(), "Supersede").AppId);
+            // A second app, or none at all, was asked for.
+            Assert.Equal("", For(Published(), "CreateNew").AppId);
+            Assert.Equal("", For(Published(), "Fail").AppId);
+            // Never sent to the tenant of another customer because this computer is connected to it now.
+            Assert.Null(For(Published(OtherTenant)));
+            // A domain and an id cannot be compared: looked up by its name, as a package never published.
+            Assert.Equal("", For(Published("contoso.onmicrosoft.com")).AppId);
+            ConfigStore.Current.IntuneTenantId = "contoso.onmicrosoft.com";
+            Assert.Equal(AppId, For(Published("Contoso.onmicrosoft.com")).AppId);
+            Directory.Delete(tmp.Path, true);
+            Assert.Equal("", For(null).AppId);
+        }
+        finally { ConfigStore.Current.IntuneTenantId = before; }
+    }
+
+    [Fact]
+    public async Task An_app_deleted_from_Intune_is_looked_up_by_its_name()
+    {
+        var asked = new List<string>();
+        Task<PublishResult> Run(PublishOptions o)
+        {
+            asked.Add(o.AppId);
+            return Task.FromResult(o.AppId.Length > 0 ? new PublishResult { Status = "failed", Error = $"The app {o.AppId} was not found in Intune, or it is not a Windows app (Win32)." } : Published());
+        }
+        var r = await PackageUpdater.PublishAsync(new PublishOptions { AppId = AppId, IfExists = "Update" }, Run);
+        Assert.True(r.IsPublished);
+        Assert.Equal(new[] { AppId, "" }, asked);
+        // Any other failure is the answer.
+        asked.Clear();
+        r = await PackageUpdater.PublishAsync(new PublishOptions { AppId = AppId, IfExists = "Update" }, o => { asked.Add(o.AppId); return Task.FromResult(new PublishResult { Status = "failed", Error = "The line fell." }); });
+        Assert.False(r.IsPublished);
+        Assert.Single(asked);
+    }
+
+    [Fact]
+    public void The_script_says_that_the_app_is_gone() => Lang.With("en", () =>
+    {
+        using var tmp = new TempFolder();
+        using var graph = new IntuneGraphMock();
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp), graph, $"-AppId {AppId} -IfExists Update");
+        Assert.NotEqual(0, exit);
+        Assert.True(IntunePublisher.AppIsGone(r), output);
+        Assert.Equal(T("Ed_PublishAppGone", AppId), PublishTexts.Summary(r));
+        Assert.Empty(graph.Requests("POST", "/mobileApps"));
+    });
+
+    // ------------------------------------------------------------------ the command line
+
+    [Fact]
+    public void The_command_takes_the_packages_and_the_options_of_the_publication() => Lang.With("en", () =>
+    {
+        var args = Core.CommandLine.Normalize(new[] { "--update-packages", "7zip.7zip", "Notepad++.Notepad++", "--publish", "--if-exists", "Supersede" });
+        Assert.Equal(new[] { "--update-packages", "7zip.7zip,Notepad++.Notepad++", "--publish", "--if-exists", "Supersede" }, args);
+        Assert.Equal("--update-packages", Core.CommandLine.Command(args));
+        Assert.Null(Core.CommandLine.Problem(args));
+        Assert.Null(Core.CommandLine.Problem(new[] { "--update-packages", "all", "--check", "--out", @"C:\Packages" }));
+        // Each package keeps its own choices.
+        Assert.Equal(T("Cli_OptionNotUsed", "--mode", "--update-packages"), Core.CommandLine.Problem(new[] { "--update-packages", "all", "--mode", "Silent" }));
+    });
+
+    [Fact]
+    public void A_console_gets_an_arrow_it_can_write()
+    {
+        // Code page 850 turns U+2192 into the control character 0x1A, where "type" stops reading a log.
+        Assert.Equal("Contoso App 1.0 -> 2.0", CommandLine.Plain("Contoso App 1.0 \u2192 2.0"));
+        Assert.Equal("Pronto: configuração", CommandLine.Plain("Pronto: configuração"));
+    }
+
+    [Fact]
+    public void The_packages_are_chosen_by_the_id_of_their_application()
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup()), new CatalogApp { Id = "Contoso.Done", Name = "Done", Version = "1.0" });
+        Package(tmp);
+        Package(tmp, s => s.CatalogId = "Contoso.Done", "Done_1.0");
+        var history = PackageBuilder.History(tmp.Path);
+        Assert.Equal(2, PackageUpdater.Select(history, new[] { "ALL" }, out var unknown).Count);
+        Assert.Empty(unknown);
+        Assert.Equal("Contoso.App", Assert.Single(PackageUpdater.Select(history, new[] { "contoso.app", "Contoso.Nothing" }, out unknown)).CatalogId);
+        Assert.Equal(new[] { "Contoso.Nothing" }, unknown);
+
+        var list = JsonNode.Parse(PackageUpdater.List(history)).AsArray();
+        var line = Assert.Single(list);
+        Assert.Equal(("Contoso.App", "Contoso App", "1.0", "2.0"), ((string)line["Id"], (string)line["Name"], (string)line["Version"], (string)line["LatestVersion"]));
+        Assert.Equal(Path.Combine(tmp.Path, "Contoso_App_1.0"), (string)line["Folder"]);
+    }
+
+    // ------------------------------------------------------------------ the window
+
+    [Fact]
+    public void The_page_updates_the_packages_it_shows() => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup(), Setup(arch: "arm64")));
+        Package(tmp);
+        ConfigStore.Current.OutputFolder = tmp.Path;
+        var main = new MainWindow();
+        await main.Packages.RefreshAsync();
+        Assert.Equal((Visibility.Visible, T("Packages_UpdateAll", 1)), (main.Packages.BtnUpdateAll.Visibility, main.Packages.UpdateAllText.Text));
+        Package(tmp, s => { s.AppName = "Another name"; s.AppArch = "arm64"; }, "Another_1.0");
+        await main.Packages.RefreshAsync();
+        Assert.Equal(T("Packages_UpdateAll", 2), main.Packages.UpdateAllText.Text);
+        // The search narrows the list, and the button with it.
+        main.Show();
+        main.Navigate("packages");
+        await Screen.Until(() => main.Packages.IsLoaded, "the page of the packages");
+        await main.Packages.RefreshAsync();
+        main.Packages.Filter.Text = "Another";
+        Assert.Equal(T("Packages_UpdateAll", 1), main.Packages.UpdateAllText.Text);
+        main.Packages.Filter.Text = "nothing like this";
+        Assert.Equal(Visibility.Collapsed, main.Packages.BtnUpdateAll.Visibility);
+        main.Close();
+    });
+
+    [Fact]
+    public void The_window_of_an_update_only_asks_about_the_publication() => Screen.Run(async () =>
+    {
+        using var tmp = new TempFolder();
+        using var catalog = TestCatalog.With(App(Setup()));
+        var w = new BatchWindow(new[] { Package(tmp) });
+        w.Show();
+        await Screen.Idle();
+        Assert.Equal(Localization.Loc.Count("PkgUpdate_Heading", 1), w.Heading.Text);
+        Assert.Equal(T("PkgUpdate_Intro"), w.Intro.Text);
+        Assert.Equal(Localization.Loc.Count("PkgUpdate_Start", 1), w.BtnStart.Content);
+        // The company, the mode and the versions installed are those of each package: a choice here would do nothing.
+        foreach (var field in new FrameworkElement[] { w.TxtCompany, w.CmbMode, w.CmbExisting, w.ChkReinstall, w.ChkUpdateOnly, w.ChkSaveDefaults, w.BtnSaveKit }) Assert.False(field.IsVisible, field.Name);
+        Assert.True(w.ChkPublish.IsVisible);
+        w.ChkPublish.IsChecked = true;
+        Assert.Equal(Localization.Loc.Count("PkgUpdate_StartPublish", 1), w.BtnStart.Content);
+        Assert.Equal(T("PkgUpdate_PublishHint"), w.PublishHint.Text);
+        w.Close();
+
+        var batch = new BatchWindow(new[] { App(Setup()) });
+        batch.Show();
+        Assert.True(batch.TxtCompany.IsVisible);
+        Assert.Equal(T("Batch_Intro"), batch.Intro.Text);
+        batch.Close();
+    });
+}

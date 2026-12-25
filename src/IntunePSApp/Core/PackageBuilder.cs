@@ -895,6 +895,7 @@ namespace J365.IntunePSApp.Core
                     AppVersion = s.AppVersion,
                     PackagedVersion = PackagedVersion(s),
                     Architecture = s.AppArch ?? "",
+                    InstallerType = s.InstallerType ?? "",
                     InstallBehavior = s.InstallBehavior ?? "",
                     Vendor = s.AppVendor,
                     CatalogId = s.CatalogId,

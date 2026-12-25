@@ -10,6 +10,9 @@
     </Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,14">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="BtnUpdateAll" Style="{StaticResource PrimaryButton}" Margin="12,0,8,0" Click="UpdateAll_Click" ToolTip="{l:T Packages_UpdateAllTip}" Visibility="Collapsed">
+          <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE895;" Style="{StaticResource Icon}" Foreground="White" Margin="0,0,8,0"/><TextBlock x:Name="UpdateAllText"/></StackPanel>
+        </Button>
         <Button Style="{StaticResource SecondaryButton}" Click="OpenOutput_Click">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE838;" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="{l:T Packages_OpenOutput}"/></StackPanel>
         </Button>

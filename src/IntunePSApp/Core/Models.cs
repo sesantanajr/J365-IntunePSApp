@@ -733,6 +733,8 @@ namespace J365.IntunePSApp.Core
         /// <summary>The packaged version as the database writes it, when the application came from there.</summary>
         public string PackagedVersion { get; set; } = "";
         public string Architecture { get; set; } = "";
+        /// <summary>MSI | EXE</summary>
+        public string InstallerType { get; set; } = "";
         public string InstallBehavior { get; set; } = "";
         /// <summary>Why the project of this folder could not be read, or null.</summary>
         public string Problem { get; set; }

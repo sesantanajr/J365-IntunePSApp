@@ -340,24 +340,55 @@ namespace J365.IntunePSApp
                 if (app == null) { Console.WriteLine(T("Cli_BatchUnknown", id)); return 2; }
                 apps.Add(app);
             }
+            return CliRunBatch(BatchPackager.Plan(apps, ConfigStore.Current), o);
+        }
+
+        /// <summary>
+        /// --update-packages all|id1,id2,...: generates the new version of the packages of the output folder (or of --out)
+        /// that have one in the database, each from its own project, and publishes them with --publish. --check only lists
+        /// them, as JSON. Exit code 0 when nothing was left to update, 10 when --check found something, 1 when a package was
+        /// skipped or failed (its line says why), 2 for a call that is not right.
+        /// </summary>
+        private static int CliUpdatePackages()
+        {
+            var ids = (Arg("--update-packages") ?? "").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (ids.Length == 0) { Console.WriteLine(T("Cli_UpdatePackagesUsage")); return 2; }
+            var o = BatchOptions.FromConfig(ConfigStore.Current);
+            if (CommandLine.Apply(o, Args) is string wrong) { Console.WriteLine(wrong); return 2; }
+            if (!CatalogService.Instance.IsLoaded) { Console.WriteLine(T("Cli_NoCatalog")); return 1; }
+            string folder = o.OutputRoot.Length > 0 ? Path.GetFullPath(o.OutputRoot) : ConfigStore.Current.OutputFolder;
+            var packages = PackageUpdater.Select(PackageBuilder.History(folder), ids, out var unknown);
+            if (unknown.Count > 0) { Console.WriteLine(T("Cli_NoPackageOf", string.Join(", ", unknown), folder)); return 2; }
+            if (HasArg("--check"))
+            {
+                Console.WriteLine(PackageUpdater.List(packages));
+                return packages.Any(p => p.HasUpdate) ? 10 : 0;
+            }
+            var items = PackageUpdater.Plan(packages, ConfigStore.Current);
+            if (items.Count == 0) { Console.WriteLine(T("Cli_PackagesCurrent")); return 0; }
+            return CliRunBatch(items, o);
+        }
+
+        /// <summary>Runs a batch in the console, with the publication checked before anything is downloaded, and says how each application ended.</summary>
+        private static int CliRunBatch(List<BatchItem> items, BatchOptions o)
+        {
             if (o.Publish)
             {
                 if (IntuneConnection.NeedsSetup || !IntuneConnection.IsSignedIn) { Console.WriteLine(T("Batch_PublishNotConnected")); return 2; }
                 if (IntuneSubscription.Blocks) { Console.WriteLine(T("Ed_PublishCalloutNoPlan", IntuneConnection.Account, IntuneConnection.TenantLabel)); return 2; }
                 if (IntunePublisher.Check(o.PublishOptions(IntuneConnection.UsesCertificate)) is string problem) { Console.WriteLine(T(problem)); return 2; }
             }
-            var items = BatchPackager.Plan(apps, ConfigStore.Current);
             BatchPackager.RunAsync(items, o, CancellationToken.None).GetAwaiter().GetResult();
             Console.WriteLine();
-            foreach (var i in items) Console.WriteLine($"  {i.StateLabel,-18} {i.Title}  {i.Message}  {i.PackageFolder}".TrimEnd());
+            foreach (var i in items) Console.WriteLine(CommandLine.Plain($"  {i.StateLabel,-18} {i.Title}  {i.Message}  {i.PackageFolder}".TrimEnd()));
             return items.All(i => i.Succeeded) ? 0 : 1;
         }
 
         private static int RunCliWork(string command)
         {
             // The output of these is JSON: what the application says while it works goes to the error output.
-            var log = command is "--analyze" or "--catalog-search" or "--status" ? Console.Error : Console.Out;
-            Log.Entry += en => log.WriteLine($"[{en.TimeLabel}] {en.Text}");
+            var log = command is "--analyze" or "--catalog-search" or "--status" || (command == "--update-packages" && HasArg("--check")) ? Console.Error : Console.Out;
+            Log.Entry += en => log.WriteLine(CommandLine.Plain($"[{en.TimeLabel}] {en.Text}"));
             try
             {
                 CatalogService.Instance.LoadAsync().GetAwaiter().GetResult();
@@ -378,6 +409,7 @@ namespace J365.IntunePSApp
                 }
 
                 if (command == "--batch") return CliBatch();
+                if (command == "--update-packages") return CliUpdatePackages();
                 if (command == "--catalog-search")
                 {
                     string q = Arg("--catalog-search") ?? "";

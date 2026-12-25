@@ -331,9 +331,10 @@ namespace J365.IntunePSApp.Core
         /// <summary>
         /// Best installer for Intune: preferred architecture, machine scope, MSI when available, preferred language.
         /// <paramref name="downloadable"/>: only installers whose link gives the file (false to recognise a file someone
-        /// downloaded by hand, when the link of the database is gone).
+        /// downloaded by hand, when the link of the database is gone). <paramref name="forUser"/>: for a package that installs
+        /// for the signed-in user.
         /// </summary>
-        public static CatalogInstaller PickInstaller(CatalogApp app, string prefArch = "x64", string prefLocale = null, bool? preferMsi = null, bool downloadable = true)
+        public static CatalogInstaller PickInstaller(CatalogApp app, string prefArch = "x64", string prefLocale = null, bool? preferMsi = null, bool downloadable = true, bool forUser = false)
         {
             prefArch = string.IsNullOrEmpty(prefArch) ? "x64" : prefArch;
             bool armTarget = prefArch.StartsWith("arm", StringComparison.OrdinalIgnoreCase);
@@ -347,7 +348,7 @@ namespace J365.IntunePSApp.Core
                 : i.Arch == "neutral" || string.IsNullOrEmpty(i.Arch) ? 1
                 : armTarget && string.Equals(i.Arch, "x64", StringComparison.OrdinalIgnoreCase) ? 2
                 : i.Arch == "x86" ? 3 : 4;
-            int ScopeRank(CatalogInstaller i) => i.Scope == "machine" ? 0 : string.IsNullOrEmpty(i.Scope) ? 1 : 2;
+            int ScopeRank(CatalogInstaller i) => i.Scope == (forUser ? "user" : "machine") ? 0 : string.IsNullOrEmpty(i.Scope) ? 1 : 2;
             int LocRank(CatalogInstaller i) => string.Equals(i.Locale, prefLocale, StringComparison.OrdinalIgnoreCase) ? 0 : (i.Locale ?? "").StartsWith(lang, StringComparison.OrdinalIgnoreCase) ? 1 : string.IsNullOrEmpty(i.Locale) ? 2 : string.Equals(i.Locale, "en-US", StringComparison.OrdinalIgnoreCase) ? 3 : 4;
             int TypeRank(CatalogInstaller i) => preferMsi == false ? (i.IsMsi ? 1 : 0) : (i.IsMsi ? 0 : 1);
             int SwitchRank(CatalogInstaller i) => i.IsMsi || !string.IsNullOrEmpty(SilentArgsFor(i)) ? 0 : 1;

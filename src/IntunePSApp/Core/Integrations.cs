@@ -458,6 +458,7 @@ namespace J365.IntunePSApp.Core
             if (r.Status == "cancelled") return left.Length > 0 ? left : T("Ed_PublishCancelled");
             // The script stopped before creating anything: the answer is what to do, not a failure of Intune.
             if (Regex.Match(r.Error ?? "", "^The supersedence chain of (.+) is full") is { Success: true } full) return T("Ed_PublishChainFull", full.Groups[1].Value.Replace("\"", ""));
+            if (IntunePublisher.AppIsGone(r)) return T("Ed_PublishAppGone", Regex.Match(r.Error, @"\S{36}").Value);
             // Intune refused: said in the language of the interface (the answer of the script is in English).
             string failure = IsRefused(r) && IntuneDiagnosis.ParseScriptError(r.Error) is { } p ? T("Ed_PublishRefused", p.Status) : T("Ed_PublishFailed", r.Error);
             return left.Length > 0 ? failure + " " + left : failure;
@@ -481,6 +482,9 @@ namespace J365.IntunePSApp.Core
             value = (value ?? "").Trim();
             return IsGuid(value) || Regex.IsMatch(value, @"^[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?)+$");
         }
+
+        /// <summary>The app given by its id is no longer in Intune: nothing was changed there.</summary>
+        public static bool AppIsGone(PublishResult r) => r is { IsPublished: false } && Regex.IsMatch(r.Error ?? "", @"^The app \S{36} was not found in Intune");
 
         /// <summary>Null when the options can be sent; otherwise the key of the text that explains what is wrong.</summary>
         public static string Check(PublishOptions o)

@@ -48,7 +48,7 @@ namespace J365.IntunePSApp.Views
                 RefreshError.Visibility = Visibility.Visible;
                 // What was read before is out of reach too, and "no package created yet" would be wrong.
                 _all = new List<PackageHistoryItem>();
-                List.Visibility = Empty.Visibility = NoResults.Visibility = FilterBar.Visibility = Visibility.Collapsed;
+                List.Visibility = Empty.Visibility = NoResults.Visibility = FilterBar.Visibility = BtnUpdateAll.Visibility = Visibility.Collapsed;
                 Subtitle.Text = root;
             }
             finally { if (_refreshCts == source) _refreshCts = null; source.Dispose(); }
@@ -73,6 +73,10 @@ namespace J365.IntunePSApp.Views
             List.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             NoResults.Visibility = !none && list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             FilterBar.Visibility = none ? Visibility.Collapsed : Visibility.Visible;
+            // The packages the list shows: a search narrows what is updated.
+            int shown = list.Count(i => i.HasUpdate);
+            BtnUpdateAll.Visibility = shown > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateAllText.Text = T("Packages_UpdateAll", shown);
             int outdated = _all.Count(i => i.HasUpdate);
             Subtitle.Text = T("Packages_Subtitle", _all.Count, ConfigStore.Current.OutputFolder) + (outdated > 0 ? T("Packages_SubtitleOutdated", outdated) : "");
         }
@@ -112,6 +116,26 @@ namespace J365.IntunePSApp.Views
         {
             var i = Item(sender);
             if (i != null) await MainWindow.Current.Editor.UpdateProjectAsync(i.ProjectFile);
+        }
+
+        /// <summary>The new version of every package of the list that has one, each from its own project.</summary>
+        private async void UpdateAll_Click(object sender, RoutedEventArgs e)
+        {
+            var outdated = List.Items.OfType<PackageHistoryItem>().Where(i => i.HasUpdate).ToList();
+            if (outdated.Count == 0) return;
+            var main = MainWindow.Current;
+            if (main.Editor?.IsBuilding == true) { main.Toast(T("Ed_BusyBuilding"), "warn"); return; }
+            var w = new BatchWindow(outdated);
+            Ui.SetOwner(w);
+            w.ShowDialog();
+            Refresh();
+            main.Home?.Refresh();
+            // One that needs a decision: the editor opens its project with the new installer, already downloaded.
+            if (w.OpenInEditor?.Earlier is PackageHistoryItem open)
+            {
+                main.Navigate("editor");
+                await main.Editor.UpdateProjectAsync(open.ProjectFile);
+            }
         }
 
         /// <summary>A package published to Intune: how its installation goes on the devices.</summary>

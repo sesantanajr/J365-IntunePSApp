@@ -16,7 +16,8 @@ namespace J365.IntunePSApp.Views
     /// Packages several applications of the database with the same settings (company, silent or with notification)
     /// and, when asked, publishes each package to Intune with the same assignment: a deploy of several
     /// applications at once. Each one is downloaded, checked, analysed and built as the editor does; the list shows how
-    /// far each got, and a skipped one opens in the editor.
+    /// far each got, and a skipped one opens in the editor. The same window updates packages already made
+    /// (<see cref="PackageUpdater"/>): there each one keeps its own settings, and only the publication is chosen.
     /// </summary>
     public partial class BatchWindow : DialogWindow, ILocalized
     {
@@ -33,6 +34,8 @@ namespace J365.IntunePSApp.Views
         private string _ranWith;
         /// <summary>Every application comes from the Microsoft Store: nothing to build, the window publishes them.</summary>
         private readonly bool _storeOnly;
+        /// <summary>The items are new versions of packages already made.</summary>
+        private readonly bool _updating;
         /// <summary>
         /// The choices the window started with (the company defaults and the loaded kit). Those with no control here are kept,
         /// so the run and a saved kit keep them.
@@ -46,13 +49,21 @@ namespace J365.IntunePSApp.Views
         /// <summary>A skipped or failed application the user chose to finish in the editor (the window closed for it).</summary>
         public BatchItem OpenInEditor { get; private set; }
 
-        public BatchWindow(IEnumerable<CatalogApp> apps, BatchManifest preset = null)
+        public BatchWindow(IEnumerable<CatalogApp> apps, BatchManifest preset = null) : this(BatchPackager.Plan(apps, ConfigStore.Current), preset, updating: false) { }
+
+        /// <summary>The new versions of these packages (those that have one).</summary>
+        public BatchWindow(IEnumerable<PackageHistoryItem> packages) : this(PackageUpdater.Plan(packages, ConfigStore.Current), null, updating: true) { }
+
+        internal BatchWindow(IEnumerable<BatchItem> items, BatchManifest preset, bool updating)
         {
             InitializeComponent();
             var cfg = ConfigStore.Current;
-            _items = new ObservableCollection<BatchItem>(BatchPackager.Plan(apps, cfg));
+            _items = new ObservableCollection<BatchItem>(items);
             Items.ItemsSource = _items;
             _storeOnly = _items.Count > 0 && _items.All(i => i.App?.IsStore == true);
+            _updating = updating;
+            SharedPanel.Visibility = BtnSaveKit.Visibility = updating ? Visibility.Collapsed : Visibility.Visible;
+            KeptPanel.Visibility = updating ? Visibility.Visible : Visibility.Collapsed;
 
             var o = _start = BatchOptions.FromConfig(cfg);
             o.Apply(preset);
@@ -101,13 +112,17 @@ namespace J365.IntunePSApp.Views
         {
             _fields.Translate();
             SettingsView.RefreshSelection(CmbExisting, CmbMode, CmbIfExists, CmbAssign, _fields.FilterMode);
-            Title = T("Batch_Title");
-            Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);
+            Title = T(_updating ? "PkgUpdate_Title" : "Batch_Title");
+            Intro.Text = T(_updating ? "PkgUpdate_Intro" : "Batch_Intro");
+            PublishHint.Text = T(_updating ? "PkgUpdate_PublishHint" : "Batch_PublishHint");
+            UpdateHeading();
             foreach (var i in _items) i.Changed();
             UpdateHints();
             UpdatePublish();
             UpdateButtons();
         }
+
+        private void UpdateHeading() => Heading.Text = Loc.Count(_updating ? "PkgUpdate_Heading" : _storeOnly ? "Batch_HeadingStore" : "Batch_Heading", _items.Count);
 
         private static void SelectTag(ComboBox c, string tag)
         {
@@ -199,7 +214,7 @@ namespace J365.IntunePSApp.Views
             BtnStart.Content = _running ? T("Batch_Running")
                 : _items.Any(i => i.IsFinished) && pending > 0 ? Loc.Count("Batch_Retry", pending)
                 : _storeOnly ? Loc.Count("Batch_StartStore", pending)
-                : publish ? Loc.Count("Batch_StartPublish", pending) : Loc.Count("Batch_Start", pending);
+                : Loc.Count((_updating ? "PkgUpdate_Start" : "Batch_Start") + (publish ? "Publish" : ""), pending);
             BtnStart.IsEnabled = !_running && !_preparing && pending > 0;
             BtnClose.Content = _running ? T("Common_Cancel") : T("Common_Close");
             // The options were read with the click on Start: until the batch ends, what the window shows is what runs.
@@ -291,7 +306,7 @@ namespace J365.IntunePSApp.Views
                 if (o.AssignIntent != "none" && o.AssignTo == "Group" && IntunePublisher.IsGuid(o.GroupId))
                     IntunePublisher.RememberGroup(o.GroupId);
             }
-            if (ChkSaveDefaults.IsChecked == true)
+            if (ChkSaveDefaults.IsChecked == true && !_updating)
             {
                 var cfg = ConfigStore.Current;
                 cfg.CompanyName = o.CompanyName;
@@ -422,9 +437,10 @@ namespace J365.IntunePSApp.Views
         private void RemoveItem_Click(object sender, RoutedEventArgs e)
         {
             if (_running || _preparing || (sender as FrameworkElement)?.Tag is not BatchItem item || item.State != BatchState.Waiting) return;
-            if (item.App != null) item.App.IsQueued = false;
+            // Leaving an update does not take the application out of what was ticked in the catalog.
+            if (item.App != null && !_updating) item.App.IsQueued = false;
             _items.Remove(item);
-            Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);
+            UpdateHeading();
             UpdateHints();
             UpdateButtons();
             if (_items.Count == 0) Close();
@@ -447,10 +463,10 @@ namespace J365.IntunePSApp.Views
                 {
                     BatchState.Published => T("Ed_PublishCreated", _items[k].App?.Name, "contoso.onmicrosoft.com"),
                     BatchState.Done => T("Batch_Built", (_items[k].App?.Name ?? "app") + ".intunewin"),
-                    BatchState.Warning => T("Batch_GuessedName", (_items[k].App?.Name ?? "App") + "*"),
+                    BatchState.Warning => _updating ? T("PkgUpdate_OtherSwitches", "/S /AllUsers", "/S") : T("Batch_GuessedName", (_items[k].App?.Name ?? "App") + "*"),
                     BatchState.Publishing => T("Publish_StepUploading", "48.2 MB"),
                     BatchState.Building => T("Log_CreatingIntuneWin"),
-                    BatchState.Skipped => T("Batch_NoSilentArgs"),
+                    BatchState.Skipped => _updating ? T("PkgUpdate_OtherFormat", "MSI", "EXE") : T("Batch_NoSilentArgs"),
                     _ => ""
                 }, state is BatchState.Publishing ? 62 : state is BatchState.Building ? 35 : 0);
                 if (state == BatchState.Building) _items[k].SampleRemaining(TimeSpan.FromSeconds(48));

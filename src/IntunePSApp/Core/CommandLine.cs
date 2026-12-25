@@ -12,6 +12,9 @@ namespace J365.IntunePSApp.Core
     /// </summary>
     public static class CommandLine
     {
+        /// <summary>A text for the console: the arrow of the window ("1.0 \u2192 2.0") is a control character in its code page.</summary>
+        public static string Plain(string text) => (text ?? "").Replace("\u2192", "->");
+
         private static readonly string[] None = Array.Empty<string>();
         /// <summary>What only an assignment uses.</summary>
         private static readonly string[] Assignment = { "--exclude-group", "--available-time", "--deadline", "--utc", "--filter", "--filter-mode", "--auto-update" };
@@ -25,6 +28,8 @@ namespace J365.IntunePSApp.Core
             ["--help"] = None, ["-h"] = None, ["/?"] = None, ["--version"] = None,
             ["--build"] = Package,
             ["--batch"] = Package.Append("--publish").Concat(Publication).ToArray(),
+            // Each package keeps its own settings: only where they are, how they are packed and the publication are said.
+            ["--update-packages"] = new[] { "--check", "--out", "--native", "--publish" }.Concat(Publication).ToArray(),
             ["--analyze"] = new[] { "--out" },
             ["--audit"] = new[] { "--user", "--out" },
             ["--catalog-search"] = new[] { "--out" },
@@ -59,7 +64,7 @@ namespace J365.IntunePSApp.Core
         };
 
         /// <summary>Commands whose value is a list: PowerShell passes a,b without quotes as two arguments.</summary>
-        private static readonly string[] Lists = { "--batch" };
+        private static readonly string[] Lists = { "--batch", "--update-packages" };
 
         public static readonly string[] Intents = { "none", "available", "required", "uninstall" };
         public static readonly string[] Targets = { "AllUsers", "AllDevices", "Group" };
