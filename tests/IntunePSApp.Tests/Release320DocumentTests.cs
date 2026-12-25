@@ -54,6 +54,19 @@ public class Release320DocumentTests
         => Assert.Equal(Read("docs", "wiki", "Home.md"), Read("docs", "wiki", "README.md"));
 
     [Fact]
+    public void The_publication_of_the_wiki_changes_every_link_between_its_pages()
+    {
+        // A page of the wiki has no ".md" in its address: a link that keeps it opens the text of the file instead of the page.
+        var rules = Regex.Matches(Read(".github", "workflows", "wiki.yml"), @"re\.sub\(r'((?:[^'\\]|\\.)*)'").Select(m => new Regex(m.Groups[1].Value)).ToList();
+        Assert.Equal(2, rules.Count);
+        var kept = new List<string>();
+        foreach (string file in Directory.GetFiles(Path.Combine(Repo.Root, "docs", "wiki"), "*.md"))
+            foreach (Match link in Regex.Matches(rules.Aggregate(File.ReadAllText(file), (text, rule) => rule.Replace(text, "")), @"(?:\]\(|href="")(?!https?:)[^)""\s]*\.md[^)""\s]*"))
+                kept.Add(Short(file) + ": " + link.Value);
+        Assert.True(kept.Count == 0, string.Join("\n", kept));
+    }
+
+    [Fact]
     public void Every_link_of_the_documents_leads_somewhere()
     {
         const string raw = "https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/";
