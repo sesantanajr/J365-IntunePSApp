@@ -1347,7 +1347,7 @@ $script:installed = @([pscustomobject]@{{ DisplayName = {Q(name)}; DisplayVersio
     private static readonly Dictionary<string, string[]> ToolkitParameters = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Get-ADTApplication"] = new[] { "Name", "NameMatch", "ProductCode", "ApplicationType", "IncludeUpdatesAndHotfixes", "FilterScript" },
-        ["Uninstall-ADTApplication"] = new[] { "InstalledApplication", "Name", "NameMatch", "ProductCode", "ApplicationType", "FilterScript", "ArgumentList", "AdditionalArgumentList", "WaitForChildProcesses" },
+        ["Uninstall-ADTApplication"] = new[] { "InstalledApplication", "Name", "NameMatch", "ProductCode", "ApplicationType", "FilterScript", "ArgumentList", "AdditionalArgumentList", "WaitForChildProcesses", "PassThru" },
         ["Start-ADTProcess"] = new[] { "FilePath", "ArgumentList", "WaitForMsiExec", "WaitForChildProcesses", "SuccessExitCodes", "RebootExitCodes", "IgnoreExitCodes", "Timeout", "TimeoutAction", "CreateNoWindow", "PassThru" },
         ["Start-ADTProcessAsUser"] = new[] { "Username", "FilePath", "ArgumentList", "CreateNoWindow", "Timeout", "TimeoutAction", "IgnoreExitCodes", "WaitForChildProcesses", "ExpandEnvironmentVariables" },
         ["Start-ADTMsiProcess"] = new[] { "Action", "FilePath", "ProductCode", "Transforms", "AdditionalArgumentList", "SkipMSIAlreadyInstalledCheck", "LogFileName" },

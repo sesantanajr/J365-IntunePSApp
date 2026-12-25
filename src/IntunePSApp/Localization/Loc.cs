@@ -60,7 +60,6 @@ namespace J365.IntunePSApp.Localization
             return "[" + key + "]";
         }
 
-        /// <summary>Text in the current language.</summary>
         /// <summary>
         /// A text with a count: the key followed by "_One" when the count is 1 and the language has it ("Gerar 1 pacote"),
         /// otherwise the key itself ("Gerar 3 pacotes"). The count is the first value of the text.
@@ -71,6 +70,7 @@ namespace J365.IntunePSApp.Localization
             return T(count == 1 && Instance.Has(key + "_One") ? key + "_One" : key, values);
         }
 
+        /// <summary>Text in the current language.</summary>
         public static string T(string key) => Instance.Get(key);
 
         /// <summary>Formatted text in the current language (numbers and dates follow the language culture).</summary>

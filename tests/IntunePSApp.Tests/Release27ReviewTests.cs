@@ -148,11 +148,7 @@ public class Release27ReviewTests
     [Fact]
     public async Task A_request_that_creates_something_is_not_sent_again_after_a_server_error()
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0)) { probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); }
-        using var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        using var listener = EntraAuth.Listen("127.0.0.1", out string address);
         int posts = 0;
         var server = Task.Run(async () =>
         {
@@ -170,7 +166,7 @@ public class Release27ReviewTests
             }
         });
         string before = Environment.GetEnvironmentVariable("J365_GRAPH_URL");
-        Environment.SetEnvironmentVariable("J365_GRAPH_URL", $"http://127.0.0.1:{port}");
+        Environment.SetEnvironmentVariable("J365_GRAPH_URL", address);
         try
         {
             var g = new Graph("token");

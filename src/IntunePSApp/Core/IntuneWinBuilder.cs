@@ -223,6 +223,10 @@ namespace J365.IntunePSApp.Core
             catch { return CompressionLevel.Optimal; }
         }
 
+        /// <summary>The bytes of the files no packager makes much smaller: the installers and archives (a disc image can be).</summary>
+        internal static long DenseBytes(IEnumerable<string> files) =>
+            files.Where(f => LevelFor(f) == CompressionLevel.NoCompression && !f.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)).Sum(f => new FileInfo(f).Length);
+
         public static void BuildNative(string sourceFolder, string setupFile, string outputFile, CancellationToken ct = default, Action<double> progress = null)
         {
             // The two working copies (zip and encrypted zip) go to the application's temporary folder, not next to the
@@ -311,6 +315,8 @@ namespace J365.IntunePSApp.Core
                     outFs.Position = 0;
                     outFs.Write(mac, 0, 32);
                 }
+                // The zip is of no use any more, and without it the package needs a third less of the disk while it is written.
+                try { File.Delete(plainZip); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
                 string esc(string s) => SecurityElement.Escape(s);
                 string xml =

@@ -25,7 +25,7 @@ namespace J365.IntunePSApp.Tests
     /// </summary>
     internal sealed class EntraMock : IDisposable
     {
-        private readonly HttpListener _listener = new HttpListener();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private string _challenge = "";
         private int _spPosts;
@@ -36,6 +36,14 @@ namespace J365.IntunePSApp.Tests
         public bool ExistingRegistration { get; set; }
         /// <summary>Intune answers every read with its 401 "Forbidden" (a user without an active Intune role, for example).</summary>
         public bool IntuneRefuses { get; set; }
+        /// <summary>
+        /// The user activates an Intune role now (Privileged Identity Management): Intune goes on refusing the tokens given
+        /// until now, which do not carry it, and takes the next ones.
+        /// </summary>
+        public void ActivateRole() { lock (_issued) _withoutRole.UnionWith(_issued); }
+        private readonly HashSet<string> _withoutRole = new HashSet<string>();
+        /// <summary>Runs while a renewal of the session waits for its answer; what it returns, when not null, is the error of the answer.</summary>
+        public Func<Task<string>> DuringRenewal { get; set; }
         /// <summary>The refusal comes nested twice, with the code "UnknownError", as from a tenant without Intune.</summary>
         public bool NestedRefusal { get; set; }
         /// <summary>
@@ -81,13 +89,8 @@ namespace J365.IntunePSApp.Tests
 
         public EntraMock()
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Base = $"http://localhost:{port}";
-            _listener.Prefixes.Add(Base + "/");
-            _listener.Start();
+            _listener = EntraAuth.Listen("localhost", out string address);
+            Base = address;
             // A certificate that another tool added to the registration: the setup must send it back unchanged.
             using (var rsa = RSA.Create(2048))
             {
@@ -209,16 +212,32 @@ namespace J365.IntunePSApp.Tests
                     string expected = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(form["code_verifier"]))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
                     if (form["code"] != "mockcode" || expected != _challenge) { Reply(ctx, 400, new { error = "invalid_grant", error_description = "AADSTS50148: PKCE mismatch" }); return; }
                 }
-                // The access token carries the permissions asked for, without the address of the resource.
-                string scp = string.Join(" ", form.GetValueOrDefault("scope", "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Substring(s.LastIndexOf('/') + 1)));
-                string access = Jwt(new { tid = TenantGuid, scp, n = Guid.NewGuid().ToString("N") });
-                lock (_issued) _issued.Add(access);
-                Reply(ctx, 200, new
+                if (form["grant_type"] == "refresh_token" && DuringRenewal is { } during)
                 {
-                    token_type = "Bearer", access_token = access, refresh_token = "mock-refresh-" + form["grant_type"], expires_in = 3600,
-                    id_token = Jwt(new { tid = TenantGuid, preferred_username = "admin@contoso.onmicrosoft.com", name = "Contoso Admin" })
-                });
+                    DuringRenewal = null;
+                    _ = Task.Run(async () =>
+                    {
+                        string error = await during();
+                        if (error != null) Reply(ctx, 400, new { error = "invalid_grant", error_description = error });
+                        else GiveToken();
+                    });
+                    return;
+                }
+                GiveToken();
                 return;
+
+                void GiveToken()
+                {
+                    // The access token carries the permissions asked for, without the address of the resource.
+                    string scp = string.Join(" ", form.GetValueOrDefault("scope", "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Substring(s.LastIndexOf('/') + 1)));
+                    string access = Jwt(new { tid = TenantGuid, scp, n = Guid.NewGuid().ToString("N") });
+                    lock (_issued) _issued.Add(access);
+                    Reply(ctx, 200, new
+                    {
+                        token_type = "Bearer", access_token = access, refresh_token = "mock-refresh-" + form["grant_type"], expires_in = 3600,
+                        id_token = Jwt(new { tid = TenantGuid, preferred_username = "admin@contoso.onmicrosoft.com", name = "Contoso Admin" })
+                    });
+                }
             }
             string auth = req.Headers["Authorization"] ?? "";
             string bearer = auth.StartsWith("Bearer ") ? auth.Substring(7) : "";
@@ -287,7 +306,9 @@ namespace J365.IntunePSApp.Tests
             }
             else if (req.HttpMethod == "GET" && path == "/beta/deviceAppManagement/mobileApps")
             {
-                if (IntuneRefuses) { Reply(ctx, 401, NestedRefusal ? IntuneUnknownError : IntuneForbidden); return; }
+                bool withoutRole;
+                lock (_issued) withoutRole = _withoutRole.Contains(bearer);
+                if (IntuneRefuses || withoutRole) { Reply(ctx, 401, NestedRefusal ? IntuneUnknownError : IntuneForbidden); return; }
                 // As in Intune: a property of Win32 apps cannot be selected on the list of every app.
                 if (query.Contains("$select=") && query.Contains("displayVersion"))
                 {
@@ -470,15 +491,96 @@ namespace J365.IntunePSApp.Tests
             Assert.Equal("admin@contoso.onmicrosoft.com", IntuneConnection.Account);
         });
 
+        private static int Renewals(EntraMock mock) { lock (mock.Calls) return mock.Calls.Count(c => c.Method == "POST" && c.Body.Contains("grant_type=refresh_token")); }
+
+        [Fact]
+        public Task A_role_activated_after_the_sign_in_counts_from_the_next_request() => WithMockAsync(async mock =>
+        {
+            await ConnectWithAccountAsync();
+            await IntuneConnection.TestAsync(CancellationToken.None);
+            int before = Renewals(mock);
+            // The role is activated in Privileged Identity Management: the token in use does not know it for an hour.
+            mock.ActivateRole();
+            Assert.Contains("admin@contoso.onmicrosoft.com", await IntuneConnection.TestAsync(CancellationToken.None));
+            Assert.Equal(before + 1, Renewals(mock));
+            Assert.False(IntuneConnection.Refused);
+
+            // Refused with the new token as well: that is the answer, and Entra ID is not asked again and again.
+            mock.IntuneRefuses = true;
+            for (int i = 0; i < 3; i++)
+            {
+                var ex = await Assert.ThrowsAsync<GraphException>(() => IntuneConnection.TestAsync(CancellationToken.None));
+                Assert.True(IntuneDiagnosis.IsRefusal(ex));
+            }
+            Assert.Equal(before + 1, Renewals(mock));
+            Assert.True(IntuneConnection.Refused);
+        });
+
+        [Fact]
+        public Task Disconnecting_while_the_session_is_renewed_leaves_nothing_behind() => WithMockAsync(async mock =>
+        {
+            await ConnectWithAccountAsync();
+            string file = Path.Combine(AppPaths.Data, "intune-session.dat");
+            Assert.True(File.Exists(file));
+            mock.ActivateRole();
+            mock.DuringRenewal = () => { IntuneConnection.Disconnect(); return Task.FromResult<string>(null); };
+            await Assert.ThrowsAnyAsync<Exception>(() => IntuneConnection.TestAsync(CancellationToken.None));
+            Assert.Null(mock.DuringRenewal);
+            Assert.False(File.Exists(file), "The refresh token of a connection that was ended is on the disk.");
+            Assert.False(IntuneConnection.IsSignedIn);
+        });
+
+        [Fact]
+        public Task A_renewal_that_fails_does_not_end_a_session_opened_meanwhile() => WithMockAsync(async mock =>
+        {
+            await ConnectWithAccountAsync();
+            mock.ActivateRole();
+            mock.DuringRenewal = async () => { await IntuneConnection.SignInAsync(CancellationToken.None); return "AADSTS700082: The refresh token has expired due to inactivity."; };
+            // The request goes on with the new session.
+            await IntuneConnection.TestAsync(CancellationToken.None);
+            Assert.Null(mock.DuringRenewal);
+            Assert.True(IntuneConnection.IsSignedIn);
+            Assert.Equal("", IntuneConnection.Problem);
+        });
+
+        /// <summary>
+        /// The port the sign-in page answers to is found first and opened a moment later. Any program may take it meanwhile, even for a
+        /// connection of its own (a browser opens many): the sign-in stopped with "the file is being used by another process".
+        /// </summary>
+        [Fact]
+        public void A_port_that_was_taken_meanwhile_does_not_stop_the_sign_in()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            using var server = new TcpListener(IPAddress.Loopback, 0);
+            server.Start();
+            using var other = new TcpClient();
+            other.Connect(IPAddress.Loopback, ((IPEndPoint)server.LocalEndpoint).Port);
+            var taken = new Queue<int>(new[] { ((IPEndPoint)server.LocalEndpoint).Port, ((IPEndPoint)other.Client.LocalEndPoint).Port });
+
+            using (var listener = EntraAuth.Listen("localhost", out string address, () => taken.Count > 0 ? taken.Dequeue() : FreePort()))
+            {
+                Assert.True(listener.IsListening);
+                Assert.Empty(taken);
+                Assert.Equal(address + "/", Assert.Single(listener.Prefixes));
+            }
+            // Something else is wrong when no port serves: it is told, and not tried for ever.
+            int busy = ((IPEndPoint)server.LocalEndpoint).Port, asked = 0;
+            Assert.Throws<HttpListenerException>(() => EntraAuth.Listen("localhost", out _, () => { asked++; return busy; }));
+            Assert.Equal(10, asked);
+        }
+
+        private static int FreePort()
+        {
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            return ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
         [Fact]
         public async Task A_sign_in_server_that_does_not_answer_is_a_network_failure()
         {
             // A port where nothing listens: the request fails before any answer.
-            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-            listener.Start();
-            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            Environment.SetEnvironmentVariable("J365_LOGIN_URL", $"http://127.0.0.1:{port}");
+            Environment.SetEnvironmentVariable("J365_LOGIN_URL", $"http://127.0.0.1:{FreePort()}");
             try
             {
                 var ex = await Assert.ThrowsAsync<AuthException>(() => EntraAuth.RefreshAsync("contoso.onmicrosoft.com", "11111111-2222-3333-4444-555555555555", "x", "openid", CancellationToken.None));

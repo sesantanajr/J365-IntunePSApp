@@ -80,6 +80,15 @@ namespace J365.IntunePSApp
                 {
                     var win = new Views.BatchWindow(apps) { Width = 1120, Height = 780 };
                     await ShotDialog(win, "02-batch", () => win.ShowSampleStates());
+                    win = new Views.BatchWindow(apps) { Width = 1120, Height = 780 };
+                    await ShotDialog(win, "02-batch-assignment", () => win.ShowSampleAssignment());
+                    // The same window updating packages already made: one of each application, of an earlier version.
+                    var updates = apps.Select(a => new BatchItem(a, PackageUpdater.PickInstaller(a, "x64", "", "System", ConfigStore.Current), new PackageHistoryItem
+                    {
+                        CatalogId = a.Id, AppName = a.Name, PackagedVersion = EarlierVersion(a.Version), LatestVersion = a.Version, Architecture = "x64"
+                    }));
+                    win = new Views.BatchWindow(updates, null, updating: true) { Width = 1120, Height = 780 };
+                    await ShotDialog(win, "02-update", () => win.ShowSampleStates());
                 }
                 if (App.HasArg("--snapshot-setup"))
                 {
@@ -93,6 +102,7 @@ namespace J365.IntunePSApp
                 }
 
                 w.Navigate("home");
+                await w.Home.RefreshAsync();
                 await Shot("01-home");
 
                 w.Navigate("catalog");
@@ -117,7 +127,7 @@ namespace J365.IntunePSApp
                 string project = App.Arg("--snapshot-project");
                 if (!string.IsNullOrEmpty(project) && File.Exists(project))
                 {
-                    w.Editor.LoadProject(project);
+                    await w.Editor.LoadProjectAsync(project);
                     if (App.HasArg("--snapshot-include-deps")) await w.Editor.IncludeDependenciesAsync();
                 }
                 else if (!string.IsNullOrEmpty(inst) && File.Exists(inst))
@@ -177,7 +187,7 @@ namespace J365.IntunePSApp
                     string fixtureProject = Path.Combine(fixture, PackageLayout.ProjectFile);
                     Json.Save(fixtureProject, settings);
                     PackageRevision.Save(fixture, settings);
-                    w.Editor.LoadProject(fixtureProject);
+                    await w.Editor.LoadProjectAsync(fixtureProject);
                     if (!w.Editor.CurrentBuildMatchesSettings) throw new InvalidOperationException("A freshly loaded build does not match its settings.");
                     var owner = (System.Windows.Controls.TextBox)w.Editor.FindName("TxtOwner");
                     owner.Text += " changed";
@@ -187,7 +197,7 @@ namespace J365.IntunePSApp
                     await Shot("04-editor-needs-rebuild");
                     if (((FrameworkElement)w.Editor.FindName("PublishCallout")).IsEnabled || ((FrameworkElement)w.Editor.FindName("TestActions")).IsEnabled)
                         throw new InvalidOperationException("Stale package actions remain visually enabled.");
-                    w.Editor.LoadProject(fixtureProject);
+                    await w.Editor.LoadProjectAsync(fixtureProject);
                     if (w.Editor.LastIntuneFolder != null) throw new InvalidOperationException("Reopening offered a stale build.");
                     await Shot("04-editor-reopened-changes");
                     File.WriteAllText(Path.Combine(dir, "workspace-checks.txt"), "load, edit, save, stale build and reopen: passed");
@@ -214,13 +224,19 @@ namespace J365.IntunePSApp
                     string folder = w.Editor.LastIntuneFolder is string built && Directory.Exists(built) ? built
                         : Directory.CreateDirectory(Path.Combine(AppPaths.Temp, "publish-check-" + Guid.NewGuid().ToString("N"))).FullName;
                     string earlier = EarlierVersion(version);
-                    var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, name, name, version);
-                    publish.ShowSampleMatches(new System.Collections.Generic.List<(string Id, string Name, string Version, bool SameMark)>
+                    Views.PublishDialog Publish()
                     {
-                        ("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, true),
-                        ("5a9c3e1f-2b4d-4c6e-8f1a-3b5d7e9f1a2c", name, EarlierVersion(earlier), true)
-                    });
-                    await ShotDialog(publish, "09-publish-supersede");
+                        var publish = new Views.PublishDialog(IntunePublisher.Prepare(folder), name + " " + version, name, name, version);
+                        publish.ShowSampleMatches(new System.Collections.Generic.List<RelatedApp>
+                        {
+                            new RelatedApp("1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83", name, earlier, SameMark: true),
+                            new RelatedApp("5a9c3e1f-2b4d-4c6e-8f1a-3b5d7e9f1a2c", name, EarlierVersion(earlier), SameMark: true)
+                        });
+                        return publish;
+                    }
+                    await ShotDialog(Publish(), "09-publish-supersede");
+                    var assignment = Publish();
+                    await ShotDialog(assignment, "09-publish-assignment", assignment.ShowSampleAssignment);
                     var sample = Views.AppStatusWindow.Sample();
                     await ShotDialog(new Views.AppStatusWindow(sample.AppId, $"{sample.Name} {sample.Version}", null, sample), "10-status");
                 }
@@ -285,15 +301,16 @@ namespace J365.IntunePSApp
         }
 
         /// <summary>
-        /// A version before <paramref name="version"/> for the sample apps of the captures: "26.06" gives "25.01" (versions
-        /// numbered by year and release), "3.2.0" gives "2.2.0".
+        /// A version before <paramref name="version"/> for the sample apps of the captures: the last number above zero goes
+        /// down by one ("26.06" gives "26.05", "3.2.0" gives "3.1.0").
         /// </summary>
         internal static string EarlierVersion(string version)
         {
             var parts = (version ?? "").Split('.');
-            if (!int.TryParse(parts[0], out int major) || major <= 0) return "0.9";
-            if (parts.Length == 2 && parts[1].Length == 2) return $"{major - 1}.01";
-            parts[0] = (major - 1).ToString();
+            int last = Array.FindLastIndex(parts, p => int.TryParse(p, out int n) && n > 0);
+            if (last < 0) return "0.9";
+            string number = (int.Parse(parts[last]) - 1).ToString();
+            parts[last] = parts[last].StartsWith('0') ? number.PadLeft(parts[last].Length, '0') : number;
             return string.Join(".", parts);
         }
     }

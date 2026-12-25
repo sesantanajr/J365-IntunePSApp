@@ -22,9 +22,10 @@ namespace J365.IntunePSApp.Tests;
 /// </summary>
 internal sealed class IntuneGraphMock : IDisposable
 {
-    private readonly HttpListener _listener = new HttpListener();
+    private readonly HttpListener _listener;
     private bool _committed;
     private int _exportPolls;
+    private int _uploading;
     public string Base { get; }
     public List<(string Method, string Path, string Body)> Calls { get; } = new List<(string, string, string)>();
 
@@ -34,6 +35,30 @@ internal sealed class IntuneGraphMock : IDisposable
     /// <summary>Answers "displayName eq '...'" with the apps of that name only, as Intune does (off: every app, as before 3.0.6).</summary>
     public bool FilterByName { get; set; }
     public bool RefuseRelationships { get; set; }
+    /// <summary>403 to a list of every app (a search by name still answers).</summary>
+    public bool RefuseWholeList { get; set; }
+    /// <summary>What the line does to a request: an HTTP status answered instead of the tenant's, <see cref="Drop"/>,
+    /// <see cref="DropAnswer"/>, <see cref="CutAnswer"/> or 0 (nothing). Receives the method, the path and how many requests of both came before.</summary>
+    public Func<string, string, int, int> Interfere { get; set; }
+    /// <summary>The connection falls before the tenant sees the request.</summary>
+    public const int Drop = -1;
+    /// <summary>The tenant does what was asked, and its answer is lost on the way back.</summary>
+    public const int DropAnswer = -2;
+    /// <summary>The tenant does what was asked, and its answer arrives incomplete.</summary>
+    public const int CutAnswer = -3;
+    /// <summary>The seconds a refused request is asked to wait before it is sent again; 0 leaves that to who sent it.</summary>
+    public int RetryAfter { get; set; }
+    /// <summary>What the tenant says of an app that was just created ("processing" until Intune has read it from the Store).</summary>
+    public string PublishingState { get; set; } = "published";
+    /// <summary>The access token given out (a JWT when a test needs its claims).</summary>
+    public string AccessToken { get; set; } = "mock-access";
+    /// <summary>How many apps each page of a list has.</summary>
+    public int PageSize { get; set; } = int.MaxValue;
+    /// <summary>How long each access token is said to last.</summary>
+    public int TokenSeconds { get; set; } = 3600;
+    /// <summary>How long the storage takes to accept a block, and the most blocks it received at the same time.</summary>
+    public int BlockMilliseconds { get; set; }
+    public int MostBlocksAtOnce { get; private set; }
 
     public JsonObject App { get; set; }
     public JsonArray Assignments { get; set; } = new JsonArray();
@@ -48,18 +73,17 @@ internal sealed class IntuneGraphMock : IDisposable
 
     public IntuneGraphMock()
     {
-        int port;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0)) { probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); }
-        Base = $"http://127.0.0.1:{port}";
-        _listener.Prefixes.Add(Base + "/");
-        _listener.Start();
-        Task.Run(async () =>
+        _listener = EntraAuth.Listen("127.0.0.1", out string address);
+        Base = address;
+        // Threads of its own: where there are few processors the other tests keep the pool busy, and requests sent together would be answered one by one.
+        static void Aside(ThreadStart work) => new Thread(work) { IsBackground = true, Name = "Intune (simulated)" }.Start();
+        Aside(() =>
         {
             while (_listener.IsListening)
             {
                 HttpListenerContext ctx;
-                try { ctx = await _listener.GetContextAsync(); } catch { return; }
-                try { Handle(ctx); } catch { try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { } }
+                try { ctx = _listener.GetContext(); } catch { return; }
+                Aside(() => { try { Handle(ctx); } catch { try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { } } });
             }
         });
     }
@@ -70,8 +94,15 @@ internal sealed class IntuneGraphMock : IDisposable
         ["createdDateTime"] = created, ["notes"] = "Packaged with J365 IntunePSApp"
     };
 
-    private static void Reply(HttpListenerContext ctx, int status, string json = null, string type = "application/json")
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<HttpListenerContext, int> _spoiled = new System.Collections.Concurrent.ConcurrentDictionary<HttpListenerContext, int>();
+
+    private void Reply(HttpListenerContext ctx, int status, string json = null, string type = "application/json")
     {
+        if (_spoiled.TryRemove(ctx, out int spoil))
+        {
+            if (spoil == DropAnswer) { ctx.Response.Abort(); return; }
+            json = json?.Substring(0, json.Length / 2);
+        }
         ctx.Response.StatusCode = status;
         if (json != null)
         {
@@ -84,21 +115,52 @@ internal sealed class IntuneGraphMock : IDisposable
 
     private static string Error(string code, string message) => new JsonObject { ["error"] = new JsonObject { ["code"] = code, ["message"] = message } }.ToJsonString();
 
+    private static string Length(Stream content)
+    {
+        var part = new byte[1 << 16];
+        long length = 0;
+        for (int read; (read = content.Read(part, 0, part.Length)) > 0;) length += read;
+        return length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private void Handle(HttpListenerContext ctx)
     {
         var req = ctx.Request;
         string path = Uri.UnescapeDataString(req.Url.AbsolutePath);
         string query = Uri.UnescapeDataString(req.Url.Query);
-        string body = new StreamReader(req.InputStream, Encoding.UTF8).ReadToEnd();
-        lock (Calls) Calls.Add((req.HttpMethod, path + query, body));
+        // The blocks of a package are only counted: the content of a large one would fill the memory of the tests.
+        string body = path.StartsWith("/blob/") && query.Contains("comp=block&") ? Length(req.InputStream) : new StreamReader(req.InputStream, Encoding.UTF8).ReadToEnd();
+        int before;
+        lock (Calls)
+        {
+            before = Calls.Count(c => c.Method == req.HttpMethod && c.Path.Split('?')[0] == path);
+            Calls.Add((req.HttpMethod, path + query, body));
+        }
+        int act = Interfere?.Invoke(req.HttpMethod, path, before) ?? 0;
+        if (act > 0)
+        {
+            if (RetryAfter > 0) ctx.Response.Headers["Retry-After"] = RetryAfter.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Reply(ctx, act, Error("ServiceUnavailable", "The service is busy."));
+            return;
+        }
+        if (act == Drop) { ctx.Response.Abort(); return; }
+        if (act != 0) _spoiled[ctx] = act;
 
         if (path.EndsWith("/oauth2/v2.0/token"))
         {
-            Reply(ctx, 200, new JsonObject { ["token_type"] = "Bearer", ["access_token"] = "mock-access", ["refresh_token"] = "mock-refresh-2", ["expires_in"] = 3600 }.ToJsonString());
+            Reply(ctx, 200, new JsonObject { ["token_type"] = "Bearer", ["access_token"] = AccessToken, ["refresh_token"] = "mock-refresh-2", ["expires_in"] = TokenSeconds }.ToJsonString());
             return;
         }
         // "Azure Storage": the signed upload address of the content, and the download of an exported report.
-        if (path.StartsWith("/blob/")) { Reply(ctx, 201); return; }
+        if (path.StartsWith("/blob/"))
+        {
+            int now = Interlocked.Increment(ref _uploading);
+            lock (Calls) MostBlocksAtOnce = Math.Max(MostBlocksAtOnce, now);
+            if (BlockMilliseconds > 0) Thread.Sleep(BlockMilliseconds);
+            Interlocked.Decrement(ref _uploading);
+            Reply(ctx, 201);
+            return;
+        }
         if (path == "/download/report.zip")
         {
             var objects = new JsonArray(Rows.Select(r =>
@@ -118,15 +180,16 @@ internal sealed class IntuneGraphMock : IDisposable
             return;
         }
         string auth = req.Headers["Authorization"] ?? "";
-        if (auth != "Bearer mock-access") { Reply(ctx, 401, Error("InvalidAuthenticationToken", "no token")); return; }
+        if (auth != "Bearer " + AccessToken) { Reply(ctx, 401, Error("InvalidAuthenticationToken", "no token")); return; }
 
         const string apps = "/beta/deviceAppManagement/mobileApps";
         const string reports = "/beta/deviceManagement/reports/";
         string method = req.HttpMethod;
-        if (path == apps && method == "GET")
+        if ((path == apps || path == apps + "/microsoft.graph.win32LobApp") && method == "GET")
         {
             var listed = Existing.AsEnumerable();
             int eq = query.IndexOf("displayName eq '", StringComparison.Ordinal);
+            if (RefuseWholeList && eq < 0) { Reply(ctx, 403, Error("Forbidden", "The list is refused.")); return; }
             if (FilterByName && eq >= 0)
             {
                 string rest = query.Substring(eq + "displayName eq '".Length);
@@ -139,7 +202,22 @@ internal sealed class IntuneGraphMock : IDisposable
                 }
                 listed = listed.Where(a => string.Equals((string)a["displayName"], name.ToString(), StringComparison.OrdinalIgnoreCase));
             }
-            Reply(ctx, 200, new JsonObject { ["value"] = new JsonArray(listed.Select(a => (JsonNode)a.DeepClone()).ToArray()) }.ToJsonString());
+            // Like Microsoft Graph: only the properties of $select, a page at a time.
+            var select = System.Text.RegularExpressions.Regex.Match(query, @"[?&]\$select=([^&]+)");
+            JsonNode Shown(JsonObject a)
+            {
+                var copy = (JsonObject)a.DeepClone();
+                if (select.Success)
+                    foreach (string other in copy.Select(p => p.Key).Except(select.Groups[1].Value.Split(',')).Where(k => k is not ("id" or "@odata.type")).ToList()) copy.Remove(other);
+                return copy;
+            }
+            var skip = System.Text.RegularExpressions.Regex.Match(query, @"[?&]\$skiptoken=(\d+)");
+            int from = skip.Success ? int.Parse(skip.Groups[1].Value) : 0;
+            var all = listed.ToList();
+            var answer = new JsonObject { ["value"] = new JsonArray(all.Skip(from).Take(PageSize).Select(Shown).ToArray()) };
+            if ((long)from + PageSize < all.Count)
+                answer["@odata.nextLink"] = Base + req.Url.AbsolutePath + System.Text.RegularExpressions.Regex.Replace(req.Url.Query, @"[&]\$skiptoken=\d+", "") + "&$skiptoken=" + (from + PageSize);
+            Reply(ctx, 200, answer.ToJsonString());
             return;
         }
         if (path == apps && method == "POST")
@@ -156,15 +234,18 @@ internal sealed class IntuneGraphMock : IDisposable
             string tail = rest.Substring(id.Length);
             if (tail.Length == 0 && method == "GET")
             {
-                if (query.Contains("$select=publishingState")) { Reply(ctx, 200, "{\"publishingState\":\"published\"}"); return; }
+                if (query.Contains("$select=publishingState")) { Reply(ctx, 200, "{\"publishingState\":\"" + PublishingState + "\"}"); return; }
                 var found = Existing.FirstOrDefault(a => (string)a["id"] == id) ?? (App != null && (string)App["id"] == id ? App : null);
                 if (found == null) Reply(ctx, 404, Error("ResourceNotFound", "The app was not found."));
                 else Reply(ctx, 200, found.ToJsonString());
                 return;
             }
+            if (tail.Length == 0 && method == "PATCH" && Existing.FirstOrDefault(a => (string)a["id"] == id) is JsonObject changed)
+                foreach (var p in JsonNode.Parse(body)!.AsObject().ToList()) changed[p.Key] = p.Value?.DeepClone();
             if (tail.Length == 0 && (method == "PATCH" || method == "DELETE")) { Reply(ctx, 204); return; }
             if (tail == "/microsoft.graph.win32LobApp/contentVersions" && method == "POST") { Reply(ctx, 201, "{\"id\":\"1\"}"); return; }
-            if (tail == "/microsoft.graph.win32LobApp/contentVersions/1/files" && method == "POST") { Reply(ctx, 201, "{\"id\":\"file-1\"}"); return; }
+            // Every file starts waiting for its upload address, also in the second publication of a test.
+            if (tail == "/microsoft.graph.win32LobApp/contentVersions/1/files" && method == "POST") { _committed = false; Reply(ctx, 201, "{\"id\":\"file-1\"}"); return; }
             if (tail == "/microsoft.graph.win32LobApp/contentVersions/1/files/file-1" && method == "GET")
             {
                 Reply(ctx, 200, new JsonObject { ["uploadState"] = _committed ? "commitFileSuccess" : "azureStorageUriRequestSuccess", ["azureStorageUri"] = Base + "/blob/content?sv=1" }.ToJsonString());
@@ -286,15 +367,16 @@ public class Release28Tests
         + "<ProfileIdentifier>ProfileVersion1</ProfileIdentifier><FileDigest>ZGlnZXN0</FileDigest><FileDigestAlgorithm>SHA256</FileDigestAlgorithm></EncryptionInfo></ApplicationInfo>";
 
     /// <summary>The Intune folder of a package "Contoso Tool 2.0.0", with its .intunewin, detection, intune-app.json and the current script.</summary>
-    private static string Package(TempFolder tmp, string notes = "Packaged with J365 IntunePSApp")
+    internal static string Package(TempFolder tmp, string notes = "Packaged with J365 IntunePSApp", long contentBytes = 3000)
     {
         string intune = Path.Combine(tmp.Path, PackageLayout.IntuneDir);
         Directory.CreateDirectory(intune);
         using (var zip = ZipFile.Open(Path.Combine(intune, "Contoso_Tool_2.0.0.intunewin"), ZipArchiveMode.Create))
         {
             using (var w = new StreamWriter(zip.CreateEntry("IntuneWinPackage/Metadata/Detection.xml").Open(), new UTF8Encoding(false))) w.Write(DetectionXml);
-            using var content = zip.CreateEntry("IntuneWinPackage/Contents/IntunePackage.intunewin").Open();
-            content.Write(new byte[3000], 0, 3000);
+            using var content = zip.CreateEntry("IntuneWinPackage/Contents/IntunePackage.intunewin", CompressionLevel.Fastest).Open();
+            var zeros = new byte[1 << 20];
+            for (long left = contentBytes; left > 0; left -= zeros.Length) content.Write(zeros, 0, (int)Math.Min(left, zeros.Length));
         }
         File.WriteAllText(Path.Combine(intune, "Detection_Contoso_Tool.ps1"), "Write-Output 'Detected'", new UTF8Encoding(false));
         var meta = new JsonObject
@@ -310,9 +392,10 @@ public class Release28Tests
     }
 
     /// <summary>Publish-ToIntune.ps1 in Windows PowerShell 5.1, as the application runs it (no window, the session handed over).</summary>
-    private static (int ExitCode, string Output, PublishResult Result) Publish(string script, IntuneGraphMock mock, string arguments)
+    internal static (int ExitCode, string Output, PublishResult Result) Publish(string script, IntuneGraphMock mock, string arguments, string powerShell = null, string tenant = Tenant)
     {
-        var psi = ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -TenantId {Tenant} -ClientId {Client} -Force -GraphUrl \"{mock.Base}\" -LoginUrl \"{mock.Base}/login\" {arguments}");
+        var psi = ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\" -TenantId {tenant} -ClientId {Client} -Force -GraphUrl \"{mock.Base}\" -LoginUrl \"{mock.Base}/login\" {arguments}");
+        if (powerShell != null) psi.FileName = powerShell;
         psi.Environment["J365_GRAPH_REFRESH_TOKEN"] = "mock-refresh";
         var run = ToolsService.RunPowerShell(psi, 180000);
         Assert.False(run.TimedOut, "The publication did not finish.");
@@ -374,7 +457,9 @@ public class Release28Tests
         Assert.True(r.SupersedenceFailed);
         Assert.Contains("too many nodes", r.Supersedence);
         Assert.Single(mock.Requests("GET", "/mobileApps/1d7e4c2b-9f3a-4b8e-a5c6-7e2f1d0b9a83"));
-        Assert.Empty(mock.Requests("GET", "$filter="));
+        // The one list by name is made right before the creation, to know afterwards which app is its own (3.2.0).
+        Assert.Single(mock.Requests("GET", "$filter="));
+        Assert.True(mock.Calls.FindIndex(c => c.Path.Contains("$filter=")) == mock.Calls.FindIndex(c => c.Method == "POST" && c.Path.EndsWith("/mobileApps")) - 1);
         // The complete app stays.
         Assert.Empty(mock.Requests("DELETE", "/mobileApps/"));
         Assert.Contains("Properties > Supersedence", output);
@@ -630,10 +715,14 @@ public class Release28Tests
         Assert.Equal(12, lines.Count);
         Assert.Contains("0x87D1041C", lines[0] + lines[1]);
         Assert.StartsWith("CTS-ARM-0004", lines.Last());
-        Assert.Equal("25.01", SnapshotRunner.EarlierVersion("26.06"));
-        Assert.Equal("24.01", SnapshotRunner.EarlierVersion("25.01"));
-        Assert.Equal("2.2.0", SnapshotRunner.EarlierVersion("3.2.0"));
-        Assert.Equal("0.9", SnapshotRunner.EarlierVersion("0.5"));
+        // A version that looks like a release of the same application: the last number above zero goes down.
+        Assert.Equal("26.05", SnapshotRunner.EarlierVersion("26.06"));
+        Assert.Equal("26.04", SnapshotRunner.EarlierVersion(SnapshotRunner.EarlierVersion("26.06")));
+        Assert.Equal("3.1.0", SnapshotRunner.EarlierVersion("3.2.0"));
+        Assert.Equal("159.0.8154.112", SnapshotRunner.EarlierVersion("159.0.8154.113"));
+        Assert.Equal("0.4", SnapshotRunner.EarlierVersion("0.5"));
+        Assert.Equal("1.99", SnapshotRunner.EarlierVersion("1.100"));
         Assert.Equal("0.9", SnapshotRunner.EarlierVersion("beta"));
+        Assert.Equal("0.9", SnapshotRunner.EarlierVersion(null));
     });
 }

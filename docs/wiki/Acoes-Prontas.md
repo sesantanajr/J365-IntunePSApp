@@ -9,7 +9,7 @@
 <p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/pt-BR/actions.png" alt="Etapa 4 — 23 ações prontas do PSAppDeployToolkit 4 e arquivos extras" width="100%"></p>
 
 > [!NOTE]
-> **Registro de Usuário em Pacotes SYSTEM:** Use a ação **Definir valor no registro de todos os usuários** (`SetAllUsersRegistry`) em vez de gravar direto em `HKCU:` — ela utiliza o `Invoke-ADTAllUsersRegistryAction` do PSADT 4 para aplicar em sessões ativas, perfis descarregados (`NTUSER.DAT`) e no perfil padrão.
+> **Registro de Usuário em Pacotes SYSTEM:** Use a ação **Definir registro para todos os usuários (HKCU)** (`SetUserRegistry`) em vez de gravar direto em `HKCU:` — ela utiliza o `Invoke-ADTAllUsersRegistryAction` do PSADT 4 para aplicar em sessões ativas, perfis descarregados (`NTUSER.DAT`) e no perfil padrão.
 
 ---
 
@@ -21,6 +21,16 @@ A etapa 4 do editor oferece **23 ações prontas** (`ActionCatalog.cs`) que gera
 - **`PostUninstall`** — depois de desinstalar e remover a marca
 
 Toda ação possui a opção **Continuar em caso de erro**, que envolve os comandos em `try / catch`, registra aviso no log (`Severity 2`) e restaura `$adtSession.GetExitCode()` para não reprovar a implantação no Intune.
+
+## O que as Ações Garantem Desde a 3.2.0
+
+- **A resposta do instalador fica.** Uma ação que inicia um programa (importar um `.reg`, uma dependência, uma desinstalação) não troca mais o código de saída do instalador; só uma ação que precisa ela mesma de um reinício diz isso ([capítulo 4](Motor-de-Instalacao-e-Desinstalacao.md)).
+- **`return` termina só aquele script.** Em uma ação *Script PowerShell*, ele pulava as ações seguintes e a marca do pacote. `exit` continua encerrando o pacote inteiro, e a revisão avisa.
+- **Nada que é de todos pode ser apagado.** Uma ação *Apagar arquivo*, *Apagar pasta* ou *Remover chave ou valor do registro* que aponte para uma unidade, o Windows, o Program Files, um perfil de usuário ou uma chave como `HKLM:\SOFTWARE` é recusada antes de gerar, porque rodaria em todos os dispositivos.
+- **Os números são conferidos antes de chegar a um dispositivo:** inteiros ou hexadecimais (`0x10`), até `4294967295` em `DWord` e `18446744073709551615` em `QWord`.
+- **`[ ]` no nome é texto:** `App [x64]` é copiado, extraído e apagado como está escrito.
+- **Variáveis dentro de um valor de ambiente** (`%ProgramFiles%\App`) são gravadas com o tipo que o Windows expande.
+- **Um arquivo `.reg` com `HKEY_CURRENT_USER`** em um pacote que instala como `SYSTEM` é apontado na revisão: ele gravaria no registro da conta `SYSTEM`.
 
 ---
 
@@ -90,6 +100,8 @@ O botão **Verificar script** (ou `J365.IntunePSApp.exe --audit`) analisa seus s
 - **`J365-SEC005`:** senha em texto claro (`ConvertTo-SecureString -AsPlainText`)
 - **`J365-SEC006`:** escrita em `HKCU` sob `SYSTEM` fora de `Invoke-ADTAllUsersRegistryAction` / `-SID`
 - **`J365-SEC007`:** pausa improvisada com `cmd /c ping -n`
+
+Desde a 3.2.0 a verificação lê o código e não os comentários, como o PowerShell faz: uma ajuda que diz *"substitui o Invoke-Expression"* não é um achado. Um `#` dentro de um texto ou no meio de uma palavra não inicia um comentário, um comentário que ninguém fechou não esconde nada, e os números de linha continuam sendo os do arquivo.
 
 ---
 

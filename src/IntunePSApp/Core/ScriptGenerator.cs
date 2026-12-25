@@ -204,6 +204,90 @@ namespace J365.IntunePSApp.Core
             ""
         };
 
+        // ------------------------------------------------------------------ note of an update that started
+
+        /// <summary>
+        /// Registry key, in the hive of the mark, where a package that only updates (<see cref="PackageSettings.UpdateOnly"/>) notes
+        /// that it started: one value per application, named like its mark, with the time the mark had then. It is not a mark: a
+        /// mark says "installed by this package" just by being there.
+        /// </summary>
+        public const string PendingRoot = @"SOFTWARE\J365\IntunePSApp\PendingUpdates";
+
+        /// <summary>What the note says where the application had no package mark (it was installed some other way).</summary>
+        private const string NoMark = "no mark";
+
+        /// <summary>
+        /// The old version is removed before the new one is installed. A setup that fails in between leaves the device without the
+        /// application, and a requirement that only looked for it would answer "not installed" from then on: no new attempt, and
+        /// "Not applicable" in the reports. This note answers for the application until the new version is in. Another package of
+        /// this application, which knows nothing of the note, may install or uninstall it afterwards and leave the note behind:
+        /// the mark has another time, or is gone.
+        /// </summary>
+        private static List<string> WriteNoteLines(PackageSettings s) => new List<string>
+        {
+            "    ## This package only updates: Intune runs it where the application is installed. From here on the old version may be gone",
+            "    ## before the new one is in. The requirement rule reads this note, so an update that fails is tried again. It repeats",
+            "    ## the time of the package mark: the note counts until some package gives the mark another one, or takes it away.",
+            $"    $noteRoot = {MarkHive(s)}",
+            $"    $noteTime = {Lit(NoMark)}",
+            $"    $noteMark = $noteRoot.OpenSubKey({Lit(MarkKey(s))})",
+            "    if ($noteMark) { $noteTime = [System.String]$noteMark.GetValue('InstalledUtc'); $noteMark.Close() }",
+            $"    $noteKey = $noteRoot.CreateSubKey({Lit(PendingRoot)})",
+            $"    $noteKey.SetValue({Lit(MarkId(s))}, $noteTime)",
+            "    $noteKey.Close()",
+            "    $noteRoot.Close()",
+            ""
+        };
+
+        private static List<string> RemoveNoteLines(PackageSettings s, string reason) => new List<string>
+        {
+            "    ## " + reason,
+            $"    $noteRoot = {MarkHive(s)}",
+            $"    $noteKey = $noteRoot.OpenSubKey({Lit(PendingRoot)}, $true)",
+            $"    if ($noteKey) {{ $noteKey.DeleteValue({Lit(MarkId(s))}, $false); $noteKey.Close() }}",
+            "    $noteRoot.Close()",
+            ""
+        };
+
+        /// <summary>
+        /// Clear-J365UpdateNote: a package that only updates and stops with a version still installed (the removal failed, the
+        /// setup gave up before it changed anything) leaves nothing pending. With the note left behind, the application would come
+        /// back to whoever removes it later. It looks for what the requirement rule looks for (<see cref="RequirementScript"/>).
+        /// </summary>
+        private static List<string> NoteHelpers(PackageSettings s)
+        {
+            string file = InstalledCopies(s).File;
+            bool userCopies = s.RemovePreviousVersions && RemovesUserCopies(s);
+            var L = new List<string>();
+            if (userCopies) L.AddRange(new[] { "", "## True from the moment this package gets to the copies installed for one user.", "$script:j365UsersServed = $false" });
+            L.AddRange(new[]
+            {
+                "",
+                "function Clear-J365UpdateNote",
+                "{",
+                "    ## This package only updates, and it stops here. Where a version is still installed nothing is pending: the",
+                "    ## application answers for itself, and it does not come back when somebody removes it later.",
+                "    try",
+                "    {",
+                "        $there = @(Get-J365InstalledCopies).Count -gt 0"
+            });
+            if (file.Length > 0) L.Add($"        if (-not $there) {{ $there = Test-Path -LiteralPath ([System.Environment]::ExpandEnvironmentVariables({Lit(file)})) -PathType Leaf }}");
+            if (userCopies)
+            {
+                L.Add("        ## Once the package got to them, the copy that is left may be of another user: who lost theirs gets the new version.");
+                L.Add("        if (-not $there -and -not $script:j365UsersServed) { $there = @(Get-J365UserCopies).Count -gt 0 }");
+            }
+            L.Add("        if (-not $there) { return }");
+            L.AddRange(RemoveNoteLines(s, "A version is still installed: the note goes.").Where(x => x.Length > 0).Select(x => "    " + x));
+            L.AddRange(new[]
+            {
+                "    }",
+                "    catch { Write-ADTLogEntry -Message \"The note of this update stays: $($_.Exception.Message)\" -Severity 2 }",
+                "}"
+            });
+            return L;
+        }
+
         // ------------------------------------------------------------------ Invoke-AppDeployToolkit.ps1
 
         public static string DeployScript(string templateText, PackageSettings s, string installerRelative)
@@ -351,13 +435,30 @@ namespace J365.IntunePSApp.Core
             L.Add("    ## Progress dialog.");
             L.Add(string.IsNullOrWhiteSpace(s.ProgressMessage) ? "    Show-ADTInstallationProgress" : $"    Show-ADTInstallationProgress -StatusMessage {Lit(s.ProgressMessage)}");
             L.Add("");
+            if (s.UpdateOnly)
+            {
+                L.AddRange(WriteNoteLines(s));
+                // Not indented: the code of an action is written as it was typed (a here-string ends at the first column).
+                L.Add("    ## Whatever stops the update from here on goes through the end of this block (its lines keep their margin).");
+                L.Add("    try");
+                L.Add("    {");
+            }
             // Pre-install actions prepare the device (stop a service, install a dependency): they run before the
             // removal of the versions already installed, so they can help it.
             AddActions(L, s, "PreInstall");
+            // The removal and the installer leave their own exit codes after it.
+            bool remembersRestart = s.Actions.Any(a => a.Phase == "PreInstall" && (ActionCatalog.LeavesExitCode(a) || a.Type == "RunPowerShell"));
+            if (remembersRestart)
+            {
+                L.Add("    ## A restart one of the actions above needs (a dependency, for example) is also reported after the installation.");
+                L.Add("    $j365RestartNeeded = $adtSession.GetExitCode() -in 3010, 1641");
+                L.Add("");
+            }
             if (s.RemovePreviousVersions) { L.AddRange(RemoveBeforeInstallLines(s, installerRel)); L.Add(""); }
             if (s.RemovePreviousVersions && RemovesUserCopies(s))
             {
                 L.Add("    ## Copies installed for one user are not seen by the removal above, which runs as SYSTEM: they are removed as that user.");
+                if (s.UpdateOnly) L.Add("    $script:j365UsersServed = $true");
                 L.Add("    Invoke-J365UserCleanup");
                 L.Add("");
             }
@@ -365,7 +466,13 @@ namespace J365.IntunePSApp.Core
             Mark(L, "Install", "$adtSession.DeploymentType");
             L.Add("    ## Installs " + Comment($"{s.AppName} {s.AppVersion}".Trim()) + ".");
             L.Add(InstallCommand(s, installerRel, "Install"));
+            if (remembersRestart) L.Add("    if ($j365RestartNeeded -and ($adtSession.GetExitCode() -ne 1641)) { $adtSession.SetExitCode(3010) }");
             L.Add("");
+            if (s.UpdateOnly)
+            {
+                L.AddRange(new[] { "    }", "    catch", "    {", "        Clear-J365UpdateNote", "        throw", "    }" });
+                L.AddRange(RemoveNoteLines(s, "The new version is in: the application answers for itself again."));
+            }
             L.Add("");
             Mark(L, "Post-Install", "\"Post-$($adtSession.DeploymentType)\"");
             AddActions(L, s, "PostInstall");
@@ -422,13 +529,14 @@ namespace J365.IntunePSApp.Core
             L.Add("    if ($keptApps.Count -gt 0)");
             L.Add("    {");
             L.Add("        Write-ADTLogEntry -Message ('A newer version is already installed and is kept (this package would downgrade it): ' + (($keptApps | ForEach-Object { \"$($_.DisplayName) $($_.DisplayVersion)\".Trim() }) -join '; '))");
+            if (s.UpdateOnly) L.AddRange(RemoveNoteLines(s, "No update is pending: a newer version is in.").Select(x => x.Length > 0 ? "    " + x : x));
             // The copy that is kept gets the configuration of the package too (registry settings, shortcuts, files): the
             // post-install actions run before the mark, so a failed action leaves no mark and Intune tries again.
             var post = s.Actions.Where(a => a.Phase == "PostInstall").ToList();
             if (post.Count > 0)
             {
                 L.Add("        ## The post-install actions of the package also apply to the copy that is kept.");
-                foreach (var a in post) L.AddRange(ActionCatalog.Generate(a, s.InstallBehavior == "User").Select(x => x.Length > 0 ? "    " + x : x));
+                foreach (var a in post) L.AddRange(ActionCatalog.Generate(a, s.InstallBehavior == "User", 4));
             }
             if (s.DetectionRequireMark) L.AddRange(WriteMarkLines(s).Select(x => x.Length > 0 ? "    " + x : x));
             L.Add("        return");
@@ -438,36 +546,76 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>
+        /// Get-J365VersionKey: <see cref="VersionUtil.Key"/> in PowerShell, with the same patterns. The scripts of the package,
+        /// the detection script and Publish-ToIntune.ps1 all carry this text (a test compares them).
+        /// </summary>
+        internal static List<string> VersionKeyFunction() => new List<string>
+        {
+            "function Get-J365VersionKey([string]$Version)",
+            "{",
+            "    # A version as text that sorts as the version does: its numbers, then 0 (a preview: alpha, beta, rc), 1 (the release) or",
+            "    # 2 (a service pack, a patch letter, a build) and its name. The architecture and the edition say nothing. Empty: no number.",
+            "    $v = ([string]$Version).Trim().ToLowerInvariant()",
+            "    $plus = $v.IndexOf('+')",
+            "    if ($plus -ge 0) { $v = $v.Substring(0, $plus) }",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.QualifierPattern) + ", ' ').Trim()",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.SeparatorPattern) + ", '.')",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.DatePattern) + ", '$1.$2.$3')",
+            "    if (-not [regex]::IsMatch($v, '[0-9]')) { return '' }",
+            "    $v = [regex]::Replace($v, " + Lit(VersionUtil.PrefixPattern) + ", '')",
+            "    $numbers = [regex]::Match($v, " + Lit(VersionUtil.NumbersPattern) + ").Value",
+            "    $parts = @($numbers -split '\\.')",
+            "    $key = ''",
+            "    for ($i = 0; $i -lt " + VersionUtil.KeyParts + "; $i++)",
+            "    {",
+            "        $number = if ($i -lt $parts.Count) { ([string]$parts[$i]).TrimStart('0') } else { '' }",
+            "        if ($number.Length -gt " + VersionUtil.KeyDigits + ") { $number = $number.Substring(0, " + VersionUtil.KeyDigits + ") }",
+            "        $key += $number.PadLeft(" + VersionUtil.KeyDigits + ", '0') + '.'",
+            "    }",
+            "    $rest = $v.Substring($numbers.Length)",
+            "    if ([regex]::IsMatch($rest, " + Lit(VersionUtil.PreviewPattern) + ")) { $key += '0' }",
+            "    elseif ([regex]::IsMatch($rest, " + Lit(VersionUtil.PatchPattern) + ")) { $key += '2' }",
+            "    else { return ($key + '1') }",
+            "    $rest = [regex]::Replace([regex]::Replace($rest, '[^a-z0-9]+', ' ').Trim(), '(?<=[a-z]) (?=[0-9])', '')",
+            "    return ($key + [regex]::Replace($rest, '[0-9]+', { param($d) $d.Value.TrimStart('0').PadLeft(" + VersionUtil.KeyDigits + ", '0') }))",
+            "}"
+        };
+
+        /// <summary>Compare-J365Version: <see cref="VersionUtil.CompareInstalled"/> in PowerShell.</summary>
+        internal static List<string> CompareVersionFunction() => new List<string>
+        {
+            "function Compare-J365Version([string]$Installed, [string]$Package)",
+            "{",
+            "    # -1: older than the package. 0: the same release. 1: newer. The same numbers with a build or a patch named on one side only",
+            "    # are the same release: many applications register '5.0 (Build 1234)' for 5.0, and others only '2.0.1' for 2.0.1-1.",
+            "    $a = Get-J365VersionKey $Installed",
+            "    $b = Get-J365VersionKey $Package",
+            "    if (-not $b) { return 0 }",
+            "    if (-not $a) { return -1 }",
+            "    $rank = " + VersionUtil.KeyParts * (VersionUtil.KeyDigits + 1),
+            "    if ($a.Substring(0, $rank) -eq $b.Substring(0, $rank) -and @('12', '21') -contains ($a.Substring($rank, 1) + $b.Substring($rank, 1))) { return 0 }",
+            "    return [System.Math]::Sign([string]::CompareOrdinal($a, $b))",
+            "}"
+        };
+
+        /// <summary>
         /// Test-J365NewerVersion, written inside a function of the package (four spaces in): true when the installed
-        /// version is higher than the version of the package. Numbers are compared as numbers, a suffix after them as text.
+        /// version is higher than the version of the package.
         /// </summary>
         internal static List<string> NewerVersionFunction()
         {
-            var L = new List<string>();
-            L.Add("    function Test-J365NewerVersion([string]$Installed, [string]$Package)");
-            L.Add("    {");
-            L.Add("        $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\\d),\\s*(?=\\d)', '.'); $v = [regex]::Replace($v, '(?<=\\d)_+(?=\\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }");
-            L.Add("        $sufKey = { param([string]$s) [regex]::Replace($s.ToLowerInvariant(), '\\d+', { param($d) $d.Value.PadLeft(18, '0') }) }");
-            L.Add("        $pa = @((& $norm $Installed) -split '\\.'); $pb = @((& $norm $Package) -split '\\.')");
-            L.Add("        if (-not ([string]$Installed -match '\\d') -or -not ([string]$Package -match '\\d')) { return $false }");
-            L.Add("        $len = [System.Math]::Max($pa.Count, $pb.Count)");
-            L.Add("        for ($i = 0; $i -lt $len; $i++)");
-            L.Add("        {");
-            L.Add("            $sa = if ($i -lt $pa.Count) { $pa[$i] } else { '0' }; $sb = if ($i -lt $pb.Count) { $pb[$i] } else { '0' }");
-            L.Add("            $ma = [regex]::Match($sa, '^(\\d+)(.*)$'); $mb = [regex]::Match($sb, '^(\\d+)(.*)$')");
-            L.Add("            $xa = if ($ma.Success) { [decimal]$ma.Groups[1].Value } else { [decimal]0 }; $ta = if ($ma.Success) { $ma.Groups[2].Value } else { $sa }");
-            L.Add("            $xb = if ($mb.Success) { [decimal]$mb.Groups[1].Value } else { [decimal]0 }; $tb = if ($mb.Success) { $mb.Groups[2].Value } else { $sb }");
-            L.Add("            if ($xa -gt $xb) { return $true }");
-            L.Add("            if ($xa -lt $xb) { return $false }");
-            L.Add("            if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }");
-            L.Add("            if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }");
-            L.Add("            $cmp = [System.String]::Compare((& $sufKey $ta), (& $sufKey $tb), [System.StringComparison]::Ordinal)");
-            L.Add("            if ($cmp -gt 0) { return $true }");
-            L.Add("            if ($cmp -lt $0) { return $false }".Replace("$0", "0"));
-            L.Add("        }");
-            L.Add("        return $false");
-            L.Add("    }");
-            return L;
+            var L = new List<string>
+            {
+                "function Test-J365NewerVersion([string]$Installed, [string]$Package)",
+                "{",
+                "    return ((Compare-J365Version $Installed $Package) -gt 0)",
+                "}",
+                ""
+            };
+            L.AddRange(CompareVersionFunction());
+            L.Add("");
+            L.AddRange(VersionKeyFunction());
+            return L.Select(x => x.Length == 0 ? x : "    " + x).ToList();
         }
 
         /// <summary>
@@ -497,6 +645,9 @@ namespace J365.IntunePSApp.Core
             AddActions(L, s, "PreUninstall");
             L.Add("");
             Mark(L, "Uninstall", "$adtSession.DeploymentType");
+            L.Add("    ## A restart asked for by an action above, or by the removal of one copy, is reported at the end: the next program the");
+            L.Add("    ## package starts would replace it.");
+            L.Add("    $j365RestartNeeded = $adtSession.GetExitCode() -in 3010, 1641");
             L.Add("    ## Removes the application: every copy found, MSI and EXE. A failed uninstaller fails the uninstallation.");
             L.Add("    $installedCopies = @(Get-J365InstalledCopies)");
             L.Add("    if ($installedCopies.Count -eq 0)");
@@ -520,6 +671,7 @@ namespace J365.IntunePSApp.Core
             }
             else L.Add("            throw");
             L.Add("        }");
+            L.Add("        if ($adtSession.GetExitCode() -in 3010, 1641) { $j365RestartNeeded = $true }");
             L.Add("    }");
             L.Add("");
             L.AddRange(VerifyRemovedLines());
@@ -529,7 +681,10 @@ namespace J365.IntunePSApp.Core
                 L.Add("    Invoke-J365UserCleanup -Uninstall");
                 L.Add("");
             }
+            L.Add("    if ($j365RestartNeeded -and ($adtSession.GetExitCode() -ne 1641)) { $adtSession.SetExitCode(3010) }");
+            L.Add("");
             if (s.DetectionRequireMark) L.AddRange(RemoveMarkLines(s));
+            if (s.UpdateOnly) L.AddRange(RemoveNoteLines(s, "No update is pending any more: the application was asked to leave."));
             L.Add("");
             Mark(L, "Post-Uninstallation", "\"Post-$($adtSession.DeploymentType)\"");
             AddActions(L, s, "PostUninstall");
@@ -590,6 +745,22 @@ namespace J365.IntunePSApp.Core
             return (transforms, string.Join(" ", kept).Trim());
         }
 
+        /// <summary>What the toolkit throws when Windows Installer stays busy for longer than it waits (10 minutes): it carries no exit code.</summary>
+        private const string BusyException = "System.Threading.SynchronizationLockException";
+
+        /// <summary>
+        /// The "catch" of a command that waits for Windows Installer. Nothing was started when the wait ends, and the toolkit would
+        /// finish with 60001, a failure Intune only tries again hours later.
+        /// </summary>
+        internal static IEnumerable<string> BusyLines(int margin) => new[]
+        {
+            $"catch [{BusyException}]",
+            "{",
+            "    ## Windows Installer stayed busy with another installation and nothing was started: Intune tries again in 5 minutes.",
+            $"    Exit-J365Deployment -ExitCode {ExitRetry} -Message ($_.Exception.Message + ' Intune tries again')",
+            "}"
+        }.Select(l => new string(' ', margin) + l);
+
         private static string InstallCommand(PackageSettings s, string installerRel, string action)
         {
             string rel = Lit(installerRel);
@@ -611,7 +782,10 @@ namespace J365.IntunePSApp.Core
                         c += $" -AdditionalArgumentList {Lit(args)}";
                     }
                 }
-                return action == "Install" ? MinorUpdateLines(s, rel, args, c) : c;
+                if (action == "Install") c = MinorUpdateLines(s, rel, args, c);
+                return string.Join("\r\n", new[] { "    try", "    {" }
+                    .Concat(c.Split("\r\n").Select(l => l.Length > 0 ? "    " + l : l))
+                    .Concat(new[] { "    }" }).Concat(BusyLines(4)));
             }
             var native = NativeSetup(s, args);
             string cmd = $"        Start-ADTProcess -FilePath (Join-Path -Path $adtSession.DirFiles -ChildPath {rel})";
@@ -623,7 +797,7 @@ namespace J365.IntunePSApp.Core
             var lines = new List<string>
             {
                 "    ## -WaitForMsiExec: a setup that runs an MSI inside (Adobe, InstallShield, WiX Burn...) waits for Windows Installer",
-                "    ## instead of colliding with another installation; still busy after the wait, the toolkit ends with 1618 (retry)."
+                "    ## instead of colliding with another installation; still busy after the wait, the package ends with 1618 (retry)."
             };
             lines.AddRange(native.Comments);
             if (native.LogArgument != null) lines.Add("    $setupLog = Join-Path -Path $adtSession.LogPath -ChildPath ($adtSession.InstallName + '_Setup.log')");
@@ -637,7 +811,7 @@ namespace J365.IntunePSApp.Core
                 "    {",
                 "        ## The setup failed while Windows Installer or another copy of it was busy (two apps of the same product at",
                 "        ## once, an update): Intune tries again in 5 minutes (1618) instead of reporting a failure.",
-                $"        if (Test-J365InstallerBusy -SetupName {setup}) {{ Exit-J365Deployment -ExitCode {ExitRetry} -Message ('The setup failed while Windows Installer or another setup was busy: ' + $_.Exception.Message + ' Intune tries again') }}"
+                $"        if (($_.Exception -is [{BusyException}]) -or (Test-J365InstallerBusy -SetupName {setup})) {{ Exit-J365Deployment -ExitCode {ExitRetry} -Message ('The setup failed while Windows Installer or another setup was busy: ' + $_.Exception.Message + ' Intune tries again') }}"
             });
             if (native.Hints.Count > 0)
             {
@@ -924,19 +1098,21 @@ namespace J365.IntunePSApp.Core
                 "        return",
                 "    }",
                 "    ## -WaitForChildProcesses: many uninstallers (NSIS, 7-Zip) copy themselves to %TEMP%, start the copy and exit at",
-                "    ## once. Without waiting for that copy the removal 'finishes' while the program is still installed."
+                "    ## once. Without waiting for that copy the removal 'finishes' while the program is still installed.",
+                "    ## -PassThru: the toolkit records the exit code of an MSI it removes, and not of an .exe that asks for a restart."
             });
+            const string ended = " -WaitForChildProcesses -PassThru | ForEach-Object { if ($_.ExitCode -in 1641, 3010) { $adtSession.SetExitCode(3010) } }";
             if (ua.Length > 0)
             {
                 L.Add("    ## The silent switches this package gives to the .exe uninstaller (preserving /allusers or /currentuser when registered by Electron NSIS).");
                 L.Add($"    $pkgSwitches = {Lit(ua)}");
                 L.Add("    if (($rawCmd -match '(?i)(?:^|\\s)(/(?:allusers|currentuser))(?:\\s|$)') -and ($pkgSwitches -notmatch '(?i)/(?:allusers|currentuser)'))");
                 L.Add("    {");
-                L.Add("        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList ($Matches[1] + ' ' + $pkgSwitches) -WaitForChildProcesses");
+                L.Add("        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList ($Matches[1] + ' ' + $pkgSwitches)" + ended);
                 L.Add("    }");
                 L.Add("    else");
                 L.Add("    {");
-                L.Add($"        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList {Lit(ua)} -WaitForChildProcesses");
+                L.Add($"        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList {Lit(ua)}" + ended);
                 L.Add("    }");
             }
             else
@@ -946,7 +1122,7 @@ namespace J365.IntunePSApp.Core
                     "    if (-not [System.String]::IsNullOrWhiteSpace($Application.QuietUninstallString))",
                     "    {",
                     "        ## The silent command the program registered.",
-                    "        Uninstall-ADTApplication -InstalledApplication $Application -WaitForChildProcesses",
+                    "        Uninstall-ADTApplication -InstalledApplication $Application" + ended,
                     "        return",
                     "    }",
                     "    $copy = Format-J365Copies -Application $Application",
@@ -954,7 +1130,7 @@ namespace J365.IntunePSApp.Core
                     "    if ($switches)",
                     "    {",
                     "        Write-ADTLogEntry -Message \"[$copy] registers no silent uninstall command: its uninstaller is started with the switches of its setup technology ($switches).\"",
-                    "        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList $switches -WaitForChildProcesses",
+                    "        Uninstall-ADTApplication -InstalledApplication $Application -ArgumentList $switches" + ended,
                     "        return",
                     "    }",
                     "    ## Not started: without silent switches its window would wait for an answer nobody can give.",
@@ -1000,10 +1176,11 @@ namespace J365.IntunePSApp.Core
                 "    ## Ends the deployment with an exit code of this package (PSAppDeployToolkit keeps 60000-68999 for itself and",
                 "    ## 60001 for any error): Intune shows the code, and the log says why.",
                 "    param ([System.Int32]$ExitCode, [System.String]$Message)",
-                "    Write-ADTLogEntry -Message ($Message + ' (exit code ' + $ExitCode + ')') -Severity 3",
-                "    Close-ADTSession -ExitCode $ExitCode",
-                "}"
+                "    Write-ADTLogEntry -Message ($Message + ' (exit code ' + $ExitCode + ')') -Severity 3"
             });
+            if (s.UpdateOnly) L.Add("    Clear-J365UpdateNote");
+            L.AddRange(new[] { "    Close-ADTSession -ExitCode $ExitCode", "}" });
+            if (s.UpdateOnly) L.AddRange(NoteHelpers(s));
             if (s.SmartRemoval) L.AddRange(RecoveryHelpers());
             if (RemovesUserCopies(s)) L.AddRange(UserCopyHelpers(s));
             return L;
@@ -1045,6 +1222,7 @@ namespace J365.IntunePSApp.Core
                 "                $adtSession.SetExitCode($j365ExitCode)",
                 "            }",
                 "        }",
+                "        if ($adtSession.GetExitCode() -in 3010, 1641) { Write-ADTLogEntry -Message 'The removal asked for a restart, to take away files of the old version that were in use. The installer of the new version says whether the package needs one.' }",
                 "        $remainingApps = @(Wait-J365CopiesRemoved)",
                 "        if ($remainingApps.Count -gt 0)",
                 "        {"
@@ -1928,27 +2106,13 @@ namespace J365.IntunePSApp.Core
 {
     if (-not $CheckVersion) { return $true }
     if ([string]::IsNullOrWhiteSpace($Installed)) { return $false }
-    $norm = { param([string]$s) $v = ([string]$s).Trim(); $p = $v.IndexOf('+'); if ($p -ge 0) { $v = $v.Substring(0, $p).TrimEnd() }; $v = [regex]::Replace($v, '(?<=\d),\s*(?=\d)', '.'); $v = [regex]::Replace($v, '(?<=\d)_+(?=\d)', '.'); $m = [regex]::Match($v, '^[^0-9.]*(\d.*)$'); if ($m.Success) { $m.Groups[1].Value } else { $v } }
-    $sufKey = { param([string]$s) [regex]::Replace($s.ToLowerInvariant(), '\d+', { param($d) $d.Value.PadLeft(18, '0') }) }
-    $pa = @((& $norm $Installed) -split '\.'); $pb = @((& $norm $MinimumVersion) -split '\.')
-    $len = [System.Math]::Max($pa.Count, $pb.Count)
-    for ($i = 0; $i -lt $len; $i++)
-    {
-        $sa = if ($i -lt $pa.Count) { $pa[$i] } else { '0' }; $sb = if ($i -lt $pb.Count) { $pb[$i] } else { '0' }
-        $ma = [regex]::Match($sa, '^(\d+)(.*)$'); $mb = [regex]::Match($sb, '^(\d+)(.*)$')
-        $xa = if ($ma.Success) { [decimal]$ma.Groups[1].Value } else { [decimal]0 }; $ta = if ($ma.Success) { $ma.Groups[2].Value } else { $sa }
-        $xb = if ($mb.Success) { [decimal]$mb.Groups[1].Value } else { [decimal]0 }; $tb = if ($mb.Success) { $mb.Groups[2].Value } else { $sb }
-        if ($xa -gt $xb) { return $true }
-        if ($xa -lt $xb) { return $false }
-        if ($ta.Length -eq 0 -and $tb.Length -gt 0) { return $true }
-        if ($ta.Length -gt 0 -and $tb.Length -eq 0) { return $false }
-        $cmp = [System.String]::Compare((& $sufKey $ta), (& $sufKey $tb), [System.StringComparison]::Ordinal)
-        if ($cmp -gt 0) { return $true }
-        if ($cmp -lt 0) { return $false }
-    }
-    return $true
+    return ((Compare-J365Version $Installed $MinimumVersion) -ge 0)
 }
-
+");
+            foreach (string line in CompareVersionFunction()) sb.AppendLine(line);
+            sb.AppendLine();
+            foreach (string line in VersionKeyFunction()) sb.AppendLine(line);
+            sb.AppendLine(@"
 function Test-PackageMark
 {
     # The package writes this key when the installation finishes. A mark of any version counts: the version is checked
@@ -2179,6 +2343,146 @@ if ($RequireMark -and -not (Test-PackageMark))
     exit 1
 }
 Write-Output ""Detected: $found""
+exit 0");
+            return Ascii(sb.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"));
+        }
+
+        /// <summary>What the script of the requirement writes where the package may install.</summary>
+        public const string RequirementMet = "Installed";
+
+        /// <summary>
+        /// How the versions of the application that are already installed are recognised, whatever they are: the names of the
+        /// removal and of the detection, the uninstall keys (product code), the family of the MSI and the file of the detection.
+        /// </summary>
+        private static (List<string> Names, List<string> Keys, string PackedFamily, string File) InstalledCopies(PackageSettings s)
+        {
+            bool byName = s.DetectionMethod is "Registry" or "RegistryAndFile", byFile = s.DetectionMethod is "File" or "RegistryAndFile";
+            return (
+                new[] { s.UninstallPattern, byName ? s.DetectionNamePattern : "" }.Where(p => Names.PatternLetters(p) >= 2).Select(p => p.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                new[] { MsiCode(s), s.DetectionMethod == "ProductCode" ? s.MsiProductCode?.Trim() : "" }.Where(k => !string.IsNullOrEmpty(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                RemovalFamily(s) is string family ? MsiReader.PackedGuid(family) : "",
+                byFile ? (s.DetectionFilePath ?? "").Trim() : "");
+        }
+
+        /// <summary>Something tells whether the application is already installed: what a package that only updates needs.</summary>
+        public static bool KnowsInstalledCopies(PackageSettings s)
+        {
+            var (names, keys, family, file) = InstalledCopies(s);
+            return names.Count > 0 || keys.Count > 0 || family.Length > 0 || file.Length > 0;
+        }
+
+        /// <summary>Line of the script by which the publication finds the requirement of an earlier package in the app.</summary>
+        internal const string RequirementMark = "# J365 requirement: only where the application is already installed";
+
+        /// <summary>
+        /// The requirement of a package that only updates (<see cref="PackageSettings.UpdateOnly"/>), in ASCII: writes
+        /// "Installed" where some version of the application already is, whatever its version. It is known by the names of
+        /// the removal and of the detection, by the product code, by the family of the MSI and by the file of the detection.
+        /// Intune compares the text, so the script always ends with 0 and writes nothing else.
+        /// </summary>
+        public static string RequirementScript(PackageSettings s)
+        {
+            bool user = s.InstallBehavior == "User";
+            var (names, keys, packedFamily, file) = InstalledCopies(s);
+            var sb = new StringBuilder();
+            sb.AppendLine("<#");
+            sb.AppendLine("    Requirement script - Microsoft Intune (Win32 app)");
+            sb.AppendLine($"    Application : {Comment($"{s.AppName} {s.AppVersion}")}");
+            sb.AppendLine($"    Generated   : {DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} by {AppInfo.Name} ({AppInfo.RepoUrl})");
+            sb.AppendLine("    In Intune   : Requirements > Configure additional requirement rules > Script");
+            sb.AppendLine("                  - Run script as 32-bit process on 64-bit clients: No");
+            sb.AppendLine($"                  - Run this script using the logged on credentials: {(user ? "Yes" : "No")}");
+            sb.AppendLine($"                  - Output data type: String, Operator: Equals, Value: {RequirementMet}");
+            sb.AppendLine("    Result      : where no version of the application is installed, Intune answers \"Not applicable\" and");
+            sb.AppendLine("                  installs nothing: the package only updates. A device that lost the application to an update");
+            sb.AppendLine("                  that failed still counts, so Intune tries again.");
+            sb.AppendLine("#>");
+            sb.AppendLine(RequirementMark);
+            sb.AppendLine("$ErrorActionPreference = 'SilentlyContinue'");
+            sb.AppendLine($"$NamePatterns = @({string.Join(", ", names.Select(n => Lit(AsciiWildcard(n))))})");
+            sb.AppendLine($"$UninstallKeys = @({string.Join(", ", keys.Select(k => Lit(Ascii(k))))})");
+            sb.AppendLine($"$UpgradeCodePacked = {Lit(packedFamily)}");
+            sb.AppendLine($"$FilePath = {(file.Length > 0 ? $"[Environment]::ExpandEnvironmentVariables({AsciiExpression(file)})" : "''")}");
+            sb.AppendLine($"$NotePath = {Lit(PendingRoot)}");
+            sb.AppendLine($"$NoteName = {Lit(MarkId(s))}");
+            sb.AppendLine($"$MarkPath = {Lit(MarkKey(s))}");
+            sb.AppendLine(@"
+function Test-InstalledApps($Base, [string]$Path)
+{
+    $list = $Base.OpenSubKey($Path)
+    if (-not $list) { return $false }
+    try
+    {
+        foreach ($sub in $list.GetSubKeyNames())
+        {
+            if ($UninstallKeys -contains $sub) { return $true }
+            # An entry that cannot be read says nothing about the others.
+            try { $entry = $list.OpenSubKey($sub) } catch { continue }
+            if (-not $entry) { continue }
+            try { $name = [string]$entry.GetValue('DisplayName') } finally { $entry.Close() }
+            foreach ($pattern in $NamePatterns) { if ($name -and $name -like $pattern) { return $true } }
+        }
+    }
+    finally { $list.Close() }
+    return $false
+}
+
+function Test-Family($Base, [string]$Path)
+{
+    # Windows Installer lists here every installed version of the MSI, whatever its name.
+    if (-not $UpgradeCodePacked) { return $false }
+    $family = $Base.OpenSubKey($Path + $UpgradeCodePacked)
+    if (-not $family) { return $false }
+    try { return @($family.GetValueNames() | Where-Object { $_ -match '^[0-9A-Fa-f]{32}$' }).Count -gt 0 } finally { $family.Close() }
+}
+
+function Test-PendingUpdate
+{
+    # The package notes that it started and takes the note away once the new version is in, or when it stops with a version still
+    # installed: a device that has the note lost the old version to an update that failed. The note repeats the time the package
+    # mark had then. Where some package finished after it, the mark has another time; where some package uninstalled the
+    # application, the mark is gone: the note says nothing there. Which time is later does not matter: the clock of the device may
+    # have been wrong.
+    $base = " + MarkHive(s) + @"
+    try
+    {
+        $notes = $base.OpenSubKey($NotePath)
+        if (-not $notes) { return $false }
+        try { $noted = $notes.GetValue($NoteName) } finally { $notes.Close() }
+        if ($null -eq $noted) { return $false }
+        $mark = $base.OpenSubKey($MarkPath)
+        if (-not $mark) { return ([string]$noted -ceq " + Lit(NoMark) + @") }
+        try { return ([string]$mark.GetValue('InstalledUtc') -ceq [string]$noted) } finally { $mark.Close() }
+    }
+    finally { $base.Close() }
+}
+
+function Test-Application
+{
+    if ($FilePath -and (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $true }
+    $uninstall = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'" + (user ? @"
+    # The package installs for the user and leaves a copy of the computer alone: only the versions of the user are its own.
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Default)
+    try { if ((Test-InstalledApps $base $uninstall) -or (Test-Family $base 'Software\Microsoft\Installer\UpgradeCodes\')) { return $true } } finally { $base.Close() }" : @"
+    foreach ($view in [Microsoft.Win32.RegistryView]::Registry64, [Microsoft.Win32.RegistryView]::Registry32)
+    {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        try { if (Test-InstalledApps $base $uninstall) { return $true } } finally { $base.Close() }
+    }
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+    try { if ((Test-Family $base 'SOFTWARE\Classes\Installer\UpgradeCodes\') -or (Test-Family $base 'SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\')) { return $true } }
+    finally { $base.Close() }") + (s.RemovePreviousVersions && RemovesUserCopies(s) ? @"
+    # Copies installed for one user, of everyone who is signed in: the package replaces them with one for the computer.
+    $users = [Microsoft.Win32.Registry]::Users
+    foreach ($sid in $users.GetSubKeyNames())
+    {
+        if ($sid -notmatch '^S-1-(5-21|12-1)(-\d+)+$') { continue }
+        try { if (Test-InstalledApps $users ($sid + '\' + $uninstall)) { return $true } } catch { continue }
+    }" : "") + @"
+    return $false
+}
+
+if ((Test-Application) -or (Test-PendingUpdate)) { Write-Output '" + RequirementMet + @"' } else { Write-Output 'NotInstalled' }
 exit 0");
             return Ascii(sb.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n"));
         }

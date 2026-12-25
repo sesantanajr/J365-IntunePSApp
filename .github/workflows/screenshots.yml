@@ -90,6 +90,9 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile (Join-Path $dir (Split-Path $url -Leaf))
           # A second package made before the captures, so Home and My packages are not empty.
           Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile (Join-Path $dir 'VC_redist.x64.exe')
+          # And one older than the database, so an update is offered. The captures are made without it when it cannot be read.
+          try { Invoke-WebRequest -Uri 'https://nodejs.org/dist/v22.11.0/node-v22.11.0-x64.msi' -OutFile (Join-Path $dir 'node-v22.11.0-x64.msi') }
+          catch { Write-Host "::warning::The older installer could not be downloaded: $($_.Exception.Message)" }
           Get-ChildItem $dir | Format-Table Name, Length
 
       - name: Render the screenshots
@@ -97,7 +100,9 @@ jobs:
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'installers'
           $msi = (Get-ChildItem $dir -Filter '7z*-x64.msi' | Select-Object -First 1).FullName
-          ./tools/Render-Screenshots.ps1 -Installer $msi -Extra (Join-Path $dir 'VC_redist.x64.exe')
+          $extra = @(Get-ChildItem $dir -File | Where-Object FullName -ne $msi | Select-Object -ExpandProperty FullName)
+          $ids = @($extra | ForEach-Object { if ($_ -like '*node-v22*') { 'OpenJS.NodeJS.22' } else { '' } })
+          ./tools/Render-Screenshots.ps1 -Installer $msi -Extra $extra -ExtraIds $ids
           Get-ChildItem docs/screenshots -Recurse -Filter *.png | Measure-Object | ForEach-Object { "Screenshots: $($_.Count)" }
 
       - name: Upload the screenshots

@@ -143,14 +143,36 @@ function global:Get-J365LogStatus([datetime]$Since)
 
 function global:Test-Detection
 {
-    # Same contract as Intune: exit code 0 and something written to STDOUT means "installed".
-    $output = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $global:J365Test.Detection 2>$null
-    $text = ($output | Out-String).Trim()
-    $detected = ($LASTEXITCODE -eq 0) -and ($text.Length -gt 0)
+    # Same contract as Intune: exit code 0 and something written to STDOUT means "installed"; anything written to STDERR means
+    # "not installed", whatever the rest says. A process of its own keeps the two apart (redirected in this window, a line of
+    # STDERR becomes an exception in Windows PowerShell).
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = 'powershell.exe'
+    $startInfo.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $global:J365Test.Detection + '"'
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $errors = $process.StandardError.ReadToEndAsync()
+    $text = $process.StandardOutput.ReadToEnd().Trim()
+    $process.WaitForExit()
+    $problem = ([string]$errors.Result).Trim()
+    $detected = ($process.ExitCode -eq 0) -and ($text.Length -gt 0) -and ($problem.Length -eq 0)
     if ($detected) { Write-Host ('  ' + $text) -ForegroundColor Green }
     elseif ($text.Length -gt 0) { Write-Host ('  ' + $text) -ForegroundColor Yellow }
     else { Write-Host '  Not detected' -ForegroundColor Yellow }
+    if ($problem.Length -gt 0) { Write-Host ('  The detection script wrote an error, which Intune reads as "not installed": ' + $problem) -ForegroundColor Red }
     $global:J365Test.Detected = $detected
+    if (-not $detected) { $global:J365Test.SeenMissing = $true }
+}
+
+function global:Stop-J365Tree([int]$Id)
+{
+    # Ends a package that gave no answer, with everything it started. taskkill writes a process that is already gone as an
+    # error, which Windows PowerShell would turn into an exception.
+    $ErrorActionPreference = 'Continue'
+    $null = & taskkill.exe /PID $Id /T /F 2>&1
 }
 
 function global:Invoke-J365AsSystem([string]$Exe, [string]$Arguments, [string]$Folder)
@@ -183,7 +205,7 @@ function global:Invoke-J365AsSystem([string]$Exe, [string]$Arguments, [string]$F
                 # Stopping the task ends its own process only: the tree (PowerShell, the installer) is ended with it.
                 $launchers = @(Get-CimInstance Win32_Process -Filter "Name = 'Invoke-AppDeployToolkit.exe'" -ErrorAction SilentlyContinue |
                     Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($Folder, [System.StringComparison]::OrdinalIgnoreCase) })
-                foreach ($launcher in $launchers) { $null = & taskkill.exe /PID $launcher.ProcessId /T /F 2>&1 }
+                foreach ($launcher in $launchers) { Stop-J365Tree -Id $launcher.ProcessId }
                 Stop-ScheduledTask -TaskName $name
                 break
             }
@@ -234,7 +256,7 @@ function global:Invoke-J365Package([string]$CommandLine, [switch]$AsUser)
             if ($watch.Elapsed.TotalMinutes -ge $global:J365Test.TimeoutMinutes)
             {
                 $timedOut = $true
-                $null = & taskkill.exe /PID $process.Id /T /F 2>&1
+                Stop-J365Tree -Id $process.Id
                 break
             }
         }
@@ -277,16 +299,17 @@ function global:Invoke-J365Package([string]$CommandLine, [switch]$AsUser)
     $global:J365Test.LastRun = $started
 }
 
-function global:Save-J365Result([string]$Step, [bool]$Passed)
+function global:Save-J365Result([string]$Step, [bool]$Passed, [bool]$DetectedBefore = $false)
 {
     # result.json + logs on the host (Sandbox\Results), read by J365 IntunePSApp. Skipped when the folder is not mapped.
     $global:J365Test.Steps += [pscustomobject]@{
-        step     = $Step
-        passed   = $Passed
-        exitCode = $global:J365Test.ExitCode
-        detected = $global:J365Test.Detected
-        seconds  = $global:J365Test.Seconds
-        time     = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        step           = $Step
+        passed         = $Passed
+        exitCode       = $global:J365Test.ExitCode
+        detected       = $global:J365Test.Detected
+        detectedBefore = $DetectedBefore
+        seconds        = $global:J365Test.Seconds
+        time           = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
     }
     $root = $global:J365Test.ResultsRoot
     if (-not (Test-Path -LiteralPath $root)) { return }
@@ -322,22 +345,27 @@ function global:Test-Install([switch]$AsUser)
 {
     Write-Host ''
     Write-Host 'Installing (the same command line configured in Intune)' -ForegroundColor Cyan
+    # A rule that never answered "not installed" finds something else of this Windows: Intune would never run the package.
+    $tooBroad = -not $global:J365Test.SeenMissing
     Invoke-J365Package $global:J365Test.App.installCommandLine -AsUser:$AsUser
     Write-Host ''
     Write-Host 'Detection after installing (expected: detected)' -ForegroundColor Cyan
     Test-Detection
     Write-Host ''
-    $validCodes = @(0, 1707, 3010, 1641) + @($global:J365Test.ExtraCodes)
-    $passed = $global:J365Test.Detected -and ($validCodes -contains $global:J365Test.ExitCode)
+    $passed = $global:J365Test.Detected -and ($global:J365Test.SuccessCodes -contains $global:J365Test.ExitCode) -and -not $tooBroad
     if ($passed)
     {
         Write-Host 'RESULT: the package installs and Intune will detect it.' -ForegroundColor Green
+    }
+    elseif ($tooBroad)
+    {
+        Write-Host 'RESULT: the detection rule already answered "installed" before the installation, so Intune would never install this package. Review the detection rule.' -ForegroundColor Red
     }
     else
     {
         Write-Host 'RESULT: review the package (installer switches or detection rule). Type Show-Log to read the PSAppDeployToolkit log.' -ForegroundColor Red
     }
-    Save-J365Result -Step 'install' -Passed $passed
+    Save-J365Result -Step 'install' -Passed $passed -DetectedBefore $tooBroad
 }
 
 function global:Test-Uninstall([switch]$AsUser)
@@ -349,7 +377,8 @@ function global:Test-Uninstall([switch]$AsUser)
     Write-Host 'Detection after uninstalling (expected: not detected)' -ForegroundColor Cyan
     Test-Detection
     Write-Host ''
-    $passed = (-not $global:J365Test.Detected) -and (@(0, 1707, 3010, 1641) -contains $global:J365Test.ExitCode)
+    # Intune reads the exit code of the uninstallation with the same return codes of the app.
+    $passed = (-not $global:J365Test.Detected) -and ($global:J365Test.SuccessCodes -contains $global:J365Test.ExitCode)
     if ($passed)
     {
         Write-Host 'RESULT: the uninstall works and the app is no longer detected.' -ForegroundColor Green
@@ -385,6 +414,7 @@ try
     $global:J365Test = @{
         App                 = $app
         ExtraCodes          = $extraCodes
+        SuccessCodes        = @(0, 1707, 3010, 1641) + $extraCodes
         PackageDir          = Join-Path $WorkRoot 'Package'
         Detection           = Join-Path $PackageRoot ('Intune\' + $app.detectionScript)
         ResultsRoot         = $ResultsRoot
@@ -393,6 +423,8 @@ try
         # Like Intune: SYSTEM for an app installed for the device, the signed-in user for an app installed for the user.
         AsSystem            = ([string]$app.installExperience -ne 'user') -and -not $AsUser
         Detected            = $false
+        # True once the rule answered "not installed".
+        SeenMissing         = $false
         ExitCode            = $null
         Seconds             = 0
         LastRun             = Get-Date

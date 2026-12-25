@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -10,11 +11,11 @@ using static J365.IntunePSApp.Localization.Loc;
 namespace J365.IntunePSApp.Core
 {
     /// <summary>
-    /// Script signing (Settings > Components): the package script (Invoke-AppDeployToolkit.ps1) and the detection script
-    /// are signed with Authenticode (SHA-256) by a code-signing certificate of this computer, for devices that only run
-    /// signed PowerShell (AllSigned execution policy, AppLocker, App Control for Business). The devices trust the signature
-    /// only when they trust the certificate: its public part goes to Trusted Publishers (and to Trusted Root when it is
-    /// self-signed) through an Intune trusted-certificate profile.
+    /// Script signing (Settings > Components): the scripts of a package that run on the devices (deployment, detection,
+    /// requirement, cleanup of each user) are signed with Authenticode (SHA-256) by a code-signing certificate of this
+    /// computer, for devices that only run signed PowerShell (AllSigned execution policy, AppLocker, App Control for
+    /// Business). The devices trust the signature only when they trust the certificate: its public part goes to Trusted
+    /// Publishers (and to Trusted Root when it is self-signed) through Intune, as <see cref="IntuneGuide"/> explains.
     /// </summary>
     public static class PackageSigner
     {
@@ -239,19 +240,25 @@ namespace J365.IntunePSApp.Core
         }
 
         /// <summary>
+        /// How the signing of a script ended. <paramref name="ValidUntil"/> has a value when a timestamp was asked for and
+        /// the signature has none: it then counts only until the certificate expires, on this day.
+        /// </summary>
+        public sealed record Result(bool Ok, string Signer, string Error, DateTime? ValidUntil = null);
+
+        /// <summary>
         /// Signs a PowerShell script (Authenticode, SHA-256) with the code-signing certificate of this computer, with an RFC 3161
         /// timestamp when <paramref name="timestampUrl"/> answers (the signature then stays valid after the certificate expires).
         /// Success is a signature of that certificate in the file, Valid or UnknownError: on the computer that signs, a
         /// self-signed certificate not trusted there is reported as UnknownError, and the signature is still the right one.
         /// NotTrusted (a certificate in Untrusted Certificates) is a failure.
         /// </summary>
-        public static (bool Ok, string Signer, string Error) SignScriptFile(string scriptPath, string thumbprint, string timestampUrl = DefaultTimestampUrl)
+        public static Result SignScriptFile(string scriptPath, string thumbprint, string timestampUrl = DefaultTimestampUrl)
         {
             if (string.IsNullOrWhiteSpace(scriptPath) || !File.Exists(scriptPath))
-                return (false, "", "Script not found.");
+                return new Result(false, "", "Script not found.");
             string norm = AppCertificate.Normalize(thumbprint);
             if (norm.Length == 0)
-                return (false, "", T("Trust_CertNotFound"));
+                return new Result(false, "", T("Trust_CertNotFound"));
 
             // UTF-8 with BOM before signing, so Windows PowerShell 5.1 reads the signed text the same way on every device.
             try
@@ -266,20 +273,31 @@ namespace J365.IntunePSApp.Core
             psi.Environment["J365_SIGN_FILE"] = scriptPath;
             psi.Environment["J365_SIGN_TSA"] = string.IsNullOrWhiteSpace(timestampUrl) ? "" : timestampUrl.Trim();
             var run = ToolsService.RunPowerShell(psi, 90000);
-            string output = (run.Output ?? "").Trim();
-            if (run.TimedOut) return (false, "", "Signing timed out.");
+            return run.TimedOut ? new Result(false, "", "Signing timed out.") : ReadResult(run.Output, run.ExitCode);
+        }
+
+        /// <summary>Reads the last line <see cref="SignCommand"/> wrote: OK:signer, OK-NO-TIMESTAMP:day:signer or FAIL:reason.</summary>
+        internal static Result ReadResult(string output, int exitCode)
+        {
+            output = (output ?? "").Trim();
+            const string noTimestamp = "OK-NO-TIMESTAMP:";
             foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Reverse())
             {
-                if (line.StartsWith("OK:", StringComparison.Ordinal)) return (true, line.Substring(3).Trim(), "");
-                if (line.StartsWith("FAIL:", StringComparison.Ordinal)) return (false, "", line.Substring(5).Trim());
+                if (line.StartsWith("OK:", StringComparison.Ordinal)) return new Result(true, line.Substring(3).Trim(), "");
+                if (line.StartsWith("FAIL:", StringComparison.Ordinal)) return new Result(false, "", line.Substring(5).Trim());
+                if (line.StartsWith(noTimestamp, StringComparison.Ordinal)
+                    && line.Substring(noTimestamp.Length).Split(':', 2) is { Length: 2 } parts
+                    && DateTime.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var until))
+                    return new Result(true, parts[1].Trim(), "", until);
             }
-            return (false, "", string.IsNullOrWhiteSpace(output) ? $"Exit code {run.ExitCode}" : output);
+            return new Result(false, "", output.Length == 0 ? $"Exit code {exitCode}" : output);
         }
 
         /// <summary>
         /// The signing, in Windows PowerShell (one line for -Command; the values come in environment variables). With a
         /// timestamp server it signs with the timestamp first and signs again without it only when the file did not get
-        /// that signature (server down, no internet); the result is read back from the file with Get-AuthenticodeSignature.
+        /// that signature (server down, no internet), which the result says; it is read back from the file with
+        /// Get-AuthenticodeSignature.
         /// </summary>
         internal const string SignCommand =
             "$ErrorActionPreference='Stop';" +
@@ -304,7 +322,9 @@ namespace J365.IntunePSApp.Core
             " };" +
             " if (-not $done) { [void](Set-AuthenticodeSignature -LiteralPath $file -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop) };" +
             " $sig=Get-AuthenticodeSignature -LiteralPath $file;" +
-            " if ($sig.SignerCertificate -and $sig.SignerCertificate.Thumbprint -eq $tp -and ($sig.Status -eq 'Valid' -or $sig.Status -eq 'UnknownError')) { 'OK:' + $cert.Subject }" +
+            " if ($sig.SignerCertificate -and $sig.SignerCertificate.Thumbprint -eq $tp -and ($sig.Status -eq 'Valid' -or $sig.Status -eq 'UnknownError')) {" +
+            "  if ($tsa -and -not $done) { 'OK-NO-TIMESTAMP:' + $cert.NotAfter.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) + ':' + $cert.Subject } else { 'OK:' + $cert.Subject }" +
+            " }" +
             " else { 'FAIL:' + $sig.Status + ' ' + $sig.StatusMessage }" +
             "} catch { 'FAIL:' + $_.Exception.Message }";
     }

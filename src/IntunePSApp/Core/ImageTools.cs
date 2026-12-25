@@ -116,8 +116,8 @@ namespace J365.IntunePSApp.Core
             try
             {
                 var fi = new FileInfo(installerPath);
-                // v3: the generic icon of setup programs is no longer taken as the icon of the application (2.6).
-                string id = $"{fi.Name.ToLowerInvariant()}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|v3";
+                // v4: the largest program inside an installer read with 7-Zip gives the icon (3.2; the sizes were off by one entry).
+                string id = $"{fi.Name.ToLowerInvariant()}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|v4";
                 string hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(id))).ToLowerInvariant();
                 png = Path.Combine(AppPaths.IconCache, hash + ".png");
                 none = Path.Combine(AppPaths.IconCache, hash + ".none");

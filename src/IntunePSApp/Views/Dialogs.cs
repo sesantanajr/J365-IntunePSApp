@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -35,11 +36,75 @@ namespace J365.IntunePSApp.Views
         public static bool Confirm(string text, string yes = null, string no = null, bool danger = false)
             => Show(text, danger ? MessageKind.Warning : MessageKind.Question, yes ?? T("Common_Yes"), no ?? T("Common_No"), danger);
 
+        /// <summary>
+        /// A question with two ways forward and a way back: true for the primary button, false for the other, null when the
+        /// person gives up (Cancel, Esc or the X).
+        /// </summary>
+        public static bool? Choose(string text, string primary, string secondary, string cancel = null)
+        {
+            var d = new MessageDialog(text, MessageKind.Question, primary, secondary, cancel: cancel ?? T("Common_Cancel"));
+            SetOwner(d);
+            d.ShowDialog();
+            return d.Choice;
+        }
+
         private static bool Show(string text, MessageKind kind, string primary = null, string secondary = null, bool danger = false)
         {
             var d = new MessageDialog(text, kind, primary ?? T("Common_Ok"), secondary, danger);
             SetOwner(d);
             return d.ShowDialog() == true;
+        }
+
+        /// <summary>Runs something of the Windows shell on a thread of its own, of the kind the shell needs, without stopping the window.</summary>
+        public static Task OnShellThread(Action action)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var thread = new Thread(() =>
+            {
+                try { action(); done.SetResult(); }
+                catch (Exception ex) { done.SetException(ex); }
+            }) { IsBackground = true };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            return done.Task;
+        }
+
+        /// <summary>The accent colours offered next to a colour field: small round buttons.</summary>
+        internal static void FillSwatches(Panel panel, double size, Action<string> choose)
+        {
+            panel.Children.Clear();
+            foreach (var (hex, key) in EditorView.AccentPalette)
+            {
+                var swatch = new Button
+                {
+                    Style = Style("BareButton"), Margin = new Thickness(0, 0, 6, 0), ToolTip = $"{T(key)} ({hex})",
+                    Content = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = Hex(hex) }
+                };
+                swatch.Click += (s, e) => choose(hex);
+                panel.Children.Add(swatch);
+            }
+        }
+
+        /// <summary>A path of another computer: a share by its name, or a drive letter connected to one.</summary>
+        internal static bool IsRemote(string path)
+        {
+            if (path.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+            if (path.Length < 2 || path[1] != ':') return false;
+            try { return new DriveInfo(path.Substring(0, 2)).DriveType == DriveType.Network; }
+            catch (ArgumentException) { return false; }
+        }
+
+        /// <summary>
+        /// A folder of a disk of this computer goes to the Recycle Bin. Windows has none on the network nor on a removable
+        /// drive: there it deletes for good, without a word.
+        /// </summary>
+        internal static bool GoesToRecycleBin(string folder)
+        {
+            string root = Path.GetPathRoot(Path.GetFullPath(folder));
+            // Not a drive letter: a share, by its name.
+            if (root.Length < 2 || root[1] != ':') return false;
+            try { return new DriveInfo(root).DriveType == DriveType.Fixed; }
+            catch (ArgumentException) { return false; }
         }
 
         public static void SelectTag(ComboBox c, string tag)
@@ -94,7 +159,9 @@ namespace J365.IntunePSApp.Views
                 string inside = s.Substring(open + 1, close - open - 1).Trim();
                 if (Guid.TryParse(inside, out var parsed) && parsed != Guid.Empty) return parsed.ToString("D");
             }
-            return s;
+            // The address of the page in the portal: the only GUID in it.
+            var inAddress = Regex.Matches(s, "[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}").Select(m => m.Value.ToLowerInvariant()).Distinct().ToList();
+            return s.Contains("://", StringComparison.Ordinal) && inAddress.Count == 1 ? inAddress[0] : s;
         }
 
         public static void SetOwner(Window dialog)
@@ -114,15 +181,22 @@ namespace J365.IntunePSApp.Views
             try { Clipboard.SetText(text ?? ""); } catch { }
         }
 
-        public static void OpenPath(string path)
-        {
-            try { if (!string.IsNullOrEmpty(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
-        }
+        /// <summary>Opens a page, a file or a folder. Aside, as the next one: a server that does not answer would stop the window for about 20 seconds.</summary>
+        /// <param name="create">A folder that is made when it is not there yet.</param>
+        public static void OpenPath(string path, bool create = false) => _ = OnShellThread(() => Open(path, create));
 
-        /// <summary>Opens Explorer with the file selected.</summary>
-        public static void RevealFile(string file)
+        /// <summary>Opens Explorer with the file selected, or on the folder when there is no such file.</summary>
+        public static void RevealFile(string file, string folder = null) => _ = OnShellThread(() =>
         {
-            try { if (File.Exists(file)) Process.Start("explorer.exe", $"/select,\"{file}\""); } catch { }
+            if (!File.Exists(file)) { Open(folder, false); return; }
+            try { Process.Start("explorer.exe", $"/select,\"{file}\""); } catch { }
+        });
+
+        private static void Open(string path, bool create)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (create) try { Directory.CreateDirectory(path); } catch { }
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch { }
         }
     }
 
@@ -160,6 +234,7 @@ namespace J365.IntunePSApp.Views
     {
         public DialogWindow()
         {
+            AccessibleNames.Enable();
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             // Title bar drawn in the application theme (light or dark), with the close button of the theme.
             Style = Ui.Style("DialogWindowStyle");
@@ -223,10 +298,13 @@ namespace J365.IntunePSApp.Views
 
     public class MessageDialog : DialogWindow
     {
-        public MessageDialog(string text, MessageKind kind, string primary, string secondary, bool danger = false)
+        /// <summary>The button pressed: true for the primary one, false for the secondary one, null for none of them.</summary>
+        public bool? Choice { get; private set; }
+
+        public MessageDialog(string text, MessageKind kind, string primary, string secondary, bool danger = false, string cancel = null)
         {
             Title = AppInfo.Name;
-            Width = 500;
+            Width = cancel == null ? 500 : 600;
             SizeToContent = SizeToContent.Height;
             MaxHeight = Math.Min(680, MaxHeight);
             ResizeMode = ResizeMode.NoResize;
@@ -242,8 +320,9 @@ namespace J365.IntunePSApp.Views
             var root = new DockPanel { Margin = new Thickness(24, 22, 24, 20) };
             var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
             DockPanel.SetDock(bar, Dock.Bottom);
-            if (!string.IsNullOrEmpty(secondary)) bar.Children.Add(MakeButton(secondary, "SecondaryButton", (s, e) => DialogResult = false));
-            var ok = MakeButton(primary, danger ? "DangerButton" : "PrimaryButton", (s, e) => DialogResult = true);
+            if (cancel != null) bar.Children.Add(MakeButton(cancel, "SecondaryButton", (s, e) => DialogResult = false));
+            if (!string.IsNullOrEmpty(secondary)) bar.Children.Add(MakeButton(secondary, "SecondaryButton", (s, e) => { Choice = false; DialogResult = false; }));
+            var ok = MakeButton(primary, danger ? "DangerButton" : "PrimaryButton", (s, e) => { Choice = true; DialogResult = true; });
             ok.IsDefault = !danger;
             bar.Children.Add(ok);
             root.Children.Add(bar);
@@ -590,7 +669,8 @@ namespace J365.IntunePSApp.Views
         private readonly ComboBox _group, _ifExists, _assign, _supersedeMode;
         private readonly TextBox _groupName, _command, _excludeGroup;
         private readonly CheckBox _doForeground, _enforceSig;
-        private readonly StackPanel _groupPanel, _connection, _advanced, _matches, _supersedePanel;
+        private readonly AssignmentFields _fields = new AssignmentFields();
+        private readonly StackPanel _choices, _groupPanel, _connection, _advanced, _matches, _supersedePanel;
         private readonly TextBlock _status, _existsNote;
         private readonly Button _publish, _toggleAdvanced;
         private readonly string _script, _displayName, _appName, _appVersion;
@@ -631,17 +711,19 @@ namespace J365.IntunePSApp.Views
             _status = new TextBlock { Style = S("Hint"), Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
             root.Children.Add(_status);
 
-            root.Children.Add(Label(T("Publish_IfExists")));
+            _choices = new StackPanel();
+            root.Children.Add(_choices);
+            _choices.Children.Add(Label(T("Publish_IfExists")));
             _ifExists = new ComboBox();
             foreach (var (tag, key) in new[] { ("Ask", "Publish_ExistsAsk"), ("Update", "Publish_ExistsUpdate"), ("Supersede", "Publish_ExistsSupersede"), ("CreateNew", "Publish_ExistsNew"), ("Fail", "Publish_ExistsFail") })
                 _ifExists.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _ifExists.SelectedIndex = 0;
-            root.Children.Add(_ifExists);
+            _choices.Children.Add(_ifExists);
             _existsNote = new TextBlock { Style = S("Hint"), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
             _existsNote.SetResourceReference(TextBlock.ForegroundProperty, "Warning");
-            root.Children.Add(_existsNote);
+            _choices.Children.Add(_existsNote);
             _matches = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
-            root.Children.Add(_matches);
+            _choices.Children.Add(_matches);
 
             // A new app that supersedes the earlier version: how Intune treats that version on the devices.
             _supersedePanel = new StackPanel { Visibility = Visibility.Collapsed };
@@ -652,9 +734,9 @@ namespace J365.IntunePSApp.Views
             _supersedeMode.SelectedIndex = 0;
             _supersedePanel.Children.Add(_supersedeMode);
             _supersedePanel.Children.Add(new TextBlock { Text = T("Publish_SupersedeHint"), Style = S("Hint"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
-            root.Children.Add(_supersedePanel);
+            _choices.Children.Add(_supersedePanel);
 
-            root.Children.Add(Label(T("Publish_Assign")));
+            _choices.Children.Add(Label(T("Publish_Assign")));
             _assign = new ComboBox();
             foreach (var (tag, key) in new[]
             {
@@ -664,8 +746,8 @@ namespace J365.IntunePSApp.Views
             })
                 _assign.Items.Add(new ComboBoxItem { Tag = tag, Content = T(key) });
             _assign.SelectedIndex = 0;
-            root.Children.Add(_assign);
-            root.Children.Add(Hint(T("Publish_AssignHint")));
+            _choices.Children.Add(_assign);
+            _choices.Children.Add(Hint(T("Publish_AssignHint")));
             _groupPanel = new StackPanel { Visibility = Visibility.Collapsed };
             var groupGrid = new Grid();
             groupGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
@@ -685,19 +767,21 @@ namespace J365.IntunePSApp.Views
             groupGrid.Children.Add(grpRight);
             _groupPanel.Children.Add(groupGrid);
             _groupPanel.Children.Add(Hint(T("Publish_GroupNameHint")));
-            root.Children.Add(_groupPanel);
+            _choices.Children.Add(_groupPanel);
+            _choices.Children.Add(_fields.Times);
 
             // Advanced: the script in its own PowerShell window, or its command to copy (automation), with the connection of
             // this computer.
             _toggleAdvanced = MakeButton(T("Publish_ShowAdvanced"), "GhostButton", (s, e) => ToggleAdvanced(), 0);
             _toggleAdvanced.HorizontalAlignment = HorizontalAlignment.Left;
             _toggleAdvanced.Margin = new Thickness(-8, 14, 0, 0);
-            root.Children.Add(_toggleAdvanced);
+            _choices.Children.Add(_toggleAdvanced);
             _advanced = new StackPanel { Visibility = Visibility.Collapsed };
             _advanced.Children.Add(Label(T("Publish_ExcludeGroup")));
             _excludeGroup = new TextBox { FontFamily = Ui.Font("MonoFont") };
             _advanced.Children.Add(_excludeGroup);
             _advanced.Children.Add(Hint(T("Publish_ExcludeGroupHint")));
+            _advanced.Children.Add(_fields.Devices);
             _doForeground = new CheckBox { Style = S("Switch"), Content = T("Publish_DoForeground"), Margin = new Thickness(0, 12, 0, 0) };
             _enforceSig = new CheckBox { Style = S("Switch"), Content = T("Publish_EnforceSig"), Margin = new Thickness(0, 6, 0, 0) };
             _advanced.Children.Add(_doForeground);
@@ -714,7 +798,7 @@ namespace J365.IntunePSApp.Views
             advancedBar.Children.Add(MakeButton(T("Publish_RunWindow"), "SecondaryButton", (s, e) => RunInWindow(), 0));
             advancedBar.Children.Add(MakeButton(T("Publish_CopyCommand"), "SecondaryButton", (s, e) => { if (Check() is PublishOptions o) { Ui.CopyText(IntunePublisher.CommandLine(_script, o)); Ui.FlashButtonText((Button)s, T("Common_Copied")); } }));
             _advanced.Children.Add(advancedBar);
-            root.Children.Add(_advanced);
+            _choices.Children.Add(_advanced);
 
             // Sticky footer outside ScrollViewer: buttons stay visible even when related apps or advanced options expand.
             var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(24, 14, 24, 18) };
@@ -750,10 +834,11 @@ namespace J365.IntunePSApp.Views
                 }
                 UpdateCommand();
             };
-            _ifExists.SelectionChanged += (s, e) => { _existsNote.Visibility = Visibility.Collapsed; _matches.Visibility = Visibility.Collapsed; UpdateCommand(); };
+            _ifExists.SelectionChanged += (s, e) => { ForgetMatches(); UpdateCommand(); };
             _assign.SelectionChanged += (s, e) => UpdateCommand();
             _supersedeMode.SelectionChanged += (s, e) => UpdateCommand();
             _excludeGroup.TextChanged += (s, e) => UpdateCommand();
+            _fields.Changed += UpdateCommand;
             _doForeground.Checked += (s, e) => UpdateCommand();
             _doForeground.Unchecked += (s, e) => UpdateCommand();
             _enforceSig.Checked += (s, e) => UpdateCommand();
@@ -886,6 +971,8 @@ namespace J365.IntunePSApp.Views
             _busy = busy;
             _publish.IsEnabled = !busy;
             _connection.IsEnabled = !busy;
+            // The options were read when Publish was pressed: a choice changed now would not be the one published.
+            _choices.IsEnabled = !busy;
             _status.Text = status ?? "";
             _status.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -896,8 +983,9 @@ namespace J365.IntunePSApp.Views
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
             // A refusal belongs to the connection that met it: another account, the certificate or a new connection is
-            // asked again by the next lookup.
+            // asked again by the next lookup. So do the apps found: an app of one tenant is not in another.
             _refusal = null;
+            ForgetMatches();
             SetBusy(true, setup ? null : T("Publish_SigningIn"));
             try
             {
@@ -919,7 +1007,7 @@ namespace J365.IntunePSApp.Views
         private PublishOptions Options()
         {
             var assign = TagOf(_assign).Split('|');
-            return new PublishOptions
+            var o = new PublishOptions
             {
                 // The connection of this computer: the command copied or run in a window uses it too.
                 TenantId = IntuneConnection.TenantId,
@@ -935,6 +1023,9 @@ namespace J365.IntunePSApp.Views
                 // The command copied or run in a window connects the same way as the application.
                 CertificateThumbprint = IntuneConnection.UsesCertificate ? IntuneConnection.CertificateThumbprint : ""
             };
+            _fields.For(o.AssignIntent, Superseding);
+            _fields.Read(o);
+            return o;
         }
 
         private void RememberSelectedGroup(PublishOptions o)
@@ -986,16 +1077,34 @@ namespace J365.IntunePSApp.Views
             finally { button.IsEnabled = true; }
         }
 
+        /// <summary>The list of apps goes away: the next click asks Intune again.</summary>
+        private void ForgetMatches()
+        {
+            _existsNote.Visibility = Visibility.Collapsed;
+            _matches.Visibility = Visibility.Collapsed;
+            _matches.Children.Clear();
+            _newer.Clear();
+            _sameProductFound = false;
+        }
+
+        /// <summary>The apps found whose version is newer than the one of this package: updating one of them goes back.</summary>
+        private readonly Dictionary<string, (string Name, string Version)> _newer = new Dictionary<string, (string, string)>();
+
         /// <summary>
         /// The apps of the tenant named like this one: update one of them (a new version keeps its assignments), create a new
         /// app that supersedes the newest earlier version (a gradual rollout), or create another app.
         /// </summary>
-        private void ShowMatches(List<(string Id, string Name, string Version, bool SameMark)> found)
+        /// <param name="architecture">The devices this package is for, as its metadata says it (empty: unknown).</param>
+        /// <param name="account">system or user: who it is installed for.</param>
+        private void ShowMatches(List<RelatedApp> found, string architecture, string account)
         {
-            _sameProductFound = found.Any(f => f.SameMark);
-            _existsNote.Text = T("Publish_RelatedFound", _appName, found.Count) + (found.Any(f => f.SameMark && !string.Equals(f.Name, _displayName, StringComparison.OrdinalIgnoreCase)) ? " " + T("Publish_SameProductNote") : "");
+            ForgetMatches();
+            var others = found.Where(f => !f.IsFor(architecture, account)).ToList();
+            var same = found.Except(others).ToList();
+            _sameProductFound = same.Any(f => f.SameMark);
+            _existsNote.Text = T("Publish_RelatedFound", _appName, found.Count) + (found.Any(f => f.SameMark && !string.Equals(f.Name, _displayName, StringComparison.OrdinalIgnoreCase)) ? " " + T("Publish_SameProductNote") : "")
+                + (others.Count > 0 ? " " + T("Publish_OtherTargetNote") : "");
             _existsNote.Visibility = Visibility.Visible;
-            _matches.Children.Clear();
             RadioButton Choice(string tag, string text, bool chosen)
             {
                 var radio = new RadioButton { GroupName = "intuneApp", Tag = tag, Margin = new Thickness(0, 4, 0, 0), IsChecked = chosen, Content = text };
@@ -1005,33 +1114,49 @@ namespace J365.IntunePSApp.Views
             // Only an app with exactly this name is chosen for the user (the list starts with it); otherwise "create a new
             // app" is, so a click never replaces the content of an app with another name.
             bool preselected = false;
-            foreach (var (id, name, version, sameMark) in found.Take(8))
+            foreach (var app in same.Take(8))
             {
+                var (id, name, version, sameMark) = (app.Id, app.Name, app.Version, app.SameMark);
                 bool exact = string.Equals(name, _displayName, StringComparison.OrdinalIgnoreCase);
                 // Since 2.5 the name in Intune carries no version: "the same version" is told by the version itself.
-                bool sameVersion = _appVersion.Length > 0 && version.Length > 0 && VersionUtil.Compare(version, _appVersion) == 0;
-                string label = sameMark && !exact ? T("Publish_UpdateSameProduct", name, string.IsNullOrEmpty(version) ? "?" : version)
-                    : sameVersion ? T("Publish_UpdateSame", name) : T("Publish_UpdateOlder", name, string.IsNullOrEmpty(version) ? "?" : version);
+                int order = _appVersion.Length > 0 && version.Length > 0 ? VersionUtil.Compare(version, _appVersion) : -1;
+                if (order > 0) _newer[id] = (name, version);
+                string label = order > 0 ? T("Publish_UpdateNewer", name, version)
+                    : sameMark && !exact ? T("Publish_UpdateSameProduct", name, string.IsNullOrEmpty(version) ? "?" : version)
+                    : order == 0 ? T("Publish_UpdateSame", name) : T("Publish_UpdateOlder", name, string.IsNullOrEmpty(version) ? "?" : version);
                 _matches.Children.Add(Choice(id, label, exact && !preselected));
                 preselected |= exact;
             }
             // The newest earlier version can also be superseded by a new app: Intune then moves the devices that have it to
             // this version group by group, as the new app is assigned, and the earlier app stays for a rollback.
-            var earlier = found.Where(f => _appVersion.Length == 0 || f.Version.Length == 0 || VersionUtil.Compare(f.Version, _appVersion) < 0)
+            var earlier = same.Where(f => _appVersion.Length == 0 || f.Version.Length == 0 || VersionUtil.Compare(f.Version, _appVersion) < 0)
                 .OrderByDescending(f => f.Version, Comparer<string>.Create(VersionUtil.Compare)).FirstOrDefault();
-            if (earlier.Id != null)
+            if (earlier != null)
                 _matches.Children.Add(Choice("supersede:" + earlier.Id, T("Publish_SupersedeOlder", PublishTexts.AppLabel(earlier.Name, earlier.Version)), false));
+            foreach (var app in others.Take(4))
+                _matches.Children.Add(Choice(app.Id, T("Publish_UpdateOtherTarget", app.Name, string.IsNullOrEmpty(app.Version) ? "?" : app.Version, app.Target), false));
             _matches.Children.Add(Choice("new", T("Publish_CreateNewApp", _displayName), !preselected));
             _matches.Visibility = Visibility.Visible;
             UpdateCommand();
         }
 
         /// <summary>Capture mode: the list as it shows after the lookup, with the supersedence chosen (nothing is asked to Intune).</summary>
-        public void ShowSampleMatches(List<(string Id, string Name, string Version, bool SameMark)> found)
+        public void ShowSampleMatches(List<RelatedApp> found)
         {
-            ShowMatches(found);
+            ShowMatches(found, "", "");
             if (_matches.Children.OfType<RadioButton>().FirstOrDefault(r => (r.Tag as string)?.StartsWith("supersede:", StringComparison.Ordinal) == true) is RadioButton supersede)
                 supersede.IsChecked = true;
+        }
+
+        /// <summary>Capture mode: an assignment with its times, its filter and the advanced options (nothing is asked to Intune).</summary>
+        public void ShowSampleAssignment()
+        {
+            _assign.SelectedItem = _assign.Items.OfType<ComboBoxItem>().First(i => (string)i.Tag == "available|AllUsers");
+            _fields.Show(new PublishOptions { AvailableTime = "2027-03-15 08:00", FilterId = "7c1f0e52-6a3b-4d8e-9b27-5e4c3a2d1f60", FilterMode = "exclude", AutoUpdate = true });
+            if (_advanced.Visibility != Visibility.Visible) ToggleAdvanced();
+            UpdateLayout();
+            var scroller = ((DockPanel)Content).Children.OfType<ScrollViewer>().First();
+            scroller.ScrollToVerticalOffset(_assign.TranslatePoint(default, (UIElement)scroller.Content).Y - 40);
         }
 
         /// <summary>Publishes inside the application: signs in when needed and settles what to do with an app of the same name.</summary>
@@ -1062,7 +1187,13 @@ namespace J365.IntunePSApp.Views
                     o.IfExists = "CreateNew";
                 }
                 else if (chosen.StartsWith("supersede:", StringComparison.Ordinal)) { o.IfExists = "Supersede"; o.AppId = chosen.Substring("supersede:".Length); }
-                else { o.IfExists = "Update"; o.AppId = chosen; }
+                else
+                {
+                    if (_newer.TryGetValue(chosen, out var newer)
+                        && !Ui.Confirm(T("Publish_ConfirmOlder", newer.Name, newer.Version, _appVersion), T("Publish_GoBack", _appVersion), T("Common_Cancel"), danger: true)) return;
+                    o.IfExists = "Update";
+                    o.AppId = chosen;
+                }
             }
             else if (o.IfExists == "Ask")
             {
@@ -1070,13 +1201,14 @@ namespace J365.IntunePSApp.Views
                 try
                 {
                     var found = await IntuneConnection.FindRelatedAppsAsync(_appName, _cts.Token, _markNote);
+                    var package = await Task.Run(() => PackageLayout.ReadMetadata(Path.GetDirectoryName(_script)));
                     SetBusy(false);
                     _refusal = null;
                     RenderConnection();
                     if (found.Count > 0)
                     {
                         // The user decides here, before anything is sent.
-                        ShowMatches(found);
+                        ShowMatches(found, package?["architecture"]?.ToString(), package?["installExperience"]?.ToString());
                         return;
                     }
                     o.IfExists = "Fail";   // nothing with this name: create (and stop if one appears meanwhile)

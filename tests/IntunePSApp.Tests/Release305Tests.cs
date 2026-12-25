@@ -85,20 +85,15 @@ public class Release305Tests
     /// <summary>A local server that answers every request with the same status and body, and counts the requests.</summary>
     private sealed class FileServer : IDisposable
     {
-        private readonly HttpListener _listener = new HttpListener();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         public string Base { get; }
         public int Requests;
 
         public FileServer(int status, byte[] body)
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            Base = $"http://localhost:{port}/";
-            _listener.Prefixes.Add(Base);
-            _listener.Start();
+            _listener = EntraAuth.Listen("localhost", out string address);
+            Base = address + "/";
             _ = Task.Run(async () =>
             {
                 while (!_stop.IsCancellationRequested)

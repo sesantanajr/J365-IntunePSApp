@@ -16,7 +16,8 @@ namespace J365.IntunePSApp.Views
     /// Packages several applications of the database with the same settings (company, silent or with notification)
     /// and, when asked, publishes each package to Intune with the same assignment: a deploy of several
     /// applications at once. Each one is downloaded, checked, analysed and built as the editor does; the list shows how
-    /// far each got, and a skipped one opens in the editor.
+    /// far each got, and a skipped one opens in the editor. The same window updates packages already made
+    /// (<see cref="PackageUpdater"/>): there each one keeps its own settings, and only the publication is chosen.
     /// </summary>
     public partial class BatchWindow : DialogWindow, ILocalized
     {
@@ -29,11 +30,18 @@ namespace J365.IntunePSApp.Views
         /// </summary>
         private bool _preparing, _closed;
         private CancellationTokenSource _signInCts;
+        /// <summary>The choices of the last run that decide what is left out (see <see cref="Pending"/>); null before it.</summary>
+        private string _ranWith;
         /// <summary>Every application comes from the Microsoft Store: nothing to build, the window publishes them.</summary>
         private readonly bool _storeOnly;
-        /// <summary>Choices of a loaded kit that have no control in this window: kept, so the run and a saved kit keep them.</summary>
-        private readonly bool _signScripts;
-        private readonly string _excludeGroupId = "", _supersedenceType = "";
+        /// <summary>The items are new versions of packages already made.</summary>
+        private readonly bool _updating;
+        /// <summary>
+        /// The choices the window started with (the company defaults and the loaded kit). Those with no control here are kept,
+        /// so the run and a saved kit keep them.
+        /// </summary>
+        private readonly BatchOptions _start;
+        private readonly AssignmentFields _fields = new AssignmentFields();
 
         /// <summary>Applications whose package was generated (and published, when asked): the catalog takes them out of its selection.</summary>
         public IReadOnlyList<CatalogApp> Built => _items.Where(i => i.Succeeded).Select(i => i.App).ToList();
@@ -41,45 +49,44 @@ namespace J365.IntunePSApp.Views
         /// <summary>A skipped or failed application the user chose to finish in the editor (the window closed for it).</summary>
         public BatchItem OpenInEditor { get; private set; }
 
-        public BatchWindow(IEnumerable<CatalogApp> apps, BatchManifest preset = null)
+        public BatchWindow(IEnumerable<CatalogApp> apps, BatchManifest preset = null) : this(BatchPackager.Plan(apps, ConfigStore.Current), preset, updating: false) { }
+
+        /// <summary>The new versions of these packages (those that have one).</summary>
+        public BatchWindow(IEnumerable<PackageHistoryItem> packages) : this(PackageUpdater.Plan(packages, ConfigStore.Current), null, updating: true) { }
+
+        internal BatchWindow(IEnumerable<BatchItem> items, BatchManifest preset, bool updating)
         {
             InitializeComponent();
             var cfg = ConfigStore.Current;
-            _items = new ObservableCollection<BatchItem>(BatchPackager.Plan(apps, cfg));
+            _items = new ObservableCollection<BatchItem>(items);
             Items.ItemsSource = _items;
             _storeOnly = _items.Count > 0 && _items.All(i => i.App?.IsStore == true);
+            _updating = updating;
+            SharedPanel.Visibility = BtnSaveKit.Visibility = updating ? Visibility.Collapsed : Visibility.Visible;
+            KeptPanel.Visibility = updating ? Visibility.Visible : Visibility.Collapsed;
 
-            var o = BatchOptions.FromConfig(cfg);
-            if (preset != null)
-            {
-                if (!string.IsNullOrWhiteSpace(preset.CompanyName)) o.CompanyName = preset.CompanyName;
-                if (!string.IsNullOrWhiteSpace(preset.Owner)) o.Owner = preset.Owner;
-                if (DeployModes.IsKnown(preset.DeployMode)) o.DeployMode = DeployModes.Normalize(preset.DeployMode);
-                if (Core.ExistingVersions.Normalize(preset.ExistingVersions) is string ev) o.ExistingVersions = ev;
-                o.ForceReinstall = preset.ForceReinstall;
-                if (BatchOptions.Choice(preset.IfExists, "Update", "Supersede", "CreateNew", "Fail") is string ifExists) o.IfExists = ifExists;
-                _signScripts = preset.SignScripts;
-                _excludeGroupId = (preset.ExcludeGroupId ?? "").Trim();
-                _supersedenceType = (preset.SupersedenceType ?? "").Trim();
-            }
+            var o = _start = BatchOptions.FromConfig(cfg);
+            o.Apply(preset);
             TxtCompany.Text = o.CompanyName;
             TxtOwner.Text = o.Owner ?? "";
             Ui.BindGroupPresets(TxtGroup);
             SelectTag(CmbMode, o.DeployMode);
             SelectTag(CmbExisting, o.ExistingVersions ?? Core.ExistingVersions.Of(cfg));
             ChkReinstall.IsChecked = o.ForceReinstall;
+            ChkUpdateOnly.IsChecked = o.UpdateOnly;
             SelectTag(CmbIfExists, o.IfExists);
-            SelectTag(CmbAssign, "none|AllUsers");
-            if (preset != null)
-            {
-                // The publication of the kit: its assignment (uninstall ones included) and its group.
-                string assign = (preset.AssignIntent ?? "").Trim() + "|" + (preset.AssignTo ?? "").Trim();
-                if (assign is "uninstall|Group" or "uninstall|AllDevices" && !CmbAssign.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == assign))
-                    CmbAssign.Items.Add(new ComboBoxItem { Tag = assign, Content = T(assign == "uninstall|Group" ? "Publish_AssignUninstallGroup" : "Publish_AssignUninstallDevices") });
-                if (CmbAssign.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == assign)) SelectTag(CmbAssign, assign);
-                if (!string.IsNullOrWhiteSpace(preset.GroupId)) TxtGroup.Text = preset.GroupId.Trim();
-                if (preset.Publish) ChkPublish.IsChecked = true;
-            }
+            // The publication of the kit: an assignment that is not in the list (uninstall ones) joins it, never becomes another.
+            string assign = o.AssignIntent == "none" ? "none|AllUsers" : o.AssignIntent + "|" + o.AssignTo;
+            if (!CmbAssign.Items.OfType<ComboBoxItem>().Any(i => (string)i.Tag == assign))
+                CmbAssign.Items.Add(new ComboBoxItem { Tag = assign, Content = PublishTexts.AssignmentLabel(new PublishOptions { AssignIntent = o.AssignIntent, AssignTo = o.AssignTo }).TrimEnd(':', ' ') });
+            SelectTag(CmbAssign, assign);
+            TxtGroup.Text = o.GroupId;
+            DetailsPanel.Children.Add(_fields.Times);
+            DetailsPanel.Children.Add(_fields.Devices);
+            _fields.Show(o);
+            _fields.Changed += UpdateButtons;
+            CmbIfExists.SelectionChanged += (s, e) => { UpdateDetails(); UpdateButtons(); };
+            if (o.Publish) ChkPublish.IsChecked = true;
             if (_storeOnly)
             {
                 ChkPublish.IsChecked = true;
@@ -103,14 +110,19 @@ namespace J365.IntunePSApp.Views
 
         public void OnLanguageChanged()
         {
-            SettingsView.RefreshSelection(CmbExisting, CmbMode, CmbIfExists, CmbAssign);
-            Title = T("Batch_Title");
-            Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);
+            _fields.Translate();
+            SettingsView.RefreshSelection(CmbExisting, CmbMode, CmbIfExists, CmbAssign, _fields.FilterMode);
+            Title = T(_updating ? "PkgUpdate_Title" : "Batch_Title");
+            Intro.Text = T(_updating ? "PkgUpdate_Intro" : "Batch_Intro");
+            PublishHint.Text = T(_updating ? "PkgUpdate_PublishHint" : "Batch_PublishHint");
+            UpdateHeading();
             foreach (var i in _items) i.Changed();
             UpdateHints();
             UpdatePublish();
             UpdateButtons();
         }
+
+        private void UpdateHeading() => Heading.Text = Loc.Count(_updating ? "PkgUpdate_Heading" : _storeOnly ? "Batch_HeadingStore" : "Batch_Heading", _items.Count);
 
         private static void SelectTag(ComboBox c, string tag)
         {
@@ -120,7 +132,7 @@ namespace J365.IntunePSApp.Views
 
         private static string TagOf(ComboBox c) => (c.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
 
-        private void Existing_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) UpdateExistingHint(); }
+        private void Existing_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) { UpdateExistingHint(); UpdateButtons(); } }
 
         private void Reinstall_Click(object sender, RoutedEventArgs e) => UpdateExistingHint();
 
@@ -138,11 +150,14 @@ namespace J365.IntunePSApp.Views
             if (ReinstallHint != null) ReinstallHint.Text = T(ChkReinstall.IsChecked == true ? "Batch_ReinstallOn" : "Batch_ReinstallHint");
         }
 
+        /// <summary>An application of the Store left out for this choice may be tried again without it.</summary>
+        private void UpdateOnly_Click(object sender, RoutedEventArgs e) => UpdateButtons();
+
         private void Mode_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) UpdateHints(); }
 
         private void Publish_Changed(object sender, RoutedEventArgs e) { UpdatePublish(); UpdateButtons(); }
 
-        private void Assign_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) UpdatePublish(); }
+        private void Assign_Changed(object sender, SelectionChangedEventArgs e) { if (IsLoaded) { UpdatePublish(); UpdateButtons(); } }
 
         private void UpdateHints()
         {
@@ -151,7 +166,9 @@ namespace J365.IntunePSApp.Views
             ModeHint.Text = T(ScriptGenerator.IsSilent(probe) ? "Ed_ModeHintSilent" : "Ed_ModeHintNotify")
                 + " " + T("Ed_NotifyEffective", EditorView.NotifyLabel(PackageBuilder.IntuneNotifications(probe)));
             var cfg = ConfigStore.Current;
-            DefaultsHint.Text = T("Batch_DefaultsHint", string.IsNullOrWhiteSpace(cfg.AccentColor) ? "—" : cfg.AccentColor, cfg.DialogStyle, cfg.OutputFolder);
+            DefaultsHint.Text = T("Batch_DefaultsHint", string.IsNullOrWhiteSpace(cfg.AccentColor) ? "—" : cfg.AccentColor, cfg.DialogStyle, cfg.OutputFolder)
+                + (_start.MaxInstallMinutes > 0 ? " " + T("Batch_KitTime", _start.MaxInstallMinutes) : "")
+                + (_start.MinimumFreeDiskMB > 0 ? " " + T("Batch_KitDisk", _start.MinimumFreeDiskMB) : "");
             ListTitle.Text = T("Batch_ListTitle", _items.Count);
             UpdateExistingHint();
         }
@@ -163,6 +180,7 @@ namespace J365.IntunePSApp.Views
             bool publish = ChkPublish.IsChecked == true;
             PublishPanel.Visibility = publish ? Visibility.Visible : Visibility.Collapsed;
             GroupPanel.Visibility = publish && TagOf(CmbAssign).EndsWith("|Group", StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
+            UpdateDetails();
             bool ready = IntuneConnection.IsSignedIn && !IntuneConnection.NeedsSetup;
             PublishConnection.Text = !ready ? T("Batch_PublishNotConnected")
                 : IntuneSubscription.Blocks ? T("Ed_PublishCalloutNoPlan", IntuneConnection.Account, IntuneConnection.TenantLabel)
@@ -173,18 +191,35 @@ namespace J365.IntunePSApp.Views
             PublishConnection.SetResourceReference(TextBlock.ForegroundProperty, ready && !IntuneSubscription.Blocks && (publish || store == 0) ? "Muted" : "Warning");
         }
 
+        /// <summary>The fields of the assignment follow its kind and what is done with an app that already exists.</summary>
+        private void UpdateDetails() => _fields.For(TagOf(CmbAssign).Split('|')[0], TagOf(CmbIfExists) == "Supersede");
+
+        private static string Deciding(BatchOptions o)
+            => $"{o.Publish}|{o.IfExists}|{o.ExistingVersions}|{o.UpdateOnly}|{o.AssignIntent == "uninstall"}|{o.AvailableTime.Length > 0}";
+
+        /// <summary>
+        /// The applications a run would try now. One that was left out is tried again only after a choice that may change the
+        /// answer: the publication, for an application of the Store, or what is done with the installed versions.
+        /// </summary>
+        private List<BatchItem> Pending()
+        {
+            bool changed = _ranWith != null && _ranWith != Deciding(Options());
+            return _items.Where(i => !i.Succeeded && (i.State != BatchState.Skipped || changed)).ToList();
+        }
+
         private void UpdateButtons()
         {
-            int pending = _items.Count(i => !i.Succeeded && i.State != BatchState.Skipped && i.Installer != null);
+            int pending = Pending().Count(i => i.Installer != null);
             bool publish = ChkPublish.IsChecked == true;
             BtnStart.Content = _running ? T("Batch_Running")
                 : _items.Any(i => i.IsFinished) && pending > 0 ? Loc.Count("Batch_Retry", pending)
                 : _storeOnly ? Loc.Count("Batch_StartStore", pending)
-                : publish ? Loc.Count("Batch_StartPublish", pending) : Loc.Count("Batch_Start", pending);
+                : Loc.Count((_updating ? "PkgUpdate_Start" : "Batch_Start") + (publish ? "Publish" : ""), pending);
             BtnStart.IsEnabled = !_running && !_preparing && pending > 0;
             BtnClose.Content = _running ? T("Common_Cancel") : T("Common_Close");
-            SettingsCard.IsEnabled = !_running;
-            BtnSaveKit.IsEnabled = !_running && _items.Count > 0;
+            // The options were read with the click on Start: until the batch ends, what the window shows is what runs.
+            SettingsCard.IsEnabled = !_running && !_preparing;
+            BtnSaveKit.IsEnabled = !_running && !_preparing && _items.Count > 0;
             BtnOpenFolder.Visibility = _items.Any(i => i.Built) && !_running ? Visibility.Visible : Visibility.Collapsed;
             BtnReport.Visibility = BtnExportCsv.Visibility = _items.Any(i => i.IsFinished) && !_running ? Visibility.Visible : Visibility.Collapsed;
             if (!_items.Any(i => i.IsFinished))
@@ -201,22 +236,21 @@ namespace J365.IntunePSApp.Views
         private BatchOptions Options()
         {
             var assign = TagOf(CmbAssign).Split('|');
-            return new BatchOptions
-            {
-                CompanyName = TxtCompany.Text.Trim(),
-                Owner = TxtOwner.Text.Trim(),
-                DeployMode = DeployModes.Normalize(TagOf(CmbMode)),
-                ExistingVersions = Core.ExistingVersions.Normalize(TagOf(CmbExisting)),
-                ForceReinstall = ChkReinstall.IsChecked == true,
-                Publish = ChkPublish.IsChecked == true,
-                IfExists = TagOf(CmbIfExists),
-                AssignIntent = assign[0],
-                AssignTo = assign.Length > 1 ? assign[1] : "AllUsers",
-                GroupId = Ui.ExtractGroupId(TxtGroup.Text),
-                SignScripts = _signScripts,
-                ExcludeGroupId = _excludeGroupId,
-                SupersedenceType = string.IsNullOrEmpty(_supersedenceType) ? "Update" : _supersedenceType,
-            };
+            var o = _start.Copy();
+            o.CompanyName = TxtCompany.Text.Trim();
+            o.Owner = TxtOwner.Text.Trim();
+            o.DeployMode = DeployModes.Normalize(TagOf(CmbMode));
+            o.ExistingVersions = Core.ExistingVersions.Normalize(TagOf(CmbExisting));
+            o.ForceReinstall = ChkReinstall.IsChecked == true;
+            o.UpdateOnly = ChkUpdateOnly.IsChecked == true;
+            o.Publish = ChkPublish.IsChecked == true;
+            o.IfExists = TagOf(CmbIfExists);
+            o.AssignIntent = assign[0];
+            o.AssignTo = assign[1];
+            o.GroupId = Ui.ExtractGroupId(TxtGroup.Text);
+            UpdateDetails();
+            _fields.Read(o);
+            return o;
         }
 
         /// <summary>
@@ -240,11 +274,13 @@ namespace J365.IntunePSApp.Views
             if (!IntuneConnection.IsSignedIn || IntuneConnection.NeedsSetup) { Ui.Warn(T("Batch_PublishNotConnected")); return false; }
             if (IntuneSubscription.Blocks) { Ui.Warn(T("Ed_PublishCalloutNoPlan", IntuneConnection.Account, IntuneConnection.TenantLabel)); return false; }
             if (await Task.Run(() => PowerShellPolicy.IsRestricted)) { Ui.Warn(T("Err_PowerShellRestricted")); return false; }
-            if (IntunePublisher.Check(o.PublishOptions(IntuneConnection.UsesCertificate)) is string problem) { Ui.Warn(T(problem)); return false; }
-            int count = _items.Count(i => !i.Succeeded && i.Installer != null);
-            string assignment = (CmbAssign.SelectedItem as ComboBoxItem)?.Content as string ?? "";
+            var publication = o.PublishOptions(IntuneConnection.UsesCertificate);
+            if (IntunePublisher.Check(publication) is string problem) { Ui.Warn(T(problem)); return false; }
+            int count = Pending().Count(i => i.Installer != null);
             string ifExists = (CmbIfExists.SelectedItem as ComboBoxItem)?.Content as string ?? "";
-            return Ui.Confirm(T("Batch_ConfirmPublish", count, IntuneConnection.TenantLabel, assignment, ifExists), T("Batch_PublishNow"), T("Common_Cancel"),
+            // What the kit chose and the window does not show is said here: the excluded group and an earlier app uninstalled first.
+            if (o.IfExists == "Supersede" && o.SupersedenceType == "Replace") ifExists += "\n" + T("Publish_SupersedeReplace");
+            return Ui.Confirm(T("Batch_ConfirmPublish", count, IntuneConnection.TenantLabel, PublishTexts.AssignmentLabel(publication), ifExists), T("Batch_PublishNow"), T("Common_Cancel"),
                 danger: o.AssignIntent is "required" or "uninstall");
         }
 
@@ -270,7 +306,7 @@ namespace J365.IntunePSApp.Views
                 if (o.AssignIntent != "none" && o.AssignTo == "Group" && IntunePublisher.IsGuid(o.GroupId))
                     IntunePublisher.RememberGroup(o.GroupId);
             }
-            if (ChkSaveDefaults.IsChecked == true)
+            if (ChkSaveDefaults.IsChecked == true && !_updating)
             {
                 var cfg = ConfigStore.Current;
                 cfg.CompanyName = o.CompanyName;
@@ -278,16 +314,18 @@ namespace J365.IntunePSApp.Views
                 Core.ExistingVersions.Set(cfg, o.ExistingVersions);
                 ConfigStore.Save();
             }
+            var pending = Pending();
+            _ranWith = Deciding(o);
             _running = true;
             _cts = new CancellationTokenSource();
             UpdateButtons();
             UpdateHints();
             var main = MainWindow.Current;
-            main?.SetStatus(Loc.Count("Batch_Status", _items.Count), true);
+            main?.SetStatus(Loc.Count("Batch_Status", pending.Count), true);
             foreach (var i in _items) i.PropertyChanged += Item_PropertyChanged;
             try
             {
-                await BatchPackager.RunAsync(_items, o, _cts.Token);
+                await BatchPackager.RunAsync(pending, o, _cts.Token);
             }
             catch (Exception ex)
             {
@@ -352,7 +390,7 @@ namespace J365.IntunePSApp.Views
 
         private void OpenInEditor_Click(object sender, RoutedEventArgs e)
         {
-            if (_running || (sender as FrameworkElement)?.Tag is not BatchItem item || !item.CanOpenInEditor) return;
+            if (_running || _preparing || (sender as FrameworkElement)?.Tag is not BatchItem item || !item.CanOpenInEditor) return;
             OpenInEditor = item;
             Close();
         }
@@ -373,7 +411,7 @@ namespace J365.IntunePSApp.Views
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                System.IO.File.WriteAllText(dlg.FileName, BatchPackager.CsvReport(_items), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                System.IO.File.WriteAllText(dlg.FileName, BatchPackager.CsvReport(_items, TextFiles.ListSeparator), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
                 Ui.FlashButtonText(BtnExportCsv, T("Common_Saved"));
             }
             catch (Exception ex) { Ui.Error(ex.Message); }
@@ -398,10 +436,11 @@ namespace J365.IntunePSApp.Views
 
         private void RemoveItem_Click(object sender, RoutedEventArgs e)
         {
-            if (_running || (sender as FrameworkElement)?.Tag is not BatchItem item || item.State != BatchState.Waiting) return;
-            if (item.App != null) item.App.IsQueued = false;
+            if (_running || _preparing || (sender as FrameworkElement)?.Tag is not BatchItem item || item.State != BatchState.Waiting) return;
+            // Leaving an update does not take the application out of what was ticked in the catalog.
+            if (item.App != null && !_updating) item.App.IsQueued = false;
             _items.Remove(item);
-            Heading.Text = _storeOnly ? Loc.Count("Batch_HeadingStore", _items.Count) : Loc.Count("Batch_Heading", _items.Count);
+            UpdateHeading();
             UpdateHints();
             UpdateButtons();
             if (_items.Count == 0) Close();
@@ -424,10 +463,10 @@ namespace J365.IntunePSApp.Views
                 {
                     BatchState.Published => T("Ed_PublishCreated", _items[k].App?.Name, "contoso.onmicrosoft.com"),
                     BatchState.Done => T("Batch_Built", (_items[k].App?.Name ?? "app") + ".intunewin"),
-                    BatchState.Warning => T("Batch_GuessedName", (_items[k].App?.Name ?? "App") + "*"),
-                    BatchState.Publishing => T("Publish_StepUploading", "48.2 MB"),
+                    BatchState.Warning => _updating ? T("PkgUpdate_OtherSwitches", "/S /AllUsers", "/S") : T("Batch_GuessedName", (_items[k].App?.Name ?? "App") + "*"),
+                    BatchState.Publishing => PublishTexts.StepText("Uploading 48.2 MB to Intune..."),
                     BatchState.Building => T("Log_CreatingIntuneWin"),
-                    BatchState.Skipped => T("Batch_NoSilentArgs"),
+                    BatchState.Skipped => _updating ? T("PkgUpdate_OtherFormat", "MSI", "EXE") : T("Batch_NoSilentArgs"),
                     _ => ""
                 }, state is BatchState.Publishing ? 62 : state is BatchState.Building ? 35 : 0);
                 if (state == BatchState.Building) _items[k].SampleRemaining(TimeSpan.FromSeconds(48));
@@ -440,6 +479,17 @@ namespace J365.IntunePSApp.Views
             }
             ChkPublish.IsChecked = true;
             UpdateButtons();
+        }
+
+        /// <summary>Capture mode: the publication of the batch with a deadline and a filter.</summary>
+        internal void ShowSampleAssignment()
+        {
+            ShowSampleStates();
+            SelectTag(CmbIfExists, "Supersede");
+            SelectTag(CmbAssign, "required|AllDevices");
+            _fields.Show(new BatchOptions { AvailableTime = "2027-03-15 08:00", DeadlineTime = "2027-03-20 22:00", FilterId = "7c1f0e52-6a3b-4d8e-9b27-5e4c3a2d1f60" });
+            UpdatePublish();
+            ((ScrollViewer)SettingsCard.Parent).ScrollToEnd();
         }
     }
 }

@@ -54,6 +54,39 @@ namespace J365.IntunePSApp.Tests
         public static void AssertParses(string script) => Assert.True(SyntaxErrors(script).Length == 0, "Syntax errors:\n" + string.Join("\n", SyntaxErrors(script)));
 
         public static bool IsAscii(string text) => text.All(c => c < 128);
+
+        /// <summary>Runs PowerShell code in Windows PowerShell 5.1, as the devices do, and returns what it wrote.</summary>
+        public static string Run(string code, int timeoutMs = 120000)
+        {
+            using var tmp = new TempFolder();
+            string file = Path.Combine(tmp.Path, "run.ps1");
+            File.WriteAllText(file, code, new UTF8Encoding(true));
+            var run = ToolsService.RunPowerShell(ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{file}\""), timeoutMs);
+            Assert.False(run.TimedOut, "The PowerShell code did not finish.");
+            return (run.Output ?? "").Trim();
+        }
+    }
+
+    internal static class TestCatalog
+    {
+        /// <summary>Puts a few applications in the application database while a test runs (the tests never load the real one).</summary>
+        public static IDisposable With(params CatalogApp[] apps)
+        {
+            var service = CatalogService.Instance;
+            var byId = typeof(CatalogService).GetField("_byId", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var list = typeof(CatalogService).GetProperty(nameof(CatalogService.Apps));
+            var before = (byId.GetValue(service), list.GetValue(service));
+            byId.SetValue(service, apps.ToDictionary(a => a.Id, StringComparer.OrdinalIgnoreCase));
+            list.SetValue(service, apps.ToList());
+            return new Restore(() => { byId.SetValue(service, before.Item1); list.SetValue(service, before.Item2); });
+        }
+
+        private sealed class Restore : IDisposable
+        {
+            private readonly Action _action;
+            public Restore(Action action) => _action = action;
+            public void Dispose() => _action();
+        }
     }
 
     internal static class Lang

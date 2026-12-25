@@ -9,7 +9,7 @@
 <p align="center"><img src="https://raw.githubusercontent.com/sesantanajr/J365-IntunePSApp/main/docs/screenshots/en/actions.png" alt="Step 4 — 23 ready-made PSAppDeployToolkit 4 actions and extra files" width="100%"></p>
 
 > [!NOTE]
-> **Per-User Settings From a SYSTEM Package:** Use **Set user registry value (all users)** (`SetAllUsersRegistry`) instead of writing to `HKCU:` directly — it leverages PSAppDeployToolkit 4's `Invoke-ADTAllUsersRegistryAction` to update signed-in users, unloaded `NTUSER.DAT` hives, and the Default user profile.
+> **Per-User Settings From a SYSTEM Package:** Use **Set registry value for every user (HKCU)** (`SetUserRegistry`) instead of writing to `HKCU:` directly — it leverages PSAppDeployToolkit 4's `Invoke-ADTAllUsersRegistryAction` to update signed-in users, unloaded `NTUSER.DAT` hives, and the Default user profile.
 
 ---
 
@@ -21,6 +21,16 @@ Step 4 of the editor includes **23 ready-made actions** (`ActionCatalog.cs`) tha
 - **`PostUninstall`** — runs after uninstalling copies and removing the package mark
 
 Every action supports **Continue on error**, which wraps the action in `try / catch`, logs a warning via `Write-ADTLogEntry -Severity 2`, and restores `$adtSession.GetExitCode()` so a non-critical failure does not fail the Intune deployment.
+
+## What the Actions Guarantee Since 3.2.0
+
+- **The answer of the installer stays.** An action that starts a program (a `.reg` import, a dependency, an uninstallation) no longer replaces the exit code of the installer; only an action that needs a restart itself says so ([chapter 4](Install-and-Uninstall-Engine.md)).
+- **`return` ends that script only.** In a *PowerShell script* action it used to skip the next actions and the package mark. `exit` still ends the whole package, and the review warns about it.
+- **Nothing that belongs to everyone can be deleted.** A *Delete file*, *Delete folder* or *Remove registry key* action that names a drive, Windows, Program Files, a user profile, or a key such as `HKLM:\SOFTWARE` is refused before the build, because it would run on every device.
+- **Numbers are checked before a device sees them:** whole or hexadecimal (`0x10`), up to `4294967295` for `DWord` and `18446744073709551615` for `QWord`.
+- **`[ ]` in names is text:** `App [x64]` is copied, extracted and deleted as it is written.
+- **Variables inside an environment value** (`%ProgramFiles%\App`) are written with the type that Windows expands.
+- **A `.reg` file with `HKEY_CURRENT_USER`** in a package that installs as `SYSTEM` is told in the review: it would write to the registry of the `SYSTEM` account.
 
 ---
 
@@ -48,8 +58,7 @@ Every action supports **Continue on error**, which wraps the action in `try / ca
 | **Set registry value** | `SetRegistry` | Writes `DWord`, `QWord`, `String`, `ExpandString`, or `MultiString` (`;` separated) via `Set-ADTRegistryKey`. Validates numeric/hex inputs before build. |
 | **Set registry value for every user (`HKCU`)** | `SetUserRegistry` | Uses `Invoke-ADTAllUsersRegistryAction` to write `HKCU` settings into every signed-in session, every unloaded `NTUSER.DAT` profile, and the `Default User` hive for future sign-ins! |
 | **Remove registry key or value** | `RemoveRegistry` | Deletes a specific value or recursively deletes the entire key via `Remove-ADTRegistryKey`. |
-| **Import `.reg` file** | `ImportRegFile` | Imports a `.reg` file from `SupportFiles\` using `System32
-eg.exe import`. |
+| **Import `.reg` file** | `ImportRegFile` | Imports a `.reg` file from `SupportFiles\` using `System32\reg.exe import`. |
 
 ### Shortcuts
 | Action | Type | Description |
@@ -92,6 +101,8 @@ Clicking **Check script** in the editor or running `J365.IntunePSApp.exe --audit
 - **`J365-SEC005`:** Cleartext credentials (`ConvertTo-SecureString -AsPlainText`)
 - **`J365-SEC006`:** Writing to `HKCU:` / `HKCU\` under `SYSTEM` outside `Invoke-ADTAllUsersRegistryAction` / `-SID`
 - **`J365-SEC007`:** Malware-like `cmd /c ping -n` sleep loops
+
+Since 3.2.0 the check reads the code and not the comments, as PowerShell does: a help text that says *"replaces Invoke-Expression"* is not a finding. A `#` inside a text or in the middle of a word does not start a comment, a comment that nobody closed hides nothing, and the line numbers stay those of the file.
 
 ---
 

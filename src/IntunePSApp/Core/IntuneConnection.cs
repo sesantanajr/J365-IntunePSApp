@@ -86,12 +86,8 @@ namespace J365.IntunePSApp.Core
         {
             string verifier = RandomUrlToken(32), state = RandomUrlToken(16);
             string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
-            int port = FreePort();
             // Registered as "http://localhost": Entra ID accepts any port on the loopback address.
-            string redirect = $"http://localhost:{port}";
-            using var listener = new HttpListener();
-            listener.Prefixes.Add(redirect + "/");
-            listener.Start();
+            using var listener = Listen("localhost", out string redirect);
             var query = new Dictionary<string, string>
             {
                 ["client_id"] = clientId, ["response_type"] = "code", ["redirect_uri"] = redirect, ["response_mode"] = "query",
@@ -170,6 +166,26 @@ namespace J365.IntunePSApp.Core
             {
                 ["grant_type"] = "refresh_token", ["client_id"] = clientId, ["refresh_token"] = refreshToken, ["scope"] = scopes
             }, ct);
+
+        /// <summary>
+        /// The id of the tenant a domain belongs to, as the sign-in service tells anyone; empty when the domain has none or no
+        /// answer arrives. An id is answered as it is.
+        /// </summary>
+        public static async Task<string> TenantOfAsync(string tenant, CancellationToken ct)
+        {
+            tenant = (tenant ?? "").Trim();
+            if (tenant.Length == 0 || IntunePublisher.IsGuid(tenant)) return tenant;
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(20));
+            try
+            {
+                using var resp = await Http.Client.GetAsync($"{LoginUrl}/{Uri.EscapeDataString(tenant)}/v2.0/.well-known/openid-configuration", cts.Token);
+                if (!resp.IsSuccessStatusCode) return "";
+                string issuer = JsonNode.Parse(await resp.Content.ReadAsStringAsync(cts.Token))?["issuer"]?.GetValue<string>();
+                return Regex.Match(issuer ?? "", "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", RegexOptions.IgnoreCase).Value;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException) { return ""; }
+        }
 
         /// <summary>Token endpoint of a tenant (also the audience of a client assertion).</summary>
         public static string TokenUrl(string tenant) => $"{LoginUrl}/{Uri.EscapeDataString(tenant)}/oauth2/v2.0/token";
@@ -291,11 +307,28 @@ namespace J365.IntunePSApp.Core
 
         private static int FreePort()
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
+            using var probe = new TcpListener(IPAddress.Loopback, 0);
             probe.Start();
-            int port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-            return port;
+            return ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        /// <summary>
+        /// Listens on a free port of this computer, for the page of the sign-in to answer to (the tests start their simulated servers
+        /// with it). Any program may take the port between the moment it is found and the moment it is opened, even for a connection
+        /// of its own: another one is tried then.
+        /// </summary>
+        /// <param name="address">Where it listens, such as "http://localhost:50123".</param>
+        /// <param name="freePort">Finds a port; the tests give one that is taken.</param>
+        internal static HttpListener Listen(string host, out string address, Func<int> freePort = null)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                address = $"http://{host}:{(freePort ?? FreePort)()}";
+                var listener = new HttpListener();
+                listener.Prefixes.Add(address + "/");
+                try { listener.Start(); return listener; }
+                catch (HttpListenerException) when (attempt < 10) { listener.Close(); }
+            }
         }
 
         private static string RandomUrlToken(int bytes) => Base64Url(RandomNumberGenerator.GetBytes(bytes));
@@ -341,6 +374,39 @@ namespace J365.IntunePSApp.Core
         public string ClientId { get; init; } = "";
         public string Thumbprint { get; init; } = "";
         public string TenantName { get; init; } = "";
+    }
+
+    /// <summary>A Win32 app of the tenant that may be an earlier version of a package.</summary>
+    /// <param name="Architectures">The devices it is offered to ("x64,x86"); empty when the app does not say it.</param>
+    /// <param name="Account">system or user: who it is installed for.</param>
+    public sealed record RelatedApp(string Id, string Name, string Version, bool SameMark = false, string Architectures = "", string Account = "")
+    {
+        /// <summary>
+        /// The app is for the devices and the kind of user a package is for (<paramref name="architecture"/> and
+        /// <paramref name="account"/> as in its intune-app.json), by the rule of Publish-ToIntune.ps1: the x64 and the ARM64
+        /// packages of a product have the same name and the same mark, and one never takes the place of the other. What the app
+        /// or the package does not say is no difference.
+        /// </summary>
+        public bool IsFor(string architecture, string account)
+        {
+            if (!string.IsNullOrEmpty(Account) && !string.IsNullOrEmpty(account) && !Account.Equals(account, StringComparison.OrdinalIgnoreCase)) return false;
+            string[] theirs = Architectures.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (theirs.Length == 0 || theirs.Contains("neutral") || string.IsNullOrEmpty(architecture)) return true;
+            // An app for x64 devices can also be offered to ARM64 ones: an ARM64 package would leave the first without it.
+            if (architecture == "arm64") return theirs.All(a => a == "arm64");
+            return theirs.Any(a => architecture == "x64x86" ? a is "x64" or "x86" : a == architecture);
+        }
+
+        /// <summary>What the app is for, to read: "ARM64 · whole computer".</summary>
+        public string Target => string.Join(" · ", new[]
+        {
+            string.Join(" + ", Architectures.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(a => a == "arm64" ? "ARM64" : a)),
+            Account == "system" ? T("Publish_ForComputer") : Account == "user" ? T("Publish_ForUser") : ""
+        }.Where(t => t.Length > 0));
+
+        /// <summary>The devices of an app of Microsoft Graph: apps made by hand may have them in the older property.</summary>
+        internal static string ArchitecturesOf(JsonNode app)
+            => new[] { "allowedArchitectures", "applicableArchitectures" }.Select(p => app?[p]?.ToString() ?? "").FirstOrDefault(v => v.Length > 0 && v != "none") ?? "";
     }
 
     /// <summary>
@@ -524,6 +590,20 @@ namespace J365.IntunePSApp.Core
         public static string SessionTenant => UsesCertificate ? TenantId : Load()?.TenantId ?? "";
 
         /// <summary>
+        /// Whether something was published in the tenant of this connection. Null when that cannot be told: a tenant has several
+        /// domains, so a domain says it only when it is the very same one.
+        /// </summary>
+        /// <param name="tenant">The id of the connected tenant, as the sign-in says it.</param>
+        public static bool? IsHere(PublishResult published, string tenant = null)
+        {
+            static List<string> Known(params string[] names) => names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+            var there = Known(published?.TenantId, published?.TenantGuid);
+            var here = Known(TenantId, string.IsNullOrWhiteSpace(tenant) ? SessionTenant : tenant);
+            if (there.Any(t => here.Contains(t, StringComparer.OrdinalIgnoreCase))) return true;
+            return there.Any(IntunePublisher.IsGuid) && here.Any(IntunePublisher.IsGuid) ? false : null;
+        }
+
+        /// <summary>
         /// "J365-CONNECT tenant=... client=...": the two values another technician needs to use the same registration
         /// (each one then signs in with his own account). Empty when nothing is configured.
         /// </summary>
@@ -703,7 +783,11 @@ namespace J365.IntunePSApp.Core
             }
         }
 
-        private static void Save(TokenSet t, string tenant, string client)
+        /// <summary>
+        /// Keeps a session. A renewal says which session it renews (<paramref name="renewed"/>): when that one is over
+        /// (disconnected meanwhile) or was replaced, nothing is written and the answer is false.
+        /// </summary>
+        private static bool Save(TokenSet t, string tenant, string client, Saved renewed = null)
         {
             var s = new Saved
             {
@@ -716,6 +800,7 @@ namespace J365.IntunePSApp.Core
             };
             lock (Gate)
             {
+                if (renewed != null && !ReferenceEquals(_saved, renewed)) return false;
                 _saved = s;
                 _loaded = true;
                 _current = t;
@@ -727,6 +812,7 @@ namespace J365.IntunePSApp.Core
                 catch (Exception ex) { Log.Warn(T("Auth_SessionNotSaved", ex.Message)); }
             }
             Changed?.Invoke();
+            return true;
         }
 
         public static void SignOut()
@@ -771,20 +857,49 @@ namespace J365.IntunePSApp.Core
 
         private static readonly SemaphoreSlim RefreshGate = new SemaphoreSlim(1, 1);
 
-        /// <summary>A fresh token set of the saved session (renewed with its refresh token); null when there is no session.</summary>
-        public static async Task<TokenSet> RenewAsync(CancellationToken ct)
+        /// <summary>
+        /// Microsoft Graph with the session in use. A refused request (401 or 403) is sent once more with a new token: the
+        /// one in use may be older than the role the user activated meanwhile (Privileged Identity Management) or than the
+        /// consent given to the application, and a token says what was true when it was issued.
+        /// </summary>
+        internal static Graph Client(TokenSet t) => new Graph(t.AccessToken, NewerTokenAsync);
+
+        private static (string Token, DateTime At) _afterRefusal;
+
+        /// <summary>A newer token than the refused one, or null: when a token renewed a moment ago is refused too, that is the answer.</summary>
+        private static async Task<string> NewerTokenAsync(string refused, CancellationToken ct)
+        {
+            lock (Gate)
+            {
+                if (_current != null && _current.AccessToken != refused) return _current.AccessToken;   // another request got it already
+                if (refused == _afterRefusal.Token && DateTime.UtcNow - _afterRefusal.At < TimeSpan.FromMinutes(1)) return null;
+            }
+            try
+            {
+                string token = (await RenewAsync(ct, refused))?.AccessToken;
+                lock (Gate) _afterRefusal = (token, DateTime.UtcNow);
+                return token;
+            }
+            catch (AuthException ex) when (IsTransient(ex.Code)) { return null; }
+        }
+
+        /// <summary>
+        /// A fresh token set of the saved session (renewed with its refresh token); null when there is no session.
+        /// <paramref name="notThis"/> is a token that is not good enough, however long it is still valid.
+        /// </summary>
+        public static async Task<TokenSet> RenewAsync(CancellationToken ct, string notThis = null)
         {
             // The certificate explains itself when it cannot be used (missing, expired, its key gone).
-            if (UsesCertificate) return await AppTokenAsync(ct);
+            if (UsesCertificate) return await AppTokenAsync(ct, force: notThis != null);
             if (!IsSignedIn) return null;
-            lock (Gate)
-                if (_current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken)) return c;
+            // The caller holds the lock.
+            TokenSet Kept() => _current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken) && c.AccessToken != notThis ? c : null;
+            lock (Gate) if (Kept() is { } c) return c;
             await RefreshGate.WaitAsync(ct);
             try
             {
                 if (!IsSignedIn) return null;
-                lock (Gate)
-                    if (_current is { App: false } c && c.ExpiresUtc > DateTime.UtcNow.AddMinutes(10) && !string.IsNullOrEmpty(c.RefreshToken)) return c;
+                lock (Gate) if (Kept() is { } c) return c;
                 var saved = Load();
                 if (saved == null || string.IsNullOrEmpty(saved.Token)) return null;
                 try
@@ -792,12 +907,15 @@ namespace J365.IntunePSApp.Core
                     var t = await EntraAuth.RefreshAsync(saved.TenantId.Length > 0 ? saved.TenantId : TenantId, ClientId, saved.Token, IntuneScopes, ct);
                     if (string.IsNullOrEmpty(t.Account)) t.Claims["preferred_username"] = saved.Account;
                     if (string.IsNullOrEmpty(t.TenantId)) t.Claims["tid"] = saved.TenantId;
-                    Save(t, TenantId, ClientId);
+                    // Disconnected (or signed in again) while Entra ID answered: the session that ended is not written back.
+                    if (!Save(t, TenantId, ClientId, saved)) lock (Gate) return Kept();
                     ClearProblem();
                     return t;
                 }
                 catch (AuthException ex) when (!IsTransient(ex.Code))
                 {
+                    // It is another session by now: the failure of the one before says nothing about it.
+                    lock (Gate) if (!ReferenceEquals(_saved, saved)) return Kept();
                     // Expired, revoked or blocked: the next action signs in again. A failure of the moment keeps the session.
                     SignOut();
                     Note(ex);
@@ -1131,7 +1249,7 @@ namespace J365.IntunePSApp.Core
         public static async Task<string> TestAsync(CancellationToken ct)
         {
             var t = await RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-            var g = new Graph(t.AccessToken);
+            var g = Client(t);
             var list = await AskIntuneAsync(() => g.GetAsync("/beta/deviceAppManagement/mobileApps?$top=1&$select=id", ct));
             // Intune answered: whatever was noted about this connection is past.
             ClearProblem();
@@ -1143,15 +1261,15 @@ namespace J365.IntunePSApp.Core
         /// "7-Zip 25.01"), and apps of any name whose notes carry the same package mark (<paramref name="markNote"/>): the
         /// earlier versions this package can update, so a new version does not become a second app of the same product.
         /// </summary>
-        public static async Task<List<(string Id, string Name, string Version, bool SameMark)>> FindRelatedAppsAsync(string appName, CancellationToken ct, string markNote = null)
+        public static async Task<List<RelatedApp>> FindRelatedAppsAsync(string appName, CancellationToken ct, string markNote = null)
         {
             var t = await RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-            var g = new Graph(t.AccessToken);
-            var result = new List<(string Id, string Name, string Version, bool SameMark)>();
+            var g = Client(t);
+            var result = new List<RelatedApp>();
             string name = (appName ?? "").Trim();
             if (name.Length == 0) return result;
             // Use OData type-cast with $select first (~90% smaller Graph responses), falling back to isof() on older/mock endpoints.
-            string path = "/beta/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=id,displayName,displayVersion,notes&$top=999";
+            string path = "/beta/deviceAppManagement/mobileApps/microsoft.graph.win32LobApp?$select=id,displayName,displayVersion,notes,allowedArchitectures,applicableArchitectures,installExperience&$top=999";
             bool usedFallback = false;
             for (int page = 0; path != null && page < 100; page++)
             {
@@ -1169,7 +1287,8 @@ namespace J365.IntunePSApp.Core
                     string dn = a?["displayName"]?.GetValue<string>() ?? "";
                     bool sameMark = HasMarkNote(a?["notes"]?.GetValue<string>(), markNote);
                     if (IsRelatedName(dn, name) || sameMark)
-                        result.Add((a?["id"]?.GetValue<string>() ?? "", dn, a?["displayVersion"]?.GetValue<string>() ?? "", sameMark));
+                        result.Add(new RelatedApp(a?["id"]?.GetValue<string>() ?? "", dn, a?["displayVersion"]?.GetValue<string>() ?? "", sameMark,
+                            RelatedApp.ArchitecturesOf(a), a?["installExperience"]?["runAsAccount"]?.ToString() ?? ""));
                 }
                 string next = data?["@odata.nextLink"]?.GetValue<string>();
                 path = next != null && next.StartsWith(EntraAuth.GraphUrl, StringComparison.OrdinalIgnoreCase) ? next.Substring(EntraAuth.GraphUrl.Length) : null;
@@ -1283,8 +1402,14 @@ namespace J365.IntunePSApp.Core
     /// <summary>Minimal Microsoft Graph client: JSON in and out, retries on throttling and transient errors.</summary>
     internal sealed class Graph
     {
-        private readonly string _token;
-        public Graph(string accessToken) { _token = accessToken; }
+        private string _token;
+        private Func<string, CancellationToken, Task<string>> _newer;
+
+        /// <param name="newer">Gives a newer token than the one that was refused, or null; asked once.</param>
+        public Graph(string accessToken, Func<string, CancellationToken, Task<string>> newer = null) { _token = accessToken; _newer = newer; }
+
+        /// <summary>What each new attempt waits more than the one before, when the service does not say how long.</summary>
+        internal static TimeSpan RetryStep = TimeSpan.FromSeconds(2);
 
         public Task<JsonNode> GetAsync(string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, null, ct);
 
@@ -1306,7 +1431,7 @@ namespace J365.IntunePSApp.Core
                 try { resp = await Http.Client.SendAsync(req, cts.Token); }
                 catch (Exception ex) when (repeatable && attempt < 4 && !ct.IsCancellationRequested && (ex is HttpRequestException || ex is OperationCanceledException))
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
+                    await Task.Delay(RetryStep * attempt, ct);
                     continue;
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -1335,6 +1460,12 @@ namespace J365.IntunePSApp.Core
                         message = GraphException.CleanMessage(error?["message"]?.GetValue<string>()) ?? message;
                     }
                     catch { }
+                    // A refused request changed nothing, so it can be sent again, whatever it is.
+                    if (status is 401 or 403 && Interlocked.Exchange(ref _newer, null) is { } newer)
+                    {
+                        string token = await newer(_token, ct);
+                        if (!string.IsNullOrEmpty(token) && token != _token) { _token = token; continue; }
+                    }
                     throw new GraphException(status, $"{method} {path.Split('?')[0]}: {message}", code);
                 }
                 if (string.IsNullOrWhiteSpace(text)) return null;

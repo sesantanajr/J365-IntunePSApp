@@ -242,6 +242,20 @@
                 <TextBlock Text="{l:T Ed_MinOs}" Style="{StaticResource Label}"/>
                 <ComboBox x:Name="CmbMinOs" Width="260" HorizontalAlignment="Left"/>
                 <TextBlock Text="{l:T Ed_MinOsHint}" Style="{StaticResource Hint}"/>
+                <!-- The page is as wide as its text: hints wider than half of it would make one column wider than the other. -->
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="{l:T Ed_InstallTime}" Style="{StaticResource Label}"/>
+                    <TextBox x:Name="TxtInstallTime"/>
+                    <TextBlock Text="{l:T Ed_InstallTimeHint}" Style="{StaticResource Hint}" MaxWidth="380" HorizontalAlignment="Left"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2">
+                    <TextBlock Text="{l:T Ed_FreeDisk}" Style="{StaticResource Label}"/>
+                    <TextBox x:Name="TxtFreeDisk"/>
+                    <TextBlock Text="{l:T Ed_FreeDiskHint}" Style="{StaticResource Hint}" MaxWidth="380" HorizontalAlignment="Left"/>
+                  </StackPanel>
+                </Grid>
                 <CheckBox x:Name="ChkWaitChildren" Style="{StaticResource Switch}" Content="{l:T Ed_WaitChildren}" Margin="0,16,0,0"/>
                 <TextBlock Text="{l:T Ed_ExtraCodes}" Style="{StaticResource Label}"/>
                 <TextBox x:Name="TxtExtraCodes" Width="240" HorizontalAlignment="Left"/>
@@ -292,7 +306,7 @@
                 <TextBlock Text="{l:T Ed_Restart}" Style="{StaticResource H2}"/>
                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                   <CheckBox x:Name="ChkRestart" Style="{StaticResource Switch}" Content="{l:T Ed_RestartPrompt}" Margin="0,4,0,0"/>
-                  <TextBox x:Name="TxtRestart" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center"/>
+                  <TextBox x:Name="TxtRestart" AutomationProperties.Name="{l:T Ed_RestartPrompt}" Width="76" Margin="10,0,8,0" HorizontalContentAlignment="Center"/>
                   <TextBlock Text="{l:T Ed_Seconds}" VerticalAlignment="Center"/>
                 </StackPanel>
               </StackPanel>
@@ -427,6 +441,12 @@
                      runs the package once also where the application is already installed (by an earlier package too) -->
                 <CheckBox x:Name="ChkReinstall" Style="{StaticResource Switch}" Content="{l:T Ed_Reinstall}" Margin="0,14,0,0" Click="Reinstall_Click"/>
                 <TextBlock x:Name="ReinstallHint" Style="{StaticResource Hint}" Margin="52,6,0,0" TextWrapping="Wrap"/>
+                <CheckBox x:Name="ChkUpdateOnly" Style="{StaticResource Switch}" Content="{l:T Ed_UpdateOnly}" Margin="0,14,0,0"/>
+                <TextBlock Text="{l:T Ed_UpdateOnlyHint}" Style="{StaticResource Hint}" Margin="52,6,0,0" TextWrapping="Wrap"/>
+                <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="52,8,0,0" Click="ViewRequirement_Click"
+                        Visibility="{Binding IsChecked, ElementName=ChkUpdateOnly, Converter={StaticResource BoolToVis}}">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE943;" Style="{StaticResource Icon}" Margin="0,0,8,0"/><TextBlock Text="{l:T Ed_ViewScript}"/></StackPanel>
+                </Button>
                 <TextBlock Text="{l:T Ed_ProgramName}" Style="{StaticResource Label}"/>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -441,8 +461,13 @@
                 <ListView x:Name="InstalledList" Margin="0,12,0,0" MaxHeight="200" Visibility="Collapsed">
                   <ListView.View>
                     <GridView>
-                      <GridViewColumn Header="{l:T Ed_ColProgram}" Width="260" DisplayMemberBinding="{Binding Name}"/>
-                      <GridViewColumn Header="{l:T Ed_Version}" Width="110" DisplayMemberBinding="{Binding Version}"/>
+                      <!-- What a program registers may be longer than the column: the whole text is in the tooltip. -->
+                      <GridViewColumn Header="{l:T Ed_ColProgram}" Width="260">
+                        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
+                      </GridViewColumn>
+                      <GridViewColumn Header="{l:T Ed_Version}" Width="110">
+                        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Version}" ToolTip="{Binding Version}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
+                      </GridViewColumn>
                       <GridViewColumn Header="{l:T Catalog_ColType}" Width="56" DisplayMemberBinding="{Binding Type}"/>
                       <GridViewColumn Header="{l:T Ed_ColSilentRemoval}" Width="150" DisplayMemberBinding="{Binding SilentLabel}"/>
                       <GridViewColumn Header="{l:T Catalog_ColScope}" Width="150" DisplayMemberBinding="{Binding Scope}"/>
@@ -494,7 +519,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                   <CheckBox x:Name="ChkDetVersion" Style="{StaticResource Switch}" Content="{l:T Ed_DetVersion}" Margin="0,4,0,0" Checked="Det_Changed" Unchecked="Det_Changed"/>
-                  <TextBox x:Name="TxtDetVersion" Width="180" Margin="10,0,0,0"/>
+                  <TextBox x:Name="TxtDetVersion" AutomationProperties.Name="{l:T Ed_DetVersion}" Width="180" Margin="10,0,0,0"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Hint}" Text="{l:T Ed_DetVersionFollows}"/>
                 <CheckBox x:Name="ChkDetMark" Style="{StaticResource Switch}" Content="{l:T Ed_DetMark}" Margin="0,16,0,0" Checked="Det_Changed" Unchecked="Det_Changed"/>

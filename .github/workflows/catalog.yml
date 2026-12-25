@@ -14,7 +14,7 @@ on:
         default: false
   push:
     branches: [ main ]
-    paths: [ 'catalog/curated.json', 'tools/CatalogBuilder/**' ]
+    paths: [ 'catalog/curated.json', 'tools/CatalogBuilder/**', 'src/IntunePSApp/Core/VersionUtil.cs' ]
 
 permissions:
   contents: write
@@ -39,7 +39,11 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build the database
-        run: dotnet run --project tools/CatalogBuilder -c Release -- --out out --curated catalog/curated.json
+        # The builder waits when GitHub asks it to (429). Twice at most: the source is one long download, and a connection
+        # that drops in the middle ends it.
+        run: |
+          build() { dotnet run --project tools/CatalogBuilder -c Release -- --out out --curated catalog/curated.json; }
+          build || { echo "Second attempt in one minute."; sleep 60; build; }
 
       - name: Publish to the "catalog" release
         env:
@@ -53,18 +57,45 @@ jobs:
           # the new one within a day, so a parsing problem upstream must not reach them: an absolute floor, and no more
           # than 10% fewer applications than the database in use (Run workflow with allow_smaller overrides it).
           if [ "$COUNT" -lt 5000 ]; then echo "Only $COUNT applications: refusing to publish."; exit 1; fi
-          if [ "$ALLOW_SMALLER" != "true" ] && gh release download catalog -p catalog-meta.json -D prev 2>/dev/null; then
-            PREV=$(jq .count prev/catalog-meta.json)
-            if [ -n "$PREV" ] && [ "$PREV" -gt 0 ] && [ $((COUNT * 10)) -lt $((PREV * 9)) ]; then
-              echo "Only $COUNT applications against $PREV in the release in use: refusing to publish."; exit 1
+          # A failure of the network gets three attempts. It matters most in the uploads: --clobber deletes the file in use
+          # before it sends the new one.
+          retry() {
+            local n
+            for n in 1 2 3; do
+              "$@" && return 0
+              echo "Attempt $n failed: $*" >&2
+              if [ "$n" -lt 3 ]; then sleep "${RETRY_DELAY:-20}"; fi
+            done
+            return 1
+          }
+          if gh release view catalog >/dev/null 2>&1; then
+            if [ "$ALLOW_SMALLER" != "true" ]; then
+              # Not being able to compare is not the same as being fine: without an answer the check would be skipped.
+              unread() { echo "The database in use could not be read, so its size could not be compared: refusing to publish."; exit 1; }
+              retry gh release view catalog --json assets --jq '.assets[].name' > assets.txt || unread
+              # An upload that failed between deleting the old file and sending the new one leaves the release without it: that
+              # is no failure of the network, and the next run repairs it. The other file says the count too.
+              PREV=0
+              if grep -qx 'catalog-meta.json' assets.txt; then
+                retry gh release download catalog -p catalog-meta.json -D prev --clobber || unread
+                PREV=$(jq .count prev/catalog-meta.json)
+              elif grep -qx 'catalog.json.gz' assets.txt; then
+                retry gh release download catalog -p catalog.json.gz -D prev --clobber || unread
+                PREV=$(gunzip -c prev/catalog.json.gz | jq .count)
+              else
+                echo "The release has no database: there is nothing to compare with."
+              fi
+              if [ -n "$PREV" ] && [ "$PREV" -gt 0 ] && [ $((COUNT * 10)) -lt $((PREV * 9)) ]; then
+                echo "Only $COUNT applications against $PREV in the release in use: refusing to publish."; exit 1
+              fi
             fi
-          fi
-          if ! gh release view catalog >/dev/null 2>&1; then
+          else
+            # Fails when the release exists after all (GitHub gave no answer a moment ago): nothing is published blindly.
             gh release create catalog --title "Application database" --notes "Generated automatically." --latest=false
           fi
           # The metadata file goes last: clients read it first and only download the database when it changed.
-          gh release upload catalog out/catalog.json.gz --clobber
-          gh release upload catalog out/catalog-meta.json --clobber
+          retry gh release upload catalog out/catalog.json.gz --clobber
+          retry gh release upload catalog out/catalog-meta.json --clobber
           gh release edit catalog --latest=false --title "Application database" --notes "Database of **J365 IntunePSApp**, rebuilt automatically every day from [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) (MIT licence) plus the curated knowledge in \`catalog/curated.json\`.
 
           - **Applications:** $COUNT
