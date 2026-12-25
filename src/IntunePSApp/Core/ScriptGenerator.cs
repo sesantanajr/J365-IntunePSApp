@@ -208,23 +208,28 @@ namespace J365.IntunePSApp.Core
 
         /// <summary>
         /// Registry key, in the hive of the mark, where a package that only updates (<see cref="PackageSettings.UpdateOnly"/>) notes
-        /// that it started: one value per application, named like its mark, with the time in UTC. It is not a mark: a mark says
-        /// "installed by this package" just by being there.
+        /// that it started: one value per application, named like its mark, with the time the mark had then. It is not a mark: a
+        /// mark says "installed by this package" just by being there.
         /// </summary>
         public const string PendingRoot = @"SOFTWARE\J365\IntunePSApp\PendingUpdates";
 
         /// <summary>
         /// The old version is removed before the new one is installed. A setup that fails in between leaves the device without the
         /// application, and a requirement that only looked for it would answer "not installed" from then on: no new attempt, and
-        /// "Not applicable" in the reports. This note answers for the application until the new version is in.
+        /// "Not applicable" in the reports. This note answers for the application until the new version is in. A package of an
+        /// earlier version of this application may finish after it and leave the note behind: its mark has another time.
         /// </summary>
         private static List<string> WriteNoteLines(PackageSettings s) => new List<string>
         {
             "    ## This package only updates: Intune runs it where the application is installed. From here on the old version may be gone",
-            "    ## before the new one is in. The requirement rule reads this note, so an update that fails is tried again.",
+            "    ## before the new one is in. The requirement rule reads this note, so an update that fails is tried again. It repeats",
+            "    ## the time of the package mark: the note counts until some package finishes and gives the mark another one.",
             $"    $noteRoot = {MarkHive(s)}",
+            "    $noteTime = 'no mark'",
+            $"    $noteMark = $noteRoot.OpenSubKey({Lit(MarkKey(s))})",
+            "    if ($noteMark) { $noteTime = [System.String]$noteMark.GetValue('InstalledUtc'); $noteMark.Close() }",
             $"    $noteKey = $noteRoot.CreateSubKey({Lit(PendingRoot)})",
-            $"    $noteKey.SetValue({Lit(MarkId(s))}, [System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture))",
+            $"    $noteKey.SetValue({Lit(MarkId(s))}, $noteTime)",
             "    $noteKey.Close()",
             "    $noteRoot.Close()",
             ""
@@ -2378,18 +2383,19 @@ function Test-Family($Base, [string]$Path)
 function Test-PendingUpdate
 {
     # The package notes that it started and takes the note away once the new version is in: a device that has the note lost the
-    # old version to an update that failed. A package that finished after it left a newer mark, and the note says nothing.
+    # old version to an update that failed. The note repeats the time the package mark had then. Where some package finished
+    # after it, the mark has another time and the note says nothing. Which time is later does not matter: the clock of the device
+    # may have been wrong.
     $base = " + MarkHive(s) + @"
     try
     {
         $notes = $base.OpenSubKey($NotePath)
         if (-not $notes) { return $false }
-        try { $started = [string]$notes.GetValue($NoteName) } finally { $notes.Close() }
-        if (-not $started) { return $false }
-        $finished = ''
+        try { $noted = $notes.GetValue($NoteName) } finally { $notes.Close() }
+        if ($null -eq $noted) { return $false }
         $mark = $base.OpenSubKey($MarkPath)
-        if ($mark) { try { $finished = [string]$mark.GetValue('InstalledUtc') } finally { $mark.Close() } }
-        return ([string]::CompareOrdinal($started, $finished) -gt 0)
+        if (-not $mark) { return $true }
+        try { return ([string]$mark.GetValue('InstalledUtc') -ceq [string]$noted) } finally { $mark.Close() }
     }
     finally { $base.Close() }
 }

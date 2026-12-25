@@ -262,19 +262,52 @@ function Update-Application([int]$Setup) { $script:setup = $Setup; try { $null =
                 "NotInstalled#0"                 // uninstalled from Intune while the update was pending
             }, Answers(s, Functions(s, tmp) + "\r\n" + old, "Update-Application 1603", "Update-Application 1603", "Update-Application 0", Clean, old, "Update-Application 1603", "$null = Uninstall-ADTDeployment"));
         }
-        finally
+        finally { Forget(s); }
+    }
+
+    /// <summary>
+    /// What is pending does not hang on the clock of the device: it may have been ahead when the version before was installed (a
+    /// new computer whose time was not set yet), and what ends and what starts next may fall in the same second.
+    /// </summary>
+    [Fact]
+    public void A_failed_update_is_tried_again_whatever_the_clock_said()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var tmp = new TempFolder();
+        var s = OfUser();
+        s.AppName = "J365 Requirement " + Guid.NewGuid().ToString("N");
+        s.AppVersion = s.DetectionVersion = "2.0";
+        s.DetectionRequireMark = true;
+        string old = Entry("J365 Requirement", "1.0");
+        string Finished(int minutes) => $"Set-ItemProperty -Path {Q(@"HKCU:\" + ScriptGenerator.MarkKey(s))} -Name InstalledUtc -Value ([System.DateTime]::UtcNow.AddMinutes({minutes}).ToString('yyyy-MM-ddTHH:mm:ssZ'))";
+        try
         {
-            using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\J365\IntunePSApp", true);
-            user?.OpenSubKey("Apps", true)?.DeleteSubKeyTree(ScriptGenerator.MarkId(s), false);
-            bool empty = false;
-            using (var pending = user?.OpenSubKey("PendingUpdates", true))
+            Assert.Equal(new[]
             {
-                pending?.DeleteValue(ScriptGenerator.MarkId(s), false);
-                empty = pending is { ValueCount: 0, SubKeyCount: 0 };
-            }
-            // Nothing stays on the computer that ran the tests.
-            if (empty) user.DeleteSubKey("PendingUpdates", false);
+                "NotInstalled#0",
+                "Installed#0",
+                "updated", "Installed#0",
+                "Installed#0",                   // the clock was an hour ahead when it was installed
+                "failed", "Installed#0",         // 1603 after the old version was removed: tried again
+                "Installed#0",                   // a package that knows nothing of the note installs the application
+                "NotInstalled#0"                 // the person removed it: it does not come back
+            }, Answers(s, Functions(s, tmp) + "\r\n" + old, "Update-Application 0", Finished(60), "Update-Application 1603", old + "; " + Finished(0), Clean));
         }
+        finally { Forget(s); }
+    }
+
+    /// <summary>Nothing stays on the computer that ran the tests.</summary>
+    private static void Forget(PackageSettings s)
+    {
+        using var user = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\J365\IntunePSApp", true);
+        user?.OpenSubKey("Apps", true)?.DeleteSubKeyTree(ScriptGenerator.MarkId(s), false);
+        bool empty = false;
+        using (var pending = user?.OpenSubKey("PendingUpdates", true))
+        {
+            pending?.DeleteValue(ScriptGenerator.MarkId(s), false);
+            empty = pending is { ValueCount: 0, SubKeyCount: 0 };
+        }
+        if (empty) user.DeleteSubKey("PendingUpdates", false);
     }
 
     [Fact]
