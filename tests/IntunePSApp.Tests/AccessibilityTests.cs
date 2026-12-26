@@ -88,6 +88,26 @@ namespace J365.IntunePSApp.Tests
         public AccessibilityTests(WpfApp app) => _app = app;
 
         [Fact]
+        public void Closed_windows_do_not_receive_language_or_queue_events_from_other_threads()
+        {
+            _app.Run(() =>
+            {
+                var main = new MainWindow();
+                var app = new CatalogApp { Id = "Test.App", Name = "Test app" };
+                app.IsQueued = true;
+                Assert.Equal(Visibility.Visible, ((FrameworkElement)main.Catalog.FindName("BatchBar")).Visibility);
+                app.IsQueued = false;
+                Loc.Instance.SetLanguage(Loc.PortugueseCode);
+                Assert.True(((RadioButton)main.FindName("LangPt")).IsChecked);
+            });
+
+            Lang.With(Loc.PortugueseCode, () => Assert.Equal(Loc.PortugueseCode, Loc.Instance.Language));
+            var other = new CatalogApp { Id = "Other.App", Name = "Other app" };
+            other.IsQueued = true;
+            other.IsQueued = false;
+        }
+
+        [Fact]
         public void Home_cards_and_package_filter_expose_localized_automation_names()
         {
             _app.Run(() =>

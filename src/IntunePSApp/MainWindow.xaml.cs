@@ -888,6 +888,13 @@ namespace J365.IntunePSApp
             Application.Current.Shutdown();
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            Loc.Instance.LanguageChanged -= OnLanguageChanged;
+            Catalog?.DetachQueueNotifications();
+            base.OnClosed(e);
+        }
+
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             // An update, an installation or an uninstall asked already (ConfirmClosing); at this point it cannot be cancelled.
