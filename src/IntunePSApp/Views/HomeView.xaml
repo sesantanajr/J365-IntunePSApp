@@ -27,7 +27,7 @@
     </Style>
   </UserControl.Resources>
 
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
     <StackPanel Margin="32,6,32,32" MaxWidth="1260">
 
       <!-- Hero -->
@@ -69,7 +69,7 @@
             <Grid x:Name="HeroArt" Grid.Column="1" Width="330" Margin="24,0,0,0" VerticalAlignment="Center">
               <Button Style="{StaticResource LogoLink}" HorizontalAlignment="Center" VerticalAlignment="Center" Click="Blog_Click" ToolTip="{l:T Credits_BlogTip}"
                       AutomationProperties.Name="{l:T Credits_BlogTip}">
-                <Image Source="/Assets/j365-logo-dark.png" Width="310" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Image Source="/J365.IntunePSApp;component/Assets/j365-logo-dark.png" Width="310" RenderOptions.BitmapScalingMode="HighQuality"/>
               </Button>
             </Grid>
           </Grid>

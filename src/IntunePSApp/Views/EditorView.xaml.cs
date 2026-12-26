@@ -17,8 +17,11 @@ using static J365.IntunePSApp.Localization.Loc;
 namespace J365.IntunePSApp.Views
 {
     /// <summary>The package wizard: installer, application, experience, actions, uninstall, detection, branding and build.</summary>
-    public partial class EditorView : UserControl, IRefreshable, ILocalized
+    public partial class EditorView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => (FrameworkElement)FindName("Step" + _step);
+        public FrameworkElement TabsPane => Stepper;
+
         private const int ReviewStep = 7;
 
         private PackageSettings _s;
@@ -58,7 +61,7 @@ namespace J365.IntunePSApp.Views
             ChkPublishAfter.IsChecked = ConfigStore.Current.PublishAfterBuild;
             ChkPublishAfter.Checked += (s, e) => { ConfigStore.Current.PublishAfterBuild = true; ConfigStore.Save(); };
             ChkPublishAfter.Unchecked += (s, e) => { ConfigStore.Current.PublishAfterBuild = false; ConfigStore.Save(); };
-            IntuneConnection.Changed += () => Dispatcher.BeginInvoke(new Action(() => { UpdatePublishCallout(); RefreshPublishStatus(); }));
+            IntuneConnection.Changed += OnConnectionChanged;
             LoadSettings(ConfigStore.Current.NewPackage());
             GoStep(0);
             SizeChanged += (s, e) => UpdatePreviewVisibility();
@@ -73,6 +76,11 @@ namespace J365.IntunePSApp.Views
             UpdateDependencies();
             UpdateUpdateBanner();
         }
+
+        private void OnConnectionChanged() => Dispatcher.BeginInvoke(new Action(() => { UpdatePublishCallout(); RefreshPublishStatus(); }));
+
+        /// <summary>Stops answering the services, which outlive the window of this page.</summary>
+        public void Detach() => IntuneConnection.Changed -= OnConnectionChanged;
 
         public void OnLanguageChanged()
         {
@@ -713,7 +721,10 @@ namespace J365.IntunePSApp.Views
             _step = Math.Clamp(i, 0, StepCount - 1);
             var rb = Stepper.Children.OfType<RadioButton>().ElementAt(_step);
             if (rb.IsChecked != true) { rb.IsChecked = true; return; }
+            bool focusLeaves = BodyScroll.IsKeyboardFocusWithin && !MainPane.IsKeyboardFocusWithin;
             for (int k = 0; k < StepCount; k++) ((FrameworkElement)FindName("Step" + k)).Visibility = k == _step ? Visibility.Visible : Visibility.Collapsed;
+            // A link inside a step that opens another one goes away with its step: the keyboard goes on in the new step.
+            if (focusLeaves) Dispatcher.BeginInvoke(new Action(() => A11y.FocusFirst(MainPane)), System.Windows.Threading.DispatcherPriority.Input);
             UpdatePreviewVisibility();
             BtnBack.IsEnabled = _step > 0;
             BtnNext.IsEnabled = _step < StepCount - 1;
@@ -1087,7 +1098,7 @@ namespace J365.IntunePSApp.Views
                 var tpl = ToolsService.LocalPsadt();
                 if (tpl != null) img = MainWindow.LoadBitmap(Path.Combine(tpl, "Assets", "AppIcon.png"));
             }
-            _previewLogo = img ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app-256.png"));
+            _previewLogo = img ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/J365.IntunePSApp;component/Assets/app-256.png"));
             UpdatePreview();
         }
 
@@ -1312,8 +1323,8 @@ namespace J365.IntunePSApp.Views
         }
 
         private void AddAction_Click(object sender, RoutedEventArgs e) => OpenActionEditor(null);
-        private void ActionEdit_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is PackageAction a) OpenActionEditor(a); }
-        private void ActionDelete_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is PackageAction a) _actions.Remove(a); }
+        private void ActionEdit_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); OpenActionEditor(a); FocusActionButton(sender, i); } }
+        private void ActionDelete_Click(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); _actions.Remove(a); FocusActionButton(sender, i); } }
 
         private void ActionCard_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
@@ -1328,12 +1339,28 @@ namespace J365.IntunePSApp.Views
 
         private void ActionUp_Click(object sender, RoutedEventArgs e)
         {
-            if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); if (i > 0) _actions.Move(i, i - 1); }
+            if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); if (i > 0) { _actions.Move(i, i - 1); FocusActionButton(sender, i - 1); } }
+        }
+
+        /// <summary>
+        /// The rows of the actions are made again when one moves, changes or goes, and the button that had the keyboard with
+        /// them: the same button of the row now at <paramref name="index"/> gets it (the quick actions when none is left).
+        /// </summary>
+        private void FocusActionButton(object clicked, int index)
+        {
+            if (clicked is not Button { Parent: Panel bar } button) return;
+            int position = bar.Children.IndexOf(button);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_actions.Count == 0) { A11y.FocusFirst(QuickActions); return; }
+                if (ActionsList.ItemContainerGenerator.ContainerFromIndex(Math.Min(index, _actions.Count - 1)) is DependencyObject row)
+                    A11y.VisibleDescendants<Button>(row).ElementAtOrDefault(position)?.Focus();
+            }), System.Windows.Threading.DispatcherPriority.Input);
         }
 
         private void ActionDown_Click(object sender, RoutedEventArgs e)
         {
-            if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); if (i >= 0 && i < _actions.Count - 1) _actions.Move(i, i + 1); }
+            if ((sender as FrameworkElement)?.Tag is PackageAction a) { int i = _actions.IndexOf(a); if (i >= 0 && i < _actions.Count - 1) { _actions.Move(i, i + 1); FocusActionButton(sender, i + 1); } }
         }
 
         private void AddExtraFile_Click(object sender, RoutedEventArgs e)

@@ -16,8 +16,11 @@ using static J365.IntunePSApp.Localization.Loc;
 
 namespace J365.IntunePSApp.Views
 {
-    public partial class CatalogView : UserControl, IRefreshable, ILocalized
+    public partial class CatalogView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => EmptyState.IsVisible ? EmptyState : TypeFilterBar.IsKeyboardFocusWithin && Results.HasItems ? Results : Search;
+        public FrameworkElement TabsPane => TypeFilterBar;
+
         private const int MaxResults = 400;
         private readonly DispatcherTimer _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         private CatalogApp _current;
@@ -42,6 +45,9 @@ namespace J365.IntunePSApp.Views
             ((System.Collections.Specialized.INotifyCollectionChanged)DInstallers.Items).CollectionChanged += (s, e) => FitInstallerColumns();
             CatalogApp.QueuedChanged += OnQueuedChanged;
         }
+
+        /// <summary>Stops answering the services, which outlive the window of this page.</summary>
+        public void Detach() => CatalogApp.QueuedChanged -= OnQueuedChanged;
 
         /// <summary>
         /// Each column is as wide as its longest text, and the switches, the last one, take the room that is left. With widths
@@ -323,6 +329,7 @@ namespace J365.IntunePSApp.Views
 
         private void Results_KeyDown(object sender, KeyEventArgs e)
         {
+            if (e.Key == Key.Space && Keyboard.FocusedElement is CheckBox) return;
             if (Results.SelectedItem is not CatalogApp app) return;
             if (e.Key == Key.Enter) { Package_Click(sender, e); e.Handled = true; }
             else if (e.Key == Key.Space && app.CanDeploy) { app.IsQueued = !app.IsQueued; e.Handled = true; }

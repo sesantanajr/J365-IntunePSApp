@@ -12,8 +12,11 @@ using static J365.IntunePSApp.Localization.Loc;
 
 namespace J365.IntunePSApp.Views
 {
-    public partial class PackagesView : UserControl, IRefreshable, ILocalized
+    public partial class PackagesView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => Empty.IsVisible ? Empty : Filter;
+        public FrameworkElement TabsPane => null;
+
         private List<PackageHistoryItem> _all = new List<PackageHistoryItem>();
 
         private CancellationTokenSource _refreshCts;
@@ -67,7 +70,17 @@ namespace J365.IntunePSApp.Views
                 : Sort.SelectedIndex == 2 ? items.OrderByDescending(i => i.HasUpdate).ThenBy(i => i.AppName, StringComparer.CurrentCultureIgnoreCase)
                 : items.OrderByDescending(i => i.Date);
             var list = items.ToList();
+            // The rows are made again: a keyboard that was on one of them stays in the list (after deleting a package, for example).
+            int focused = List.IsKeyboardFocusWithin && System.Windows.Input.Keyboard.FocusedElement is DependencyObject on
+                && ItemsControl.ContainerFromElement(List, on) is DependencyObject row ? List.ItemContainerGenerator.IndexFromContainer(row) : -1;
             List.ItemsSource = list;
+            if (focused >= 0)
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (List.HasItems) List.ScrollIntoView(List.Items[Math.Min(focused, List.Items.Count - 1)]);
+                    List.UpdateLayout();
+                    if (!List.HasItems || List.ItemContainerGenerator.ContainerFromIndex(Math.Min(focused, List.Items.Count - 1)) is not ListBoxItem item || !item.Focus()) A11y.FocusFirst(MainPane);
+                }), System.Windows.Threading.DispatcherPriority.Input);
             bool none = _all.Count == 0;
             Empty.Visibility = none ? Visibility.Visible : Visibility.Collapsed;
             List.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;

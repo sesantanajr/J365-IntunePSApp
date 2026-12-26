@@ -13,6 +13,8 @@ using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using Shape = System.Windows.Shapes.Shape;
 using System.Windows.Threading;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using J365.IntunePSApp.Core;
 using J365.IntunePSApp.Localization;
 using J365.IntunePSApp.Views;
@@ -38,6 +40,8 @@ namespace J365.IntunePSApp
         private bool _catalogUpdating;
         private bool _syncingLanguage;
         private bool _statusBusy;
+        private bool _modalActive;
+        private IInputElement _focusBeforeOverlay;
         private string _pageKey = "home";
 
         public MainWindow()
@@ -57,13 +61,9 @@ namespace J365.IntunePSApp
             SizeChanged += (s, e) => ApplyResponsiveLayout();
             StateChanged += (s, e) => ApplyMaximizedFix();
             Loaded += OnLoaded;
-            CatalogService.Instance.Changed += () => Dispatcher.Invoke(() => UpdateCatalogStatus());
-            UpdateService.Changed += () => Dispatcher.Invoke(() => { if (PageHost.Content == Home) Home.Refresh(); });
-            IntuneConnection.Changed += () => Dispatcher.BeginInvoke(new Action(() =>
-            {
-                UpdateSidebarIntune();
-                if (PageHost.Content == Home) Home.Refresh();
-            }));
+            CatalogService.Instance.Changed += OnCatalogChanged;
+            UpdateService.Changed += OnUpdateChanged;
+            IntuneConnection.Changed += OnConnectionChanged;
             ThemeManager.Changed += UpdateThemeButton;
             Loc.Instance.LanguageChanged += OnLanguageChanged;
             SearchBox.MouseLeftButtonDown += (s, e) => { GlobalSearch.Focus(); e.Handled = true; };
@@ -72,6 +72,28 @@ namespace J365.IntunePSApp
             UpdateSidebarIntune();
             UpdateThemeButton();
             NavHome.IsChecked = true;
+        }
+
+        private void OnCatalogChanged() => Dispatcher.Invoke(() => UpdateCatalogStatus());
+        private void OnUpdateChanged() => Dispatcher.Invoke(() => { if (PageHost.Content == Home) Home.Refresh(); });
+        private void OnConnectionChanged() => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            UpdateSidebarIntune();
+            if (PageHost.Content == Home) Home.Refresh();
+        }));
+
+        /// <summary>The services outlive the window: a closed one must not go on answering them.</summary>
+        protected override void OnClosed(EventArgs e)
+        {
+            CatalogService.Instance.Changed -= OnCatalogChanged;
+            UpdateService.Changed -= OnUpdateChanged;
+            IntuneConnection.Changed -= OnConnectionChanged;
+            ThemeManager.Changed -= UpdateThemeButton;
+            Loc.Instance.LanguageChanged -= OnLanguageChanged;
+            Catalog.Detach();
+            Editor.Detach();
+            Settings.Detach();
+            base.OnClosed(e);
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -93,6 +115,7 @@ namespace J365.IntunePSApp
             bool refused = !problem && signedIn && !noPlan && IntuneConnection.Refused;
             SidebarIntuneText.Text = problem ? T("Main_IntuneProblem") : noPlan ? T("Main_IntuneNoPlan") : refused ? T("Main_IntuneRefused")
                 : signedIn ? IntuneConnection.Account : configured ? T("Main_IntuneReady") : T("Main_IntuneNotConnected");
+            AutomationProperties.SetName(BtnSidebarIntune, "Microsoft Intune: " + SidebarIntuneText.Text);
             SidebarIntuneDot.SetResourceReference(Shape.FillProperty, problem ? "Danger" : noPlan || refused ? "Warning" : signedIn ? "Success" : configured ? "Warning" : "SidebarMuted");
         }
 
@@ -107,6 +130,7 @@ namespace J365.IntunePSApp
             // The button shows the theme it switches to: a sun in the dark theme, a moon in the light one.
             BtnTheme.Content = ThemeManager.IsDark ? "\uE706" : "\uE708";
             BtnTheme.ToolTip = ThemeManager.IsDark ? T("Main_ThemeToLight") : T("Main_ThemeToDark");
+            System.Windows.Automation.AutomationProperties.SetName(BtnTheme, (string)BtnTheme.ToolTip);
         }
 
         private void Theme_Click(object sender, RoutedEventArgs e) => ThemeManager.Toggle();
@@ -123,34 +147,59 @@ namespace J365.IntunePSApp
             {
                 string query = GlobalSearch.Text.Trim();
                 GlobalSearch.Clear();
-                Navigate("catalog");
-                Catalog.FocusSearch(query);
+                SearchInCatalog(query);
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape)
             {
                 GlobalSearch.Clear();
-                Keyboard.ClearFocus();
+                // Back to where the search was called from; to the page when that is gone.
+                if (!(_focusBeforeSearch is UIElement { IsVisible: true, IsEnabled: true } element and not Window && element.Focus()) && !FocusMainPane()) FocusChecked(NavPanel);
+                _focusBeforeSearch = null;
                 e.Handled = true;
             }
         }
 
+        private IInputElement _focusBeforeSearch;
+
+        /// <summary>Opens the catalog with the keyboard in its own search box (in its main part while there is no database to search).</summary>
+        private void SearchInCatalog(string query)
+        {
+            Navigate("catalog");
+            // A page that was just opened cannot take the focus before it is laid out.
+            PageHost.UpdateLayout();
+            Catalog.FocusSearch(query);
+            if (!Catalog.IsKeyboardFocusWithin) FocusMainPane();
+        }
+
         protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
-            // Ctrl+K: search the catalog from any page.
-            if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && SearchBox.Visibility == Visibility.Visible && !IsModalOverlayOpen)
+            // Ctrl+K: search the catalog from any page. A narrow window has no room for the box: the one of the catalog serves.
+            if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control && !IsModalOverlayOpen)
             {
-                GlobalSearch.Focus();
-                GlobalSearch.SelectAll();
+                if (SearchBox.Visibility == Visibility.Visible)
+                {
+                    if (!GlobalSearch.IsKeyboardFocused) _focusBeforeSearch = Keyboard.FocusedElement;
+                    GlobalSearch.Focus();
+                    GlobalSearch.SelectAll();
+                }
+                else SearchInCatalog(null);
                 e.Handled = true;
                 return;
             }
-            // Ctrl+1..5: quick page switch from anywhere.
-            if (Keyboard.Modifiers == ModifierKeys.Control && !IsModalOverlayOpen && e.Key is >= Key.D1 and <= Key.D5)
+            // Ctrl+1..5 (pages), Alt+1..8 (parts of a page) and the other keys of the radio buttons: see RadioShortcut.
+            // F6: from the buttons to the main part of the page and back, as in other Windows applications.
+            if (e.Key == Key.F6 && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift && !IsModalOverlayOpen)
             {
-                Navigate((e.Key - Key.D1) switch { 1 => "catalog", 2 => "editor", 3 => "packages", 4 => "settings", _ => "home" });
+                MoveToPane(back: Keyboard.Modifiers == ModifierKeys.Shift);
                 e.Handled = true;
                 return;
+            }
+            // The language buttons are hidden while the sidebar shows icons only; their keys still work.
+            if (!IsModalOverlayOpen && !LangEn.IsVisible && RadioShortcut.Text(e.Key, Keyboard.Modifiers) is string keys)
+            {
+                var language = new[] { LangEn, LangPt }.FirstOrDefault(r => RadioShortcut.GetKeys(r) == keys);
+                if (language != null) { language.IsChecked = true; e.Handled = true; return; }
             }
             // F5: generates the open package; in My packages, reads the list again.
             if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None && !IsModalOverlayOpen && (PageHost.Content == Editor || PageHost.Content == Packages))
@@ -170,13 +219,46 @@ namespace J365.IntunePSApp
             base.OnPreviewKeyDown(e);
         }
 
+        /// <summary>
+        /// F6 goes from the sidebar, the title bar or the steps of a page to its main part, and from there to the sidebar.
+        /// Shift+F6 goes the other way: from the main part to the steps (sections, filters) when the page has them.
+        /// </summary>
+        public void MoveToPane(bool back)
+        {
+            var tabs = (PageHost.Content as IPagePanes)?.TabsPane;
+            bool inTabs = tabs?.IsKeyboardFocusWithin == true;
+            bool inMain = !inTabs && PageHost.IsKeyboardFocusWithin;
+            if (inMain && back && tabs?.IsVisible == true && FocusChecked(tabs)) return;
+            if (inMain || (inTabs && back)) FocusChecked(NavPanel);
+            else FocusMainPane();
+        }
+
+        private static bool FocusChecked(FrameworkElement area)
+            => A11y.VisibleDescendants<RadioButton>(area).FirstOrDefault(r => r.IsChecked == true)?.Focus() == true;
+
+        private bool FocusMainPane() => A11y.FocusFirst((PageHost.Content as IPagePanes)?.MainPane) || A11y.FocusFirst(PageHost);
+
         private bool IsModalOverlayOpen => BusyOverlay.Visibility == Visibility.Visible || SetupOverlay.Visibility == Visibility.Visible;
 
         private void UpdateModalState()
         {
-            bool open = IsModalOverlayOpen;
+            bool open = IsModalOverlayOpen, closed = _modalActive && !open;
+            if (open && !_modalActive) _focusBeforeOverlay = Keyboard.FocusedElement;
+            _modalActive = open;
             SidebarPanel.IsEnabled = !open;
             ContentRoot.IsEnabled = !open;
+            if (open)
+            {
+                if (SetupOverlay.Visibility == Visibility.Visible) (SetupLangPt.IsChecked == true ? SetupLangPt : SetupLangEn).Focus();
+                else if (BusyCancel.IsVisible) BusyCancel.Focus();
+                else BusyTitle.Focus();
+            }
+            else if (closed)
+            {
+                // Back to where the user was; the page button when there was nothing yet (first run) or it is gone.
+                if (!(_focusBeforeOverlay is UIElement { IsVisible: true, IsEnabled: true } element and not Window && element.Focus())) FocusChecked(NavPanel);
+                _focusBeforeOverlay = null;
+            }
         }
 
         private void Window_DragOver(object sender, DragEventArgs e)
@@ -361,7 +443,11 @@ namespace J365.IntunePSApp
             // information is refreshed. Coming back to it, the fields are read again except those typed and not saved yet.
             if (page == Settings && PageHost.Content == Settings) Settings.RefreshInfo();
             else if (page is IRefreshable r) r.Refresh();
+            bool focusLeaves = PageHost.Content != page && PageHost.IsKeyboardFocusWithin;
             PageHost.Content = page;
+            // The control that opened this page went away with the previous one: the keyboard goes on in the new page.
+            if (focusLeaves)
+                Dispatcher.BeginInvoke(new Action(() => { if (PageHost.Content == page && !IsModalOverlayOpen && !A11y.HasUsableFocus) FocusMainPane(); }), DispatcherPriority.Input);
             page.Opacity = 0;
             page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
         }
@@ -407,7 +493,8 @@ namespace J365.IntunePSApp
         private void ApplyStaticTexts()
         {
             VersionText.Text = T("Main_Version", AppInfo.Version);
-            if (!_statusBusy) StatusLeft.Text = T("Common_Ready");
+            if (!_statusBusy) SetLiveText(StatusLeft, T("Common_Ready"));
+            UpdateMaximizeButton();
         }
 
         private void OnLanguageChanged()
@@ -431,8 +518,21 @@ namespace J365.IntunePSApp
         public void SetStatus(string text, bool busy = false)
         {
             _statusBusy = busy && text != null;
-            StatusLeft.Text = text ?? T("Common_Ready");
+            SetLiveText(StatusLeft, text ?? T("Common_Ready"));
             StatusDot.SetResourceReference(Shape.FillProperty, _statusBusy ? "Cyan" : "Success");
+        }
+
+        private static void SetLiveText(TextBlock target, string text)
+        {
+            if (target.Text == text) return;
+            target.Text = text;
+            Announce(target);
+        }
+
+        private static void Announce(TextBlock target)
+        {
+            if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                FrameworkElementAutomationPeer.CreatePeerForElement(target)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
 
         /// <summary>Progress on the button of the application in the taskbar (0 to 1); null clears it.</summary>
@@ -504,15 +604,14 @@ namespace J365.IntunePSApp
             icon.SetResourceReference(TextBlock.ForegroundProperty, strong);
             tile.Child = icon;
             var message = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+            AutomationProperties.SetLiveSetting(message, kind is "error" or "warn" ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
             message.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
             Grid.SetColumn(message, 1);
             grid.Children.Add(tile);
             grid.Children.Add(message);
             border.Child = grid;
             ToastHost.Children.Add(border);
-            // Read aloud without taking the focus: a notice goes away by itself.
-            System.Windows.Automation.AutomationProperties.SetLiveSetting(message, kind is "error" or "warn" ? System.Windows.Automation.AutomationLiveSetting.Assertive : System.Windows.Automation.AutomationLiveSetting.Polite);
-            System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(message)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
+            Dispatcher.BeginInvoke(new Action(() => Announce(message)), DispatcherPriority.Loaded);
             border.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(kind == "error" ? 9 : kind == "warn" ? 7 : 5) };
             void Dismiss()
@@ -534,7 +633,7 @@ namespace J365.IntunePSApp
             _busyCts?.Dispose();
             _busyCts = new CancellationTokenSource();
             BusyTitle.Text = title;
-            BusyText.Text = text;
+            SetLiveText(BusyText, text);
             BusyProgress.IsIndeterminate = true;
             SetBusyPercent(null);
             BusyCancel.Visibility = cancellable ? Visibility.Visible : Visibility.Collapsed;
@@ -558,6 +657,8 @@ namespace J365.IntunePSApp
             {
                 BusyText.Text = done + " MB";
                 SetBusyPercent(null);
+                // The size is not known: said every 10 MB.
+                if (read / 10485760 != _busyAnnouncedSize) { _busyAnnouncedSize = read / 10485760; Announce(BusyText); }
             }
         }
 
@@ -566,7 +667,7 @@ namespace J365.IntunePSApp
         /// <summary>Text under the title of the busy overlay; <paramref name="indeterminate"/> restarts the moving bar.</summary>
         public void BusyStatus(string text, bool indeterminate = true)
         {
-            BusyText.Text = text;
+            SetLiveText(BusyText, text);
             if (indeterminate)
             {
                 BusyProgress.IsIndeterminate = true;
@@ -583,6 +684,8 @@ namespace J365.IntunePSApp
 
         private long _busyMeasuredSince;
         private bool _busyMeasured;
+        private int _busyAnnounced;
+        private long _busyAnnouncedSize;
 
         /// <summary>
         /// "47%" beside the bar and the time left at the pace so far, counted from the first measure of the step; null hides
@@ -599,11 +702,14 @@ namespace J365.IntunePSApp
             if (!_busyMeasured)
             {
                 _busyMeasured = true;
+                _busyAnnounced = 0;
                 _busyMeasuredSince = System.Diagnostics.Stopwatch.GetTimestamp();
             }
             p = Math.Clamp(p, 0, 100);
             BusyPercentText.Text = Math.Floor(p).ToString("0", Loc.Instance.Culture) + "%";
             BusyPercentText.Visibility = Visibility.Visible;
+            // Screen readers hear every tenth percent, not each step of the bar.
+            if ((int)p / 10 != _busyAnnounced) { _busyAnnounced = (int)p / 10; Announce(BusyPercentText); }
             var left = Core.BatchItem.Estimate(System.Diagnostics.Stopwatch.GetElapsedTime(_busyMeasuredSince), p);
             BusyEta.Text = left is TimeSpan t ? T("Busy_Eta", Core.BuildProgress.Duration(t)) : "";
             BusyEta.Visibility = left.HasValue ? Visibility.Visible : Visibility.Collapsed;
@@ -648,7 +754,7 @@ namespace J365.IntunePSApp
             SetupRetry.Visibility = !running && !allOk ? Visibility.Visible : Visibility.Collapsed;
             SetupInstall.Visibility = !running && AppPaths.IsPortable && !AppPaths.IsInstalledCopy && !InstallService.IsInstalled
                 && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("J365_INTUNEPSAPP_DATA")) ? Visibility.Visible : Visibility.Collapsed;
-            SetupNote.Text = running ? T("Setup_Working") : allOk ? T("Setup_Done") : _setupResult == true ? T("Setup_DoneWithWarnings") : T("Setup_Failed");
+            SetLiveText(SetupNote, running ? T("Setup_Working") : allOk ? T("Setup_Done") : _setupResult == true ? T("Setup_DoneWithWarnings") : T("Setup_Failed"));
         }
 
         public bool IsSetupRunning => _setupRunning;
@@ -831,7 +937,15 @@ namespace J365.IntunePSApp
         private void ApplyMaximizedFix()
         {
             Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
-            BtnMax.Content = WindowState == WindowState.Maximized ? "" : "";
+            UpdateMaximizeButton();
+        }
+
+        private void UpdateMaximizeButton()
+        {
+            bool maximized = WindowState == WindowState.Maximized;
+            BtnMax.Content = maximized ? "\uE923" : "\uE922";
+            BtnMax.ToolTip = maximized ? T("Main_Restore") : T("Main_Maximize");
+            AutomationProperties.SetName(BtnMax, (string)BtnMax.ToolTip);
         }
 
         private bool _closingWithoutQuestions, _keepDraft;

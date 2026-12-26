@@ -209,6 +209,7 @@ namespace J365.IntunePSApp.Views
                 var devHeader = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
                 var searchWrap = new Grid { Width = 280, HorizontalAlignment = HorizontalAlignment.Right };
                 var searchBox = new TextBox { Text = _searchQuery, Padding = new Thickness(32, 6, 10, 6), VerticalContentAlignment = VerticalAlignment.Center };
+                System.Windows.Automation.AutomationProperties.SetName(searchBox, T("AppStatus_SearchHint"));
                 var searchIcon = new TextBlock { Text = "\uE721", Style = S("Icon"), FontSize = 12.5, Margin = new Thickness(10, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
                 searchIcon.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
                 var searchHint = new TextBlock { Text = T("AppStatus_SearchHint"), Margin = new Thickness(34, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Visible : Visibility.Collapsed, TextTrimming = TextTrimming.CharacterEllipsis };

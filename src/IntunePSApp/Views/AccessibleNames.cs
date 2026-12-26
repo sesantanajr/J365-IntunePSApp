@@ -49,16 +49,18 @@ namespace J365.IntunePSApp.Views
             if (c.TemplatedParent is not (null or ContentPresenter)) return;
             if (BindingOperations.IsDataBound(c, AutomationProperties.NameProperty) || !string.IsNullOrEmpty(AutomationProperties.GetName(c))) return;
             var row = RowTitle(c);
+            bool context = BindingOperations.IsDataBound(c, A11y.ContextProperty);
             var says = new List<Binding>();
             if (c is ContentControl { Content: string caption } && HasWords(caption))
             {
-                if (row == null) return;   // WPF reads a text by itself
+                if (row == null && !context) return;   // WPF reads a text by itself
                 says.Add(new Binding(nameof(ContentControl.Content)) { Source = c });
             }
             else says.AddRange(TextsFor(c).Select(TextOf));
             if (says.Count == 0 && c.ToolTip is string) says.Add(new Binding(nameof(FrameworkElement.ToolTip)) { Source = c });
             if (says.Count == 0) return;
-            if (row != null) says.Add(TextOf(row));
+            if (context) says.Add(new Binding { Path = new PropertyPath(A11y.ContextProperty), Source = c });
+            else if (row != null) says.Add(TextOf(row));
             // The text itself and not LabeledBy, which WPF tells the reader apart from the name (the name stayed empty).
             if (says.Count == 1) { BindingOperations.SetBinding(c, AutomationProperties.NameProperty, says[0]); return; }
             var all = new MultiBinding { Converter = Sentence.Instance };

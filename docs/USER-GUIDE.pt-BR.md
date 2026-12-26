@@ -48,7 +48,14 @@ De um instalador (`.msi` ou `.exe`) ou de um aplicativo do catálogo até um app
 
 **Nada do que você estava fazendo se perde** (3.2.0). Enquanto um pacote tem alterações não salvas, uma cópia é guardada a cada 20 segundos; depois de sair do Windows, de uma queda de energia ou de uma falha, a próxima abertura pergunta se você quer continuar de onde parou (e avisa quando o projeto foi salvo de novo depois disso). Enquanto um pacote é gerado, baixado ou publicado, o computador não entra em suspensão sozinho, e o Windows mostra o que está em andamento quando você pede para sair. Abrir um projeto, um kit ou um instalador com o aplicativo já aberto usa essa mesma janela.
 
-Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote aberto, ou lê a lista de novo em *Meus pacotes*. Todo controle funciona pelo teclado, e cada controle, linha e cartão tem um nome para leitores de tela (3.2.0).
+Atalhos: **Ctrl+1..5** alterna páginas · **Ctrl+K** busca no catálogo (**Esc** volta) · **Ctrl+N** novo pacote · **Ctrl+O** abre um projeto · **Ctrl+S** salva · **Ctrl+Shift+S** salva como · **F5** gera o pacote aberto, ou lê a lista de novo em *Meus pacotes*. Todo controle funciona pelo teclado, e cada controle, linha e cartão tem um nome para leitores de tela (3.2.0).
+
+- **F6** vai da barra lateral, da barra de título ou das etapas para a parte principal da página, e dali volta para a barra lateral. **Shift+F6** faz o caminho inverso e para nas etapas, seções ou filtros da página.
+- **Alt+1**, **Alt+2** e assim por diante escolhem as etapas do editor (1 a 8), as seções das Configurações (1 a 7), os filtros do catálogo (1 a 4), o método de conexão e o aplicativo correspondente ao publicar.
+- **Ctrl+Shift+1**, **Ctrl+Shift+2** e assim por diante escolhem as opções dentro de uma página: modo de implantação (1 e 2) e momento da prévia (3 e 4) na etapa Experiência, método de detecção (1 a 4) e tema (1 a 3).
+- **Ctrl+Shift+E** e **Ctrl+Shift+P** mudam a interface para inglês ou português.
+
+Um atalho leva o foco até o botão e o escolhe, para que o leitor de tela anuncie o resultado.
 
 ## 3. Encontre um aplicativo no catálogo
 

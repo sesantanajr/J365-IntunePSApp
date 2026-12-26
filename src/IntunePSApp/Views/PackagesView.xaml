@@ -1,7 +1,8 @@
 <UserControl x:Class="J365.IntunePSApp.Views.PackagesView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:l="clr-namespace:J365.IntunePSApp.Localization">
+             xmlns:l="clr-namespace:J365.IntunePSApp.Localization"
+             xmlns:v="clr-namespace:J365.IntunePSApp.Views">
   <Grid Margin="28,6,28,20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -29,7 +30,7 @@
     <Grid x:Name="FilterBar" Grid.Row="1" Margin="0,0,0,12">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Grid>
-        <TextBox x:Name="Filter" Padding="38,8,12,8" VerticalContentAlignment="Center" TextChanged="Filter_TextChanged"/>
+        <TextBox x:Name="Filter" Padding="38,8,12,8" VerticalContentAlignment="Center" TextChanged="Filter_TextChanged" AutomationProperties.Name="{l:T Packages_FilterHint}"/>
         <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" Foreground="{DynamicResource Muted}" Margin="13,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False"/>
         <TextBlock x:Name="FilterHint" Text="{l:T Packages_FilterHint}" Foreground="{DynamicResource Faint}" Margin="40,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
       </Grid>
@@ -61,7 +62,7 @@
     <Border x:Name="RefreshError" Grid.Row="2" Background="{DynamicResource WarningSoft}" CornerRadius="10" Padding="16" VerticalAlignment="Top" Visibility="Collapsed" Panel.ZIndex="1">
       <TextBlock x:Name="RefreshErrorText" Foreground="{DynamicResource Warning}" TextWrapping="Wrap"/>
     </Border>
-    <ListBox x:Name="List" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Grid.Row="2" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource PlainListItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+    <ListBox x:Name="List" AutomationProperties.Name="{l:T Packages_Title}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Grid.Row="2" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource PlainListItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
       <ListBox.ItemTemplate>
         <DataTemplate>
           <Border Style="{StaticResource FlatCard}" Margin="0,0,0,10" Padding="18,14">
@@ -108,28 +109,28 @@
                 <TextBlock Text="{Binding Folder}" Style="{StaticResource MutedText}" FontSize="11.5" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
               </StackPanel>
               <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Style="{StaticResource PrimaryButton}" Padding="12,6" FontSize="12.5" Margin="0,0,6,0" Tag="{Binding}" Click="Update_Click"
+                <Button Style="{StaticResource PrimaryButton}" Padding="12,6" FontSize="12.5" Margin="0,0,6,0" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Update_Click"
                         Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}" ToolTip="{l:T Packages_UpdateTip}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE895;" Style="{StaticResource Icon}" Foreground="White" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Update}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource SecondaryButton}" Padding="11,5" FontSize="12.5" Margin="0,0,6,0" Tag="{Binding}" Click="Publish_Click"
+                <Button Style="{StaticResource SecondaryButton}" Padding="11,5" FontSize="12.5" Margin="0,0,6,0" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Publish_Click"
                         Visibility="{Binding CanPublish, Converter={StaticResource BoolToVis}}" ToolTip="{l:T Ed_PublishTip}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Publish}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Status_Click" ToolTip="{l:T Packages_StatusTip}"
+                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Status_Click" ToolTip="{l:T Packages_StatusTip}"
                         Visibility="{Binding IsPublished, Converter={StaticResource BoolToVis}}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE9D9;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Status}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" Click="Reopen_Click" Visibility="{Binding IsReadable, Converter={StaticResource BoolToVis}}">
+                <Button Style="{StaticResource GhostButton}" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Reopen_Click" Visibility="{Binding IsReadable, Converter={StaticResource BoolToVis}}">
                   <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,6,0"/><TextBlock Text="{l:T Packages_Reopen}"/></StackPanel>
                 </Button>
-                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Instructions_Click" ToolTip="{l:T Packages_Instructions}" Visibility="{Binding IsReadable, Converter={StaticResource BoolToVis}}">
+                <Button Style="{StaticResource IconButton}" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Instructions_Click" ToolTip="{l:T Packages_Instructions}" Visibility="{Binding IsReadable, Converter={StaticResource BoolToVis}}">
                   <TextBlock Text="&#xE8A5;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
-                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Folder_Click" ToolTip="{l:T Packages_Folder}">
+                <Button Style="{StaticResource IconButton}" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Folder_Click" ToolTip="{l:T Packages_Folder}">
                   <TextBlock Text="&#xE838;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
-                <Button Style="{StaticResource IconButton}" Tag="{Binding}" Click="Delete_Click" ToolTip="{l:T Packages_DeleteTip}">
+                <Button Style="{StaticResource IconButton}" Tag="{Binding}" v:A11y.Context="{Binding Title}" Click="Delete_Click" ToolTip="{l:T Packages_DeleteTip}">
                   <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
               </StackPanel>

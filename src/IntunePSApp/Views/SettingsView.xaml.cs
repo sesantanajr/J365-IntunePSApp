@@ -14,8 +14,11 @@ using static J365.IntunePSApp.Localization.Loc;
 
 namespace J365.IntunePSApp.Views
 {
-    public partial class SettingsView : UserControl, IRefreshable, ILocalized
+    public partial class SettingsView : UserControl, IRefreshable, ILocalized, IPagePanes
     {
+        public FrameworkElement MainPane => new[] { PanelGeneral, PanelAppearance, PanelCompany, PanelDefaults, PanelIntune, PanelTools, PanelAbout }.FirstOrDefault(p => p.IsVisible);
+        public FrameworkElement TabsPane => SectionBar;
+
         private readonly List<SetupItem> _dependencies = SetupService.CreateItems();
         private bool _loading;
         private bool _working;
@@ -27,7 +30,7 @@ namespace J365.IntunePSApp.Views
             AboutAuthor.Text = AppInfo.Author;
             BuildSwatches();
             CompanyGrid.SizeChanged += (s, e) => UpdateCompanyLayout();
-            IntuneConnection.Changed += () => Dispatcher.BeginInvoke(new Action(UpdateIntuneStatus));
+            IntuneConnection.Changed += OnConnectionChanged;
             ThemeManager.Changed += SyncThemeCards;
             _fields = new Control[]
             {
@@ -42,6 +45,15 @@ namespace J365.IntunePSApp.Views
                     case CheckBox c: c.Checked += (s, e) => UpdateUnsaved(); c.Unchecked += (s, e) => UpdateUnsaved(); break;
                 }
             SecGeneral.IsChecked = true;
+        }
+
+        private void OnConnectionChanged() => Dispatcher.BeginInvoke(new Action(UpdateIntuneStatus));
+
+        /// <summary>Stops answering the services, which outlive the window of this page.</summary>
+        public void Detach()
+        {
+            IntuneConnection.Changed -= OnConnectionChanged;
+            ThemeManager.Changed -= SyncThemeCards;
         }
 
         // ------------------------------------------------------------------ typed and not saved
@@ -350,7 +362,7 @@ namespace J365.IntunePSApp.Views
             accent ??= (Brush)FindResource("Brand");
             AccentSwatch.Background = accent;
             string company = string.IsNullOrWhiteSpace(TxtCompany.Text) ? AppInfo.PsadtName : TxtCompany.Text.Trim();
-            var logo = LogoThumb.Source ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/app-256.png"));
+            var logo = LogoThumb.Source ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/J365.IntunePSApp;component/Assets/app-256.png"));
             // A sample application open on the computer: the dialog the packages show with this branding and these defaults.
             var input = new WelcomePreviewInput
             {

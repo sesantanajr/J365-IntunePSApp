@@ -191,6 +191,8 @@ namespace J365.IntunePSApp.Core
         public string Name => Earlier?.AppName ?? App?.Name;
         public string Title => (Earlier == null ? $"{Name} {App?.Version}" : OnlyPublishes ? $"{Name} {Earlier.PackagedVersion}" : $"{Name} {Earlier.PackagedVersion} \u2192 {App?.Version}").Trim();
         public string Initials => App?.Initials ?? "?";
+        /// <summary>The row of the list for screen readers.</summary>
+        public override string ToString() => string.Join(", ", new[] { Title, StateLabel, MessageLine }.Where(s => !string.IsNullOrWhiteSpace(s)));
         public string AvatarColor => App?.AvatarColor ?? "#0A5CA8";
         public string InstallerLabel => Installer?.IsStore == true ? T("Batch_StoreInstaller")
             : Installer == null && App?.LinksGone == true ? T("Batch_LinkGone")

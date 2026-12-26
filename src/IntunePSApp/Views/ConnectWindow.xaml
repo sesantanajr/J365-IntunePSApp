@@ -43,7 +43,13 @@
       <!-- ===================== 1. How to connect ===================== -->
       <StackPanel x:Name="PageChoose">
         <!-- Recommended: the application connects with a certificate of this computer (app-only, no secret) -->
-        <RadioButton x:Name="OptCert" Style="{StaticResource ChoiceCard}" GroupName="connectMethod" IsChecked="True" Margin="0,0,0,10" Checked="Method_Checked">
+        <v:ShortcutRadioButton x:Name="OptCert" v:RadioShortcut.Keys="Alt+1" AutomationProperties.Name="{l:T Connect_OptCert}" Style="{StaticResource ChoiceCard}" GroupName="connectMethod" IsChecked="True" Margin="0,0,0,10" Checked="Method_Checked">
+          <AutomationProperties.HelpText>
+            <MultiBinding StringFormat="{}{0}. {1}">
+              <Binding Path="[Connect_Recommended]" Source="{x:Static l:Loc.Instance}" Mode="OneWay"/>
+              <Binding Path="[Connect_OptCertText]" Source="{x:Static l:Loc.Instance}" Mode="OneWay"/>
+            </MultiBinding>
+          </AutomationProperties.HelpText>
           <DockPanel>
             <Border Style="{StaticResource IconTile}" Background="{DynamicResource SuccessSoft}" VerticalAlignment="Top"><TextBlock Text="&#xEB95;" Style="{StaticResource Icon}" Foreground="{DynamicResource Success}" FontSize="16" HorizontalAlignment="Center"/></Border>
             <StackPanel Margin="14,0,0,0">
@@ -56,16 +62,16 @@
               <TextBlock Text="{l:T Connect_OptCertText}" Style="{StaticResource MutedText}" Margin="0,3,0,0"/>
             </StackPanel>
           </DockPanel>
-        </RadioButton>
+        </v:ShortcutRadioButton>
         <!-- The certificate: how long it is valid (6, 12 or 24 months), under its card while it is chosen -->
         <StackPanel x:Name="CertValidityPanel" Margin="62,-2,0,12">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="{l:T Connect_CertValidity}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-            <ComboBox x:Name="CmbCertMonths" Width="190" SelectionChanged="CertMonths_Changed"/>
+            <ComboBox x:Name="CmbCertMonths" Width="190" SelectionChanged="CertMonths_Changed" AutomationProperties.Name="{l:T Connect_CertValidity}"/>
           </StackPanel>
           <TextBlock Text="{l:T Connect_CertValidityHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         </StackPanel>
-        <RadioButton x:Name="OptAuto" Style="{StaticResource ChoiceCard}" GroupName="connectMethod" Margin="0,0,0,10" Checked="Method_Checked">
+        <v:ShortcutRadioButton x:Name="OptAuto" v:RadioShortcut.Keys="Alt+2" AutomationProperties.Name="{l:T Connect_OptAuto}" AutomationProperties.HelpText="{l:T Connect_OptAutoText}" Style="{StaticResource ChoiceCard}" GroupName="connectMethod" Margin="0,0,0,10" Checked="Method_Checked">
           <DockPanel>
             <Border Style="{StaticResource IconTile}" VerticalAlignment="Top"><TextBlock Text="&#xE945;" Style="{StaticResource Icon}" Foreground="{DynamicResource BrandText}" FontSize="16" HorizontalAlignment="Center"/></Border>
             <StackPanel Margin="14,0,0,0">
@@ -73,8 +79,8 @@
               <TextBlock Text="{l:T Connect_OptAutoText}" Style="{StaticResource MutedText}" Margin="0,3,0,0"/>
             </StackPanel>
           </DockPanel>
-        </RadioButton>
-        <RadioButton x:Name="OptCode" Style="{StaticResource ChoiceCard}" GroupName="connectMethod" Margin="0,0,0,10" Checked="Method_Checked">
+        </v:ShortcutRadioButton>
+        <v:ShortcutRadioButton x:Name="OptCode" v:RadioShortcut.Keys="Alt+3" AutomationProperties.Name="{l:T Connect_OptCode}" AutomationProperties.HelpText="{l:T Connect_OptCodeText}" Style="{StaticResource ChoiceCard}" GroupName="connectMethod" Margin="0,0,0,10" Checked="Method_Checked">
           <DockPanel>
             <Border Style="{StaticResource IconTile}" Background="{DynamicResource InfoSoft}" VerticalAlignment="Top"><TextBlock Text="&#xE71B;" Style="{StaticResource Icon}" Foreground="{DynamicResource Info}" FontSize="16" HorizontalAlignment="Center"/></Border>
             <StackPanel Margin="14,0,0,0">
@@ -82,7 +88,7 @@
               <TextBlock Text="{l:T Connect_OptCodeText}" Style="{StaticResource MutedText}" Margin="0,3,0,0"/>
             </StackPanel>
           </DockPanel>
-        </RadioButton>
+        </v:ShortcutRadioButton>
         <!-- A tenant that blocks the automatic setup: the same registration from Azure Cloud Shell -->
         <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Margin="2,0,0,4" Click="ShellLink_Click">
           <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE756;" Style="{StaticResource Icon}" FontSize="12" Margin="0,1,7,0"/><TextBlock Text="{l:T Connect_ShellLink}" TextWrapping="Wrap"/></StackPanel>
@@ -107,7 +113,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel>
                 <TextBlock Text="{l:T Connect_AdminAccount}" Style="{StaticResource Label}"/>
-                <TextBox x:Name="TxtAdminHint"/>
+                <TextBox x:Name="TxtAdminHint" AutomationProperties.Name="{l:T Connect_AdminAccount}"/>
               </StackPanel>
             </Grid>
             <TextBlock Text="{l:T Connect_AdminAccountHint}" Style="{StaticResource Hint}"/>
@@ -118,13 +124,13 @@
       <!-- ===================== 2. Connection code or IDs ===================== -->
       <StackPanel x:Name="PageCode" Visibility="Collapsed">
         <TextBlock Text="{l:T Connect_CodeLabel}" Style="{StaticResource Label}" Margin="0,0,0,6"/>
-        <TextBox x:Name="TxtCode" FontFamily="{StaticResource MonoFont}" TextChanged="Code_Changed"/>
+        <TextBox x:Name="TxtCode" FontFamily="{StaticResource MonoFont}" TextChanged="Code_Changed" AutomationProperties.Name="{l:T Connect_CodeLabel}"/>
         <TextBlock Text="{l:T Connect_CodeHint}" Style="{StaticResource Hint}"/>
         <TextBlock Text="{l:T Connect_CodeOr}" Style="{StaticResource Overline}" Margin="0,20,0,0"/>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <StackPanel><TextBlock Text="{l:T Publish_Tenant}" Style="{StaticResource Label}"/><TextBox x:Name="TxtTenant" FontFamily="{StaticResource MonoFont}"/></StackPanel>
-          <StackPanel Grid.Column="2"><TextBlock Text="{l:T Publish_Client}" Style="{StaticResource Label}"/><TextBox x:Name="TxtClient" FontFamily="{StaticResource MonoFont}"/></StackPanel>
+          <StackPanel><TextBlock Text="{l:T Publish_Tenant}" Style="{StaticResource Label}"/><TextBox x:Name="TxtTenant" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="{l:T Publish_Tenant}"/></StackPanel>
+          <StackPanel Grid.Column="2"><TextBlock Text="{l:T Publish_Client}" Style="{StaticResource Label}"/><TextBox x:Name="TxtClient" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="{l:T Publish_Client}"/></StackPanel>
         </Grid>
         <TextBlock x:Name="CodeError" Foreground="{DynamicResource DangerText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed"/>
       </StackPanel>
@@ -146,14 +152,14 @@
             <DockPanel>
               <Border DockPanel.Dock="Right" Style="{StaticResource SegmentTrack}" Padding="3" CornerRadius="10">
                 <StackPanel Orientation="Horizontal">
-                  <RadioButton x:Name="ShellBash" Style="{StaticResource SegmentItem}" GroupName="shellKind" Content="Bash" Padding="12,4" IsChecked="True" Checked="ShellKind_Checked"/>
-                  <RadioButton x:Name="ShellPwsh" Style="{StaticResource SegmentItem}" GroupName="shellKind" Content="PowerShell" Padding="12,4" Checked="ShellKind_Checked"/>
+                  <v:ShortcutRadioButton x:Name="ShellBash" v:RadioShortcut.Keys="Alt+1" Style="{StaticResource SegmentItem}" GroupName="shellKind" Content="Bash" Padding="12,4" IsChecked="True" Checked="ShellKind_Checked"/>
+                  <v:ShortcutRadioButton x:Name="ShellPwsh" v:RadioShortcut.Keys="Alt+2" Style="{StaticResource SegmentItem}" GroupName="shellKind" Content="PowerShell" Padding="12,4" Checked="ShellKind_Checked"/>
                 </StackPanel>
               </Border>
               <TextBlock Text="{l:T Connect_Shell2}" Style="{StaticResource Body}" VerticalAlignment="Center" Margin="0,0,12,0"/>
             </DockPanel>
             <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Margin="0,10,0,0">
-              <TextBox x:Name="TxtScript" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="11.5" TextWrapping="NoWrap" Height="150"
+              <TextBox x:Name="TxtScript" IsReadOnly="True" FontFamily="{StaticResource MonoFont}" FontSize="11.5" TextWrapping="NoWrap" Height="150" AutomationProperties.Name="{l:T Connect_Shell2}"
                        HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" BorderThickness="0" Background="Transparent" Padding="10,8"/>
             </Border>
             <Button Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="CopyScript_Click">
@@ -165,7 +171,7 @@
           <Border DockPanel.Dock="Left" Width="26" Height="26" CornerRadius="13" Background="{DynamicResource BrandSoft}" VerticalAlignment="Top"><TextBlock Text="3" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource BrandText}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
           <StackPanel Margin="12,2,0,0">
             <TextBlock Text="{l:T Connect_Shell3}" Style="{StaticResource Body}"/>
-            <TextBox x:Name="TxtShellResult" FontFamily="{StaticResource MonoFont}" Margin="0,8,0,0" TextChanged="Code_Changed"/>
+            <TextBox x:Name="TxtShellResult" FontFamily="{StaticResource MonoFont}" Margin="0,8,0,0" TextChanged="Code_Changed" AutomationProperties.Name="{l:T Connect_Shell3}"/>
             <TextBlock x:Name="ShellError" Foreground="{DynamicResource DangerText}" FontSize="12.5" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
           </StackPanel>
         </DockPanel>

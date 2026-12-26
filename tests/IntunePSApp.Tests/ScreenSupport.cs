@@ -37,6 +37,9 @@ namespace J365.IntunePSApp.Tests
         /// <summary>The button pressed in a message box, by its text; null presses Esc.</summary>
         public static Func<string, string> Answer { get; set; }
 
+        /// <summary>A message box the test opens to look at it: nobody answers it.</summary>
+        public static void LeaveOpen(MessageDialog box) => Seen.Add(box);
+
         /// <summary>Runs a test on the thread of the screens. The settings, the language and the listeners it changed are put back.</summary>
         public static void Run(Func<Task> test, string language = "en")
         {

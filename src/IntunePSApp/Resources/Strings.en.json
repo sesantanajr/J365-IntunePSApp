@@ -469,6 +469,7 @@
   "Main_ToastDismiss": "Click to close",
   "Main_Minimize": "Minimize",
   "Main_Maximize": "Maximize",
+  "Main_Restore": "Restore",
   "Main_Version": "Version {0} · Open source (MIT)",
   "Main_AppsCount": "{0} apps",
   "Main_DataFrom": "Data from {0}",
