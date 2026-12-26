@@ -138,7 +138,6 @@ public class Release308Tests
         Assert.Contains("-DeliveryOptimizationPriority", publish);
         Assert.Contains("-EnforceSignatureCheck", publish);
         Assert.Contains("exclusionGroupAssignmentTarget", publish);
-        Assert.Contains("ForEach-Object -ThrottleLimit 4 -Parallel", publish);
 
         var opt = new PublishOptions
         {

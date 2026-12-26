@@ -81,15 +81,15 @@ public class Release27UpdateTests
     }
 
     [Theory]
-    [InlineData("https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/tag/4.1.8", "4.1.8", "4.1.8")]
-    [InlineData("https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/tag/v4.2.0", "4.2.0", "v4.2.0")]
-    [InlineData("https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/tag/4.1/", "4.1", "4.1")]
-    public void The_latest_toolkit_is_read_from_the_address_of_its_release_page(string url, string version, string tag)
+    [InlineData("https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/tag/4.1.8", "4.1.8", "4.1.8", "zip")]
+    [InlineData("https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/tag/v4.2.0", "4.2.0", "v4.2.0", "7z")]
+    [InlineData("https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/tag/4.1/", "4.1", "4.1", "zip")]
+    public void The_latest_toolkit_is_read_from_the_address_of_its_release_page(string url, string version, string tag, string extension)
     {
         var r = ToolsService.PsadtReleaseFromUrl(url);
         Assert.NotNull(r);
         Assert.Equal(version, r.Value.Version);
-        Assert.Equal($"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{tag}/PSAppDeployToolkit_Template_v4.zip", r.Value.Url);
+        Assert.Equal($"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{tag}/PSAppDeployToolkit_Template_v4.{extension}", r.Value.Url);
     }
 
     [Theory]

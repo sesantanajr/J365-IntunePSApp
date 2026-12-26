@@ -114,36 +114,22 @@ namespace J365.IntunePSApp.Core
         /// up to <paramref name="maxCandidates"/> non-helper .exe files into <paramref name="workDir"/> for their icon. Never
         /// runs the installer. Without 7-Zip it returns nothing and the icon comes from the installer itself.
         /// </summary>
-        public static List<string> ExtractInnerExecutables(string installerPath, string workDir, int maxCandidates = 3)
+        public static List<string> ExtractInnerExecutables(string installerPath, string workDir, int maxCandidates = 3, string sevenZip = null, TimeSpan? limit = null)
         {
             var extracted = new List<string>();
-            string sevenZip = InstalledSevenZip;
+            sevenZip ??= InstalledSevenZip;
             if (!OperatingSystem.IsWindows() || sevenZip == null || !File.Exists(installerPath)) return extracted;
 
             try
             {
-                var listPsi = new ProcessStartInfo(sevenZip)
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                listPsi.ArgumentList.Add("l");
-                listPsi.ArgumentList.Add("-slt");
-                listPsi.ArgumentList.Add("-ba");
-                listPsi.ArgumentList.Add(installerPath);
-
-                using var lp = Process.Start(listPsi);
-                if (lp == null) return extracted;
-                string stdout = lp.StandardOutput.ReadToEnd();
-                _ = lp.StandardError.ReadToEnd();
-                if (!lp.WaitForExit(20000)) { try { lp.Kill(true); } catch { } return extracted; }
+                string stdout = Run(sevenZip, limit ?? TimeSpan.FromSeconds(20), "l", "-slt", "-ba", "--", installerPath);
+                if (stdout == null) return extracted;
 
                 var candidates = new List<(string Path, long Size)>();
                 string curPath = null;
                 long curSize = 0;
-                foreach (var raw in stdout.Split(new[] { '\r', '\n' }))
+                // An empty line ends a record: "\r\n" is one line break, not two.
+                foreach (var raw in stdout.Replace("\r\n", "\n").Split('\n'))
                 {
                     if (raw.StartsWith("Path = ", StringComparison.Ordinal)) curPath = raw.Substring(7).Trim();
                     else if (raw.StartsWith("Size = ", StringComparison.Ordinal)) long.TryParse(raw.Substring(7).Trim(), out curSize);
@@ -169,30 +155,42 @@ namespace J365.IntunePSApp.Core
                 {
                     string outSub = Path.Combine(workDir, "ex_" + Guid.NewGuid().ToString("N")[..8]);
                     Directory.CreateDirectory(outSub);
-                    var exPsi = new ProcessStartInfo(sevenZip)
-                    {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    };
-                    exPsi.ArgumentList.Add("e");
-                    exPsi.ArgumentList.Add("-y");
-                    exPsi.ArgumentList.Add("-o" + outSub);
-                    exPsi.ArgumentList.Add(installerPath);
-                    exPsi.ArgumentList.Add(pick.Path);
-
-                    using var ep = Process.Start(exPsi);
-                    if (ep == null) continue;
-                    _ = ep.StandardOutput.ReadToEndAsync();
-                    _ = ep.StandardError.ReadToEndAsync();
-                    if (!ep.WaitForExit(30000)) { try { ep.Kill(true); } catch { } continue; }
+                    if (Run(sevenZip, limit ?? TimeSpan.FromSeconds(30), "e", "-y", "-o" + outSub, "--", installerPath, pick.Path) == null) continue;
                     var file = Directory.GetFiles(outSub, "*.exe", SearchOption.TopDirectoryOnly).FirstOrDefault();
                     if (file != null) extracted.Add(file);
                 }
             }
             catch { }
             return extracted;
+        }
+
+        /// <summary>
+        /// Runs 7-Zip without a window and returns what it wrote, or null when it did not end in time. An encrypted archive
+        /// makes it ask for the password: its input is closed, so the question ends at once, and the limit counts from the
+        /// start (reading the output to its end first would wait for as long as the program does).
+        /// </summary>
+        private static string Run(string exe, TimeSpan limit, params string[] args)
+        {
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            using var p = Process.Start(psi);
+            if (p == null) return null;
+            p.StandardInput.Close();
+            var output = p.StandardOutput.ReadToEndAsync();
+            _ = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit((int)limit.TotalMilliseconds) || !output.Wait(limit))
+            {
+                try { p.Kill(true); } catch { }
+                return null;
+            }
+            return output.Result;
         }
     }
 }

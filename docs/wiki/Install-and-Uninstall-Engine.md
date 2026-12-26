@@ -43,6 +43,32 @@ flowchart TD
 
 ---
 
+## New in 3.2.0
+
+### 1. The Result of the Installer Is the Result of the Package
+PSAppDeployToolkit gives the package the exit code of the last program it started, so an action could hide what the installer answered. Each ready-made action now puts back the code it found, unless the action itself needs a restart:
+
+| On the device | Before | Since 3.2.0 |
+| --- | --- | --- |
+| The installer asks for a restart (`3010`) and a later action starts another program | The restart was lost | `3010` |
+| A dependency is already installed and answers `1638` | The package ended with `1638`, a failure in Intune | The code of the application |
+| A dependency installed **before** the application needs a restart | The code of the installer covered it | `3010`, after the installation |
+| Windows Installer stays busy for more than 10 minutes, and the package installs an MSI | `60001`, a failure in Intune | `1618`: Intune tries again in 5 minutes |
+| The uninstallation removes more than one copy, and the first one asks for a restart | The code of the last one covered it | `3010` |
+| The uninstaller of an `.exe` asks for a restart | The restart was lost | `3010` |
+| The removal of the **old version**, during an installation, asks for a restart | The code of the installer covered it | The same, and the log says it: the files were of the old version, and the installer of the new one knows whether the device needs a restart |
+| The code of a *PowerShell script* action uses `return`, or `break` outside a loop | The next actions and the package mark did not run, and Intune reported the application as not detected | Only that script ends |
+
+### 2. One Order of Versions, and Names That Change With the Version
+*Keep a newer version*, *Remove older versions* and the wait after the removal compare versions with the same rules as the detection and the publication. An installed `1.2.3 (64-bit)` or `5.0 (Build 1234)` is no longer older than the package that put it there: the rules are in [chapter 5](Detection-Rules-and-Package-Mark.md). The name of the application accepts `[0-9]` for a digit, besides `*` and `?`, for vendors that glue the version to the name ([chapter 2](Catalog-and-Installer-Analysis.md)).
+
+### 3. A Package That Only Updates (`UpdateOnly`)
+The requirement rule of the package finds the installed versions with what the removal uses: the names, the product code, the upgrade family of the MSI and, when *Copies installed for one user only* are removed, the copies of whoever is signed in. See [chapter 5](Detection-Rules-and-Package-Mark.md).
+
+The old version is removed before the new one is installed, so an installer that fails in between leaves the device without the application, and the rule would then answer *Not applicable* for good. The package writes a note when it starts (one value under `SOFTWARE\J365\IntunePSApp\PendingUpdates`) and removes it when the new version is in, or when it stops with a version still installed: while the note is there, Intune goes on trying.
+
+---
+
 ## New in 3.1.0
 
 ### 1. Copies Installed for One User (`PerUserCopies`)

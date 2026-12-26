@@ -26,6 +26,7 @@
       <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" Click="Save_Click">
         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE74E;" Style="{StaticResource Icon}" Foreground="White" Margin="0,0,8,0"/><TextBlock Text="{l:T Settings_Save}"/></StackPanel>
       </Button>
+      <TextBlock x:Name="UnsavedHint" DockPanel.Dock="Right" Text="{l:T Settings_Unsaved}" FontSize="12.5" Foreground="{DynamicResource Warning}" VerticalAlignment="Center" Margin="16,0" Visibility="Collapsed"/>
       <StackPanel>
         <TextBlock Text="{l:T Settings_Title}" Style="{StaticResource PageTitle}"/>
         <TextBlock Text="{l:T Settings_Subtitle}" Style="{StaticResource MutedText}" FontSize="13.5" Margin="0,4,0,0"/>

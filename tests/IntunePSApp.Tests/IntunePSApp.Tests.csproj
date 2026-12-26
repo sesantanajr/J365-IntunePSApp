@@ -14,13 +14,18 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\IntunePSApp\IntunePSApp.csproj" />
+  </ItemGroup>
+
+  <!-- One file of the database builder: the tool itself cannot be referenced, it compiles a file of the application too. -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\CatalogBuilder\SourceDownload.cs" Link="SourceDownload.cs" />
   </ItemGroup>
 
 </Project>

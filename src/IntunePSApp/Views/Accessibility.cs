@@ -7,72 +7,18 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 
 namespace J365.IntunePSApp.Views
 {
-    /// <summary>
-    /// Names for screen readers. WPF names a button after its content only when that content is plain text: with an icon
-    /// beside the text it has no name at all. <see cref="AutoNameProperty"/> (set by the shared styles) builds the name
-    /// from the visible texts of the content, without the icons, and from the tooltip when there is only an icon. A name
-    /// given in AutomationProperties.Name always wins.
-    /// </summary>
+    /// <summary>What the keyboard and the screen readers need besides the names, which AccessibleNames gives.</summary>
     public static class A11y
     {
-        public static readonly DependencyProperty AutoNameProperty = DependencyProperty.RegisterAttached("AutoName", typeof(bool), typeof(A11y),
-            new PropertyMetadata(false, OnAutoNameChanged));
-        public static bool GetAutoName(DependencyObject o) => (bool)o.GetValue(AutoNameProperty);
-        public static void SetAutoName(DependencyObject o, bool value) => o.SetValue(AutoNameProperty, value);
-
-        /// <summary>What a button repeated on every row acts on ("Remove: Wait"): without it all the rows sound the same.</summary>
+        /// <summary>What a repeated button acts on ("Delete, Contoso App 1.0"), where AccessibleNames cannot tell: it says it after the name.</summary>
         public static readonly DependencyProperty ContextProperty = DependencyProperty.RegisterAttached("Context", typeof(string), typeof(A11y), new PropertyMetadata(null));
         public static string GetContext(DependencyObject o) => (string)o.GetValue(ContextProperty);
         public static void SetContext(DependencyObject o, string value) => o.SetValue(ContextProperty, value);
-
-        // Follows Content, which changes after loading ("Copied" for a moment, the theme icon).
-        private static readonly DependencyProperty WatchedContentProperty = DependencyProperty.RegisterAttached("WatchedContent", typeof(object), typeof(A11y),
-            new PropertyMetadata(null, (o, e) => { if (o is FrameworkElement { IsLoaded: true } f) Build(f); }));
-        private static readonly DependencyProperty OwnsNameProperty = DependencyProperty.RegisterAttached("OwnsName", typeof(bool), typeof(A11y), new PropertyMetadata(false));
-
-        private static void OnAutoNameChanged(DependencyObject o, DependencyPropertyChangedEventArgs e)
-        {
-            if (o is not ContentControl control) return;
-            control.Loaded -= OnLoaded;
-            if (!(bool)e.NewValue) return;
-            control.Loaded += OnLoaded;
-            BindingOperations.SetBinding(control, WatchedContentProperty, new Binding(nameof(ContentControl.Content)) { Source = control });
-            if (control.IsLoaded) Build(control);
-        }
-
-        private static void OnLoaded(object sender, RoutedEventArgs e) => Build((FrameworkElement)sender);
-
-        private static void Build(FrameworkElement element)
-        {
-            bool owns = (bool)element.GetValue(OwnsNameProperty);
-            if (!owns && DependencyPropertyHelper.GetValueSource(element, AutomationProperties.NameProperty).BaseValueSource != BaseValueSource.Default) return;
-            var name = new MultiBinding { Converter = NameConverter.Instance, Mode = BindingMode.OneWay };
-            name.Bindings.Add(new Binding { Path = new PropertyPath(ContextProperty), Source = element });
-            name.Bindings.Add(new Binding(nameof(FrameworkElement.ToolTip)) { Source = element });
-            name.Bindings.Add(new Binding(nameof(ContentControl.Content)) { Source = element });
-            if ((element as ContentControl)?.Content is DependencyObject content)
-                foreach (var text in Texts(content))
-                {
-                    name.Bindings.Add(new Binding(nameof(TextBlock.Text)) { Source = text, Mode = BindingMode.OneWay });
-                    name.Bindings.Add(new Binding(nameof(UIElement.IsVisible)) { Source = text, Mode = BindingMode.OneWay });
-                }
-            element.SetValue(OwnsNameProperty, true);
-            BindingOperations.SetBinding(element, AutomationProperties.NameProperty, name);
-        }
-
-        private static IEnumerable<TextBlock> Texts(DependencyObject content)
-        {
-            if (content is TextBlock text) return new[] { text };
-            // A control inside the content has a name of its own.
-            if (content is Control) return Enumerable.Empty<TextBlock>();
-            return LogicalTreeHelper.GetChildren(content).OfType<DependencyObject>().SelectMany(Texts);
-        }
 
         /// <summary>The text without the glyphs of the icon font (private use area), which a screen reader cannot read.</summary>
         public static string WithoutGlyphs(string text)
@@ -96,24 +42,6 @@ namespace J365.IntunePSApp.Views
                 all.Append(text);
             }
             return all.ToString();
-        }
-
-        private sealed class NameConverter : IMultiValueConverter
-        {
-            public static readonly NameConverter Instance = new NameConverter();
-
-            public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
-            {
-                string context = WithoutGlyphs(values[0] as string);
-                var texts = new List<string> { values[2] as string };
-                for (int i = 3; i + 1 < values.Length; i += 2)
-                    if (values[i + 1] is true) texts.Add(values[i] as string);
-                string name = Join(texts.ToArray());
-                if (name.Length == 0) name = WithoutGlyphs(values[1] as string);
-                return context.Length == 0 ? name : name.Length == 0 ? context : name + ": " + context;
-            }
-
-            public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
         }
 
         /// <summary>Focuses the first control inside a part of a page. False when nothing there can take the focus.</summary>

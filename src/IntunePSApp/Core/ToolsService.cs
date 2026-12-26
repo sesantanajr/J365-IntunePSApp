@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -158,12 +159,17 @@ namespace J365.IntunePSApp.Core
 
         private const string LatestPsadtPage = "https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/latest";
 
-        /// <summary>".../releases/tag/4.1.8" -> ("4.1.8", ".../releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip"); null for anything but 4.x.</summary>
+        /// <summary>
+        /// ".../releases/tag/4.1.8" -> ("4.1.8", ".../releases/download/4.1.8/PSAppDeployToolkit_Template_v4.zip"); a .7z from
+        /// 4.2 on, as the releases publish it; null for anything but 4.x.
+        /// </summary>
         internal static (string Version, string Url)? PsadtReleaseFromUrl(string url)
         {
             var m = Regex.Match(url ?? "", @"/PSAppDeployToolkit/releases/tag/(?<tag>v?(?<v>4\.\d+(\.\d+){0,2}))/?(\?.*)?$", RegexOptions.IgnoreCase);
             if (!m.Success) return null;
-            return (m.Groups["v"].Value, $"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{m.Groups["tag"].Value}/PSAppDeployToolkit_Template_v4.zip");
+            string v = m.Groups["v"].Value;
+            string ext = VersionUtil.Compare(v, "4.2") < 0 ? "zip" : "7z";
+            return (v, $"https://github.com/PSAppDeployToolkit/PSAppDeployToolkit/releases/download/{m.Groups["tag"].Value}/PSAppDeployToolkit_Template_v4.{ext}");
         }
 
         /// <summary>The newest stable 4.x release with a v4 template (.zip or .7z, not ZeroConfig) in the JSON of the releases API, or null.</summary>
@@ -349,7 +355,6 @@ namespace J365.IntunePSApp.Core
         }
     }
 
-    /// <summary>Checks the syntax of generated scripts with the Windows PowerShell 5.1 parser (the engine that runs the package).</summary>
     /// <summary>
     /// Windows App Control (WDAC) policies with script rules - Smart App Control among them - run unsigned scripts in
     /// Constrained Language Mode: the .NET calls of the detection script, of the local tests and of the publishing script
@@ -390,49 +395,194 @@ namespace J365.IntunePSApp.Core
         }
     }
 
+    /// <summary>Checks the syntax of generated scripts with the Windows PowerShell 5.1 parser (the engine that runs the package).</summary>
     public static class PowerShellValidator
     {
         /// <summary>Instant feedback while typing: unbalanced braces. Returns null when nothing looks wrong.</summary>
         public static string QuickCheck(string code)
         {
-            if (string.IsNullOrWhiteSpace(code)) return null;
-            int depth = 0, n = code.Length;
+            int depth = 0;
+            // Null: a here-string or a comment that does not end yet, which the real parser reports when the package is generated.
+            foreach (char c in CodeOnly(code) ?? "")
+            {
+                if (c == '{') depth++;
+                else if (c == '}' && --depth < 0) return T("Val_BraceUnopened");
+            }
+            return depth != 0 ? T("Val_BraceUnbalanced") : null;
+        }
+
+        /// <summary>True when the code runs "exit" (not a word in a text, a comment, a name such as Exit-PSSession or a key of a table).</summary>
+        public static bool HasExit(string code)
+            => Regex.IsMatch(CodeOnly(code) ?? "", @"(?:^|[;{}(|&\n])\s*exit(?![\w-])(?!\s*=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// The code without its comments: the texts and the number of each line stay as they are. Null when a comment or a
+        /// here-string does not end.
+        /// </summary>
+        internal static string WithoutComments(string code) => Read(code, keepTexts: true);
+
+        /// <summary>The code without the text of its strings and comments: braces and words there are text (-replace '\{', '' is valid). Null when one of them does not end.</summary>
+        private static string CodeOnly(string code) => Read(code, keepTexts: false);
+
+        // What another statement follows, on the same line.
+        private static readonly Regex Jump = new(@"\G(return|throw|exit|break|continue)(?=[\s;)}(]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex Number = new(@"\G(0x[0-9a-f]+|\d[\d.]*(e[+-]?\d+)?)[dl]?([kmgtp]b)?(?![\w:\\/])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        private static string Read(string code, bool keepTexts)
+        {
+            if (string.IsNullOrWhiteSpace(code)) return "";
+            int n = code.Length;
+            var kept = new StringBuilder(n);
+            // "#" and "<#" begin a comment anywhere in an expression ($list[0]#note), and only where a word begins in a command,
+            // whose words are texts: a#b, $a#b, a<#b and `# are words. The first word of a statement tells one from the other.
+            bool wordBegins = true, statementBegins = true, command = false;
+            bool table = false, keyBegins = false; // inside @{ }, where the first word is the name of a key
+            int word = 0;
+            var around = new Stack<(bool Command, bool Table)>();
             for (int i = 0; i < n; i++)
             {
                 char c = code[i];
                 char next = i + 1 < n ? code[i + 1] : '\0';
-                // Braces inside strings and comments are text, not code: -replace '\{', '' is valid PowerShell.
-                if (c == '@' && (next == '\'' || next == '"'))
+                if (wordBegins) word = i;
+                if (statementBegins && !char.IsWhiteSpace(c) && c is not (';' or '`' or '#') && !(c == '<' && next == '#'))
                 {
-                    int end = code.IndexOf("\n" + next + "@", i + 2, StringComparison.Ordinal);
-                    if (end < 0) return null; // unfinished here-string: the real parser reports it when the package is generated
-                    i = end + 2;
-                }
-                else if (c == '\'')
-                {
-                    for (i++; i < n; i++)
+                    var jump = Jump.Match(code, i);
+                    if (jump.Success)
                     {
-                        if (code[i] != '\'') continue;
-                        if (i + 1 < n && code[i + 1] == '\'') { i++; continue; } // '' is an escaped quote
-                        break;
+                        kept.Append(jump.Value);
+                        i += jump.Length - 1;
+                        wordBegins = false;
+                        continue;
                     }
+                    statementBegins = false;
+                    command = !keyBegins && (char.IsLetter(c) || "_&\\/~%?*".Contains(c) || (c == '.' && !char.IsDigit(next)) || (char.IsDigit(c) && !Number.IsMatch(code, i)));
                 }
-                else if (c == '"')
+                // $a.b and $a[0] are expressions in a command too: what comes after them is another word.
+                bool commentBegins = wordBegins || !command || (code[word] == '$' && code.AsSpan(word, i - word).IndexOfAny('.', '[') > 0);
+                bool hereString = c == '@' && (IsSingleQuote(next) || IsDoubleQuote(next));
+                if (hereString || IsSingleQuote(c) || IsDoubleQuote(c))
                 {
-                    for (i++; i < n && code[i] != '"'; i++) if (code[i] == '`') i++;
+                    int end = hereString ? EndOfHereString(code, i) : EndOfText(code, i);
+                    if (end < 0) return null;
+                    if (keepTexts) kept.Append(code, i, Math.Min(end + 1, n) - i);
+                    else kept.Append('"');
+                    i = end; // a text where a word begins is the whole word: what follows it begins another
                 }
-                else if (c == '<' && next == '#')
+                else if (c == '<' && next == '#' && commentBegins)
                 {
                     int end = code.IndexOf("#>", i + 2, StringComparison.Ordinal);
                     if (end < 0) return null;
+                    kept.Append(' ');
+                    if (keepTexts) kept.Append('\n', code.AsSpan(i, end - i).Count('\n'));
                     i = end + 1;
                 }
-                else if (c == '#') { while (i < n && code[i] != '\n') i++; }
-                else if (c == '`') i++;
-                else if (c == '{') depth++;
-                else if (c == '}') { if (--depth < 0) return T("Val_BraceUnopened"); }
+                else if (c == '#' && commentBegins)
+                {
+                    while (i + 1 < n && code[i + 1] != '\n') i++;
+                }
+                else if (c == '`')
+                {
+                    // At the end of a line, the statement goes on in the next one.
+                    int length = Math.Min(next == '\r' && i + 2 < n && code[i + 2] == '\n' ? 3 : 2, n - i);
+                    if (keepTexts) kept.Append(code, i, length);
+                    else kept.Append(' ');
+                    i += length - 1;
+                    wordBegins = next is '\r' or '\n';
+                }
+                else if (c == '$' && next == '{')
+                {
+                    int end = EndOfName(code, i);
+                    if (keepTexts) kept.Append(code, i, Math.Min(end + 1, n) - i);
+                    else kept.Append("$_");
+                    i = end;
+                    wordBegins = true;
+                }
+                else
+                {
+                    kept.Append(c);
+                    wordBegins = char.IsWhiteSpace(c) || ";(){}|,&".Contains(c);
+                    if (c is '(' or '{')
+                    {
+                        around.Push((command, table));
+                        table = c == '{' && i > 0 && code[i - 1] == '@';
+                        (statementBegins, keyBegins, command) = (true, table, false);
+                    }
+                    else if (c is ')' or '}')
+                    {
+                        if (around.Count > 0) (command, table) = around.Pop();
+                        statementBegins = false;
+                    }
+                    else if (c is ';' or '\n') (statementBegins, keyBegins) = (true, table);
+                    else if (c == '|' || (c == '=' && !command)) (statementBegins, keyBegins) = (true, false);
+                }
             }
-            return depth != 0 ? T("Val_BraceUnbalanced") : null;
+            return kept.ToString();
+        }
+
+        // Windows PowerShell takes the quotes of a word processor for the ones of the keyboard.
+        private static bool IsSingleQuote(char c) => c is '\'' or '\u2018' or '\u2019' or '\u201A' or '\u201B';
+        private static bool IsDoubleQuote(char c) => c is '"' or '\u201C' or '\u201D' or '\u201E';
+
+        /// <summary>The last character of the here-string that begins at <paramref name="start"/> (@' or @"), or -1.</summary>
+        private static int EndOfHereString(string code, int start)
+        {
+            bool single = IsSingleQuote(code[start + 1]);
+            for (int i = start + 2; i + 2 < code.Length; i++)
+            {
+                if (code[i] == '\n' && code[i + 2] == '@' && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) return i + 2;
+                if (!single) i = EndOfPart(code, i);
+            }
+            return -1;
+        }
+
+        /// <summary>The closing quote of the text that begins at <paramref name="start"/>, or the length of the code when it does not end.</summary>
+        private static int EndOfText(string code, int start)
+        {
+            int n = code.Length;
+            bool single = IsSingleQuote(code[start]);
+            for (int i = start + 1; i < n; i++)
+            {
+                char c = code[i];
+                if (single ? IsSingleQuote(c) : IsDoubleQuote(c))
+                {
+                    // Twice in a row, the quote is part of the text.
+                    if (i + 1 < n && (single ? IsSingleQuote(code[i + 1]) : IsDoubleQuote(code[i + 1]))) { i++; continue; }
+                    return i;
+                }
+                if (!single) i = EndOfPart(code, i);
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// The last character of what begins at <paramref name="i"/> inside a text with double quotes: an escaped character,
+        /// a ${name} or a $( ), which PowerShell ends where its parentheses are balanced, whatever quotes and comments it has.
+        /// Any other character is on its own.
+        /// </summary>
+        private static int EndOfPart(string code, int i)
+        {
+            if (code[i] == '`') return i + 1;
+            if (code[i] != '$' || i + 1 >= code.Length) return i;
+            if (code[i + 1] == '{') return EndOfName(code, i);
+            if (code[i + 1] != '(') return i;
+            int depth = 0;
+            for (i++; i < code.Length; i++)
+            {
+                if (code[i] == '(') depth++;
+                else if (code[i] == ')' && --depth == 0) break;
+            }
+            return i;
+        }
+
+        /// <summary>The brace that closes the ${name} at <paramref name="start"/>, or the length of the code when nothing closes it.</summary>
+        private static int EndOfName(string code, int start)
+        {
+            for (int i = start + 2; i < code.Length; i++)
+            {
+                if (code[i] == '`') i++;
+                else if (code[i] == '}') return i;
+            }
+            return code.Length;
         }
 
         /// <summary>Parses the file without running it. Returns one "line: message" entry per syntax error.</summary>

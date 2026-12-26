@@ -8,8 +8,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using J365.IntunePSApp.Core;
 using J365.IntunePSApp.Localization;
 using Microsoft.Win32;
@@ -33,6 +33,7 @@ namespace J365.IntunePSApp.Views
         private CancellationTokenSource _cts;
         private AppDeployment _status;
         private InstallOutcome? _outcomeFilter;
+        private readonly Dictionary<InstallOutcome, Button> _tiles = new Dictionary<InstallOutcome, Button>();
         private string _searchQuery = "";
 
         public AppStatusWindow(string appId, string title, string tenant = null, AppDeployment sample = null)
@@ -79,7 +80,8 @@ namespace J365.IntunePSApp.Views
             _deviceHost = new StackPanel();
             dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _body, Margin = new Thickness(0, 12, 0, 0), Padding = new Thickness(0, 0, 6, 0) });
             Content = dock;
-            Closed += (s, e) => { _cts?.Cancel(); _cts?.Dispose(); _cts = null; };
+            _typing.Tick += (s, e) => RenderDevices();
+            Closed += (s, e) => { _typing.Stop(); _cts?.Cancel(); _cts?.Dispose(); _cts = null; };
 
             if (sample != null)
             {
@@ -94,7 +96,7 @@ namespace J365.IntunePSApp.Views
         {
             if (result == null || !IntunePublisher.IsGuid(result.AppId)) return;
             if (IntuneConnection.NeedsSetup && !ConnectWindow.Run(owner)) return;
-            new AppStatusWindow(result.AppId, title, result.TenantId) { Owner = owner }.ShowDialog();
+            new AppStatusWindow(result.AppId, title, IntuneConnection.IsHere(result) == true ? null : result.TenantId) { Owner = owner }.ShowDialog();
         }
 
         private async Task LoadAsync()
@@ -216,7 +218,8 @@ namespace J365.IntunePSApp.Views
                 {
                     _searchQuery = searchBox.Text ?? "";
                     searchHint.Visibility = string.IsNullOrEmpty(_searchQuery) ? Visibility.Visible : Visibility.Collapsed;
-                    RenderDevices();
+                    _typing.Stop();
+                    _typing.Start();
                 };
                 searchWrap.Children.Add(searchBox);
                 searchWrap.Children.Add(searchIcon);
@@ -231,8 +234,12 @@ namespace J365.IntunePSApp.Views
             }
         }
 
+        /// <summary>The list is drawn when the typing stops: with thousands of devices, drawing it for every letter held the keyboard back.</summary>
+        private readonly DispatcherTimer _typing = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+
         private void RenderDevices()
         {
+            _typing.Stop();
             _deviceHost.Children.Clear();
             if (_status == null || _status.Devices.Count == 0) return;
             IEnumerable<DeviceInstallStatus> filtered = Ordered(_status.Devices);
@@ -277,7 +284,7 @@ namespace J365.IntunePSApp.Views
             return devices.OrderBy(x => Rank(x.Outcome)).ThenByDescending(x => x.Changed ?? DateTime.MinValue).ThenBy(x => x.Device, StringComparer.CurrentCultureIgnoreCase);
         }
 
-        private Border Tile(InstallOutcome outcome, string soft, string strong)
+        private UIElement Tile(InstallOutcome outcome, string soft, string strong)
         {
             bool active = _outcomeFilter == outcome;
             var panel = new StackPanel();
@@ -288,21 +295,23 @@ namespace J365.IntunePSApp.Views
             var tile = new Border
             {
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 8, 8),
-                BorderThickness = new Thickness(active ? 2 : 1), Child = panel,
-                Cursor = _status.Devices.Count > 0 ? Cursors.Hand : Cursors.Arrow,
-                ToolTip = _status.Devices.Count > 0 ? T("AppStatus_FilterTip", OutcomeLabel(outcome)) : null
+                BorderThickness = new Thickness(active ? 2 : 1), Child = panel
             };
             tile.SetResourceReference(Border.BackgroundProperty, soft);
             tile.SetResourceReference(Border.BorderBrushProperty, active ? strong : "Line");
-            if (_status.Devices.Count > 0)
+            if (_status.Devices.Count == 0) return tile;
+            // The margin outside the button: its focus rectangle goes around the tile.
+            var button = new Button { Style = S("BareButton"), Content = tile, Margin = tile.Margin, ToolTip = T("AppStatus_FilterTip", OutcomeLabel(outcome)) };
+            tile.Margin = new Thickness(0);
+            button.Click += (s, e) =>
             {
-                tile.MouseLeftButtonUp += (s, e) =>
-                {
-                    _outcomeFilter = _outcomeFilter == outcome ? null : outcome;
-                    Render();
-                };
-            }
-            return tile;
+                bool keyboard = button.IsKeyboardFocused;
+                _outcomeFilter = _outcomeFilter == outcome ? null : outcome;
+                Render();
+                // Everything was drawn again: the keyboard stays on the tile that was pressed.
+                if (keyboard) _tiles[outcome].Focus();
+            };
+            return _tiles[outcome] = button;
         }
 
         public static string OutcomeLabel(InstallOutcome outcome) => outcome switch
@@ -422,7 +431,7 @@ namespace J365.IntunePSApp.Views
             if (dlg.ShowDialog(this) != true) return;
             try
             {
-                File.WriteAllText(dlg.FileName, IntuneAppStatus.FormatCsv(_status, OutcomeLabel), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                File.WriteAllText(dlg.FileName, IntuneAppStatus.FormatCsv(_status, OutcomeLabel, TextFiles.ListSeparator), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
                 Ui.FlashButtonText(_exportCsv, T("Common_Saved"));
             }
             catch (Exception ex) { Ui.Error(ex.Message); }

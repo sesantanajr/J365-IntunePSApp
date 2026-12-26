@@ -83,7 +83,7 @@ namespace J365.IntunePSApp.Core
             Log.Step(T("Log_CatalogDownloading"));
             await Http.DownloadAsync(url, tmp, progress, ct);
             await Task.Run(() => LoadFile(tmp), ct); // validates before replacing the local copy
-            File.Move(tmp, CachePath, true);
+            FileSwap.Replace(tmp, CachePath);        // another window may be reading it
             MarkChecked();
             Log.Ok(T("Log_CatalogUpdated", Apps.Count));
             Changed?.Invoke();
@@ -299,7 +299,7 @@ namespace J365.IntunePSApp.Core
         public List<string> OthersMatching(string pattern, string catalogId, int max = 5)
         {
             var found = new List<string>();
-            if (!IsLoaded || string.IsNullOrWhiteSpace(pattern) || Regex.Replace(pattern, @"[\*\?\s]", "").Length < 2) return found;
+            if (!IsLoaded || string.IsNullOrWhiteSpace(pattern) || Names.PatternLetters(pattern) < 2) return found;
             var rx = InstallerAnalyzer.WildcardToRegex(pattern.Trim());
             string family = string.IsNullOrEmpty(catalogId) ? null : catalogId + ".";
             foreach (var a in Apps)
@@ -331,9 +331,10 @@ namespace J365.IntunePSApp.Core
         /// <summary>
         /// Best installer for Intune: preferred architecture, machine scope, MSI when available, preferred language.
         /// <paramref name="downloadable"/>: only installers whose link gives the file (false to recognise a file someone
-        /// downloaded by hand, when the link of the database is gone).
+        /// downloaded by hand, when the link of the database is gone). <paramref name="forUser"/>: for a package that installs
+        /// for the signed-in user.
         /// </summary>
-        public static CatalogInstaller PickInstaller(CatalogApp app, string prefArch = "x64", string prefLocale = null, bool? preferMsi = null, bool downloadable = true)
+        public static CatalogInstaller PickInstaller(CatalogApp app, string prefArch = "x64", string prefLocale = null, bool? preferMsi = null, bool downloadable = true, bool forUser = false)
         {
             prefArch = string.IsNullOrEmpty(prefArch) ? "x64" : prefArch;
             bool armTarget = prefArch.StartsWith("arm", StringComparison.OrdinalIgnoreCase);
@@ -347,7 +348,7 @@ namespace J365.IntunePSApp.Core
                 : i.Arch == "neutral" || string.IsNullOrEmpty(i.Arch) ? 1
                 : armTarget && string.Equals(i.Arch, "x64", StringComparison.OrdinalIgnoreCase) ? 2
                 : i.Arch == "x86" ? 3 : 4;
-            int ScopeRank(CatalogInstaller i) => i.Scope == "machine" ? 0 : string.IsNullOrEmpty(i.Scope) ? 1 : 2;
+            int ScopeRank(CatalogInstaller i) => i.Scope == (forUser ? "user" : "machine") ? 0 : string.IsNullOrEmpty(i.Scope) ? 1 : 2;
             int LocRank(CatalogInstaller i) => string.Equals(i.Locale, prefLocale, StringComparison.OrdinalIgnoreCase) ? 0 : (i.Locale ?? "").StartsWith(lang, StringComparison.OrdinalIgnoreCase) ? 1 : string.IsNullOrEmpty(i.Locale) ? 2 : string.Equals(i.Locale, "en-US", StringComparison.OrdinalIgnoreCase) ? 3 : 4;
             int TypeRank(CatalogInstaller i) => preferMsi == false ? (i.IsMsi ? 1 : 0) : (i.IsMsi ? 0 : 1);
             int SwitchRank(CatalogInstaller i) => i.IsMsi || !string.IsNullOrEmpty(SilentArgsFor(i)) ? 0 : 1;
@@ -522,7 +523,7 @@ namespace J365.IntunePSApp.Core
                     info.Notes.Add(T("Analysis_ExeMsiCode", info.ProductCode));
                 }
             }
-            info.UninstallPattern = Names.NamePattern(arpName ?? (string.IsNullOrEmpty(info.MsiProductName) ? app.Name : info.MsiProductName));
+            info.UninstallPattern = Names.NamePattern(arpName ?? (string.IsNullOrEmpty(info.MsiProductName) ? app.Name : info.MsiProductName), app.Version, arpOfMatch, info.AppVersion);
             info.DetectionVersion = arpVersion ?? info.AppVersion;
 
             var x = app.Extra;

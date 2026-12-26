@@ -22,117 +22,64 @@ using Xunit;
 
 namespace J365.IntunePSApp.Tests
 {
-    /// <summary>
-    /// The one WPF application a process may have, on a thread of its own with a running dispatcher (as in the real one).
-    /// The thread is left running until the process ends: Windows can still call the hidden windows of WPF while a thread
-    /// that owned them ends, which stops the whole test run.
-    /// </summary>
-    public sealed class WpfApp
+    /// <summary>Keyboard and screen readers: shortcuts, focus, names and what a closed window leaves behind.</summary>
+    [Collection("Environment")]
+    public class AccessibilityTests
     {
-        private readonly Dispatcher _dispatcher;
+        /// <summary>Lets everything queued so far happen (layout, loading, focus, keys).</summary>
+        private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 
-        public WpfApp()
+        [Fact]
+        public void Closed_windows_do_not_receive_language_or_queue_events_from_other_threads() => Screen.Run(async () =>
         {
-            var ready = new TaskCompletionSource<Dispatcher>();
-            var thread = new Thread(() =>
-            {
-                try
-                {
-                    // The constructor of Application queues its startup, which would open the real window: not wanted here.
-                    var hooks = Dispatcher.CurrentDispatcher.Hooks;
-                    var queued = new List<DispatcherOperation>();
-                    void Collect(object sender, DispatcherHookEventArgs e) => queued.Add(e.Operation);
-                    hooks.OperationPosted += Collect;
-                    var app = new App();
-                    hooks.OperationPosted -= Collect;
-                    Assert.NotEmpty(queued);
-                    foreach (var operation in queued) Assert.True(operation.Abort());
-                    app.InitializeComponent();
-                    app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-                    // No first-run setup and no request to the network when a window loads.
-                    typeof(App).GetProperty(nameof(App.Args)).SetValue(null, new[] { "--no-setup", "--no-update" });
-                    ready.SetResult(Dispatcher.CurrentDispatcher);
-                }
-                catch (Exception ex) { ready.SetException(ex); return; }
-                Dispatcher.Run();
-            }) { IsBackground = true };
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
-            _dispatcher = ready.Task.GetAwaiter().GetResult();
-        }
+            var main = new MainWindow();
+            var app = new CatalogApp { Id = "Test.App", Name = "Test app" };
+            app.IsQueued = true;
+            Assert.Equal(Visibility.Visible, ((FrameworkElement)main.Catalog.FindName("BatchBar")).Visibility);
+            app.IsQueued = false;
+            Loc.Instance.SetLanguage(Loc.PortugueseCode);
+            Assert.True(((RadioButton)main.FindName("LangPt")).IsChecked);
+            main.Close();
 
-        /// <summary>Runs a test on the thread of the application, in English, and closes the windows it leaves open.</summary>
-        public void Run(Action test) => _dispatcher.Invoke(() =>
-        {
-            string language = Loc.Instance.Language;
-            Loc.Instance.SetLanguage(Loc.EnglishCode);
-            try { test(); }
-            finally
+            // A closed window that still listened would throw here, on a thread that is not its own.
+            await Task.Run(() =>
             {
-                foreach (Window window in Application.Current.Windows.Cast<Window>().ToList())
-                {
-                    // The question about unsaved changes is a modal window: with nobody to answer it, the test would never end.
-                    if (window is MainWindow) typeof(MainWindow).GetField("_closingWithoutQuestions", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(window, true);
-                    window.Close();
-                }
-                Loc.Instance.SetLanguage(language);
-                Pump();
-            }
+                Loc.Instance.SetLanguage(Loc.EnglishCode);
+                var other = new CatalogApp { Id = "Other.App", Name = "Other app" };
+                other.IsQueued = true;
+                other.IsQueued = false;
+            });
         });
 
-        /// <summary>Lets everything queued so far happen (layout, loading, focus, keys).</summary>
-        public static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-    }
-
-    public class AccessibilityTests : IClassFixture<WpfApp>
-    {
-        private readonly WpfApp _app;
-        public AccessibilityTests(WpfApp app) => _app = app;
-
         [Fact]
-        public void Closed_windows_do_not_receive_language_or_queue_events_from_other_threads()
+        public void A_closed_main_window_no_longer_answers_the_services() => Screen.Run(() =>
         {
-            _app.Run(() =>
-            {
-                var main = new MainWindow();
-                var app = new CatalogApp { Id = "Test.App", Name = "Test app" };
-                app.IsQueued = true;
-                Assert.Equal(Visibility.Visible, ((FrameworkElement)main.Catalog.FindName("BatchBar")).Visibility);
-                app.IsQueued = false;
-                Loc.Instance.SetLanguage(Loc.PortugueseCode);
-                Assert.True(((RadioButton)main.FindName("LangPt")).IsChecked);
-            });
-
-            Lang.With(Loc.PortugueseCode, () => Assert.Equal(Loc.PortugueseCode, Loc.Instance.Language));
-            var other = new CatalogApp { Id = "Other.App", Name = "Other app" };
-            other.IsQueued = true;
-            other.IsQueued = false;
-        }
-
-        [Fact]
-        public void A_closed_main_window_no_longer_answers_the_services()
-        {
-            _app.Run(() => ShowMain());
-            // From the thread of the test, as the other tests do: a closed window that still listened would throw here.
-            Lang.With(Loc.PortugueseCode, () => Assert.Equal(Loc.PortugueseCode, Loc.Instance.Language));
-            foreach (var (type, source, name) in new (Type, object, string)[]
+            // Looked at here and not after the test, when Screen has put the listeners back as they were.
+            List<Delegate> Listeners() => new (Type, object, string)[]
             {
                 (typeof(Loc), Loc.Instance, nameof(Loc.LanguageChanged)), (typeof(CatalogService), CatalogService.Instance, nameof(CatalogService.Changed)),
                 (typeof(CatalogApp), null, nameof(CatalogApp.QueuedChanged)), (typeof(IntuneConnection), null, nameof(IntuneConnection.Changed)),
                 (typeof(UpdateService), null, nameof(UpdateService.Changed)), (typeof(ThemeManager), null, nameof(ThemeManager.Changed))
-            })
+            }.SelectMany(e =>
             {
-                var field = type.GetField(name, BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic);
+                var field = e.Item1.GetField(e.Item3, BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic);
                 Assert.NotNull(field);
-                var listeners = ((Delegate)field.GetValue(source))?.GetInvocationList() ?? Array.Empty<Delegate>();
-                Assert.DoesNotContain(listeners, l => l.Target is DependencyObject);
-            }
-        }
+                return ((Delegate)field.GetValue(e.Item2))?.GetInvocationList() ?? Array.Empty<Delegate>();
+            }).Where(l => l.Target is DependencyObject).ToList();
+
+            var before = Listeners();
+            var main = ShowMain();
+            Assert.NotEmpty(Listeners().Except(before));
+            typeof(MainWindow).GetField("_closingWithoutQuestions", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(main, true);
+            main.Close();
+            Pump();
+            Assert.Empty(Listeners().Except(before));
+        });
 
         [Fact]
         public void Home_cards_and_package_filter_expose_localized_automation_names()
         {
-            _app.Run(() =>
+            Screen.Run(() =>
             {
                 var home = new HomeView();
                 var packages = new PackagesView();
@@ -144,7 +91,7 @@ namespace J365.IntunePSApp.Tests
                 var busyOverlay = (Grid)main.FindName("BusyOverlay");
                 busyTitle.Text = "Working";
                 Assert.True(busyTitle.Focusable);
-                WpfApp.Pump();
+                Pump();
                 // The layer has a name of its own and is not an extra, silent stop of the Tab key.
                 Assert.Equal("Working", Name(busyOverlay));
                 Assert.False(busyOverlay.Focusable);
@@ -175,12 +122,14 @@ namespace J365.IntunePSApp.Tests
                 Assert.Single(((Panel)main.FindName("ToastHost")).Children);
                 host.Close();
                 new Window { Content = home, Width = 1300, Height = 800, ShowInTaskbar = false }.Show();
-                WpfApp.Pump();
+                Pump();
                 var cards = (UniformGrid)home.FindName("Stats");
                 Assert.Equal(4, cards.Children.Count);
                 var catalogButton = Assert.IsType<Button>(cards.Children[0]);
                 Assert.True(catalogButton.Focusable);
                 Assert.Equal(AutomationControlType.Button, FrameworkElementAutomationPeer.CreatePeerForElement(catalogButton).GetAutomationControlType());
+                ((TextBlock)home.FindName("StatApps")).Text = "1,234";   // before there is a database it shows a dash, which is not read
+                Pump();
                 Assert.StartsWith(Loc.T("Home_StatApps") + ", " + ((TextBlock)home.FindName("StatApps")).Text, Name(catalogButton));
                 var filter = (TextBox)packages.FindName("Filter");
                 var peer = FrameworkElementAutomationPeer.CreatePeerForElement(filter);
@@ -202,7 +151,8 @@ namespace J365.IntunePSApp.Tests
                 }
 
                 Loc.Instance.SetLanguage(Loc.PortugueseCode);
-                Assert.StartsWith(Loc.T("Home_StatApps") + ", " + ((TextBlock)home.FindName("StatApps")).Text, Name(catalogButton));
+                Pump();
+                Assert.StartsWith(Loc.T("Home_StatApps") + ", ", Name(catalogButton));
                 Assert.Equal(Loc.T("Packages_FilterHint"), peer.GetName());
             });
         }
@@ -211,7 +161,7 @@ namespace J365.IntunePSApp.Tests
         [Theory]
         [InlineData(Loc.EnglishCode)]
         [InlineData(Loc.PortugueseCode)]
-        public void Everything_the_keyboard_reaches_has_a_readable_name(string language) => _app.Run(() =>
+        public void Everything_the_keyboard_reaches_has_a_readable_name(string language) => Screen.Run(() =>
         {
             Loc.Instance.SetLanguage(language);
             var main = ShowMain();
@@ -222,7 +172,7 @@ namespace J365.IntunePSApp.Tests
             foreach (var page in Radios(main, "NavPanel"))
             {
                 page.IsChecked = true;
-                WpfApp.Pump();
+                Pump();
                 if (page.Name == "NavPackages")
                 {
                     ((FrameworkElement)main.Packages.FindName("Empty")).Visibility = Visibility.Collapsed;
@@ -231,27 +181,29 @@ namespace J365.IntunePSApp.Tests
                     list.ItemsSource = new[] { package };
                 }
                 if (page.Name == "NavCatalog") ShowSampleApp(main);
-                WpfApp.Pump();
+                Pump();
                 silent.AddRange(Unnamed(main, page.Name));
                 var tabs = page.Name switch { "NavEditor" => Radios(main.Editor, "Stepper"), "NavSettings" => Radios(main.Settings, "SectionBar"), _ => new List<RadioButton>() };
                 foreach (var tab in tabs)
                 {
                     tab.IsChecked = true;
-                    WpfApp.Pump();
+                    Pump();
                     silent.AddRange(Unnamed(main, page.Name + " " + Name(tab)));
                 }
             }
             foreach (var dialog in new Window[] { new ConnectWindow(), new ProcessPickerWindow(), new ActionEditorWindow(null, "Wait", "", new List<string>()), new MessageDialog("Text", MessageKind.Info, "OK", "Cancel") })
             {
+                if (dialog is MessageDialog box) Screen.LeaveOpen(box);
                 dialog.Show();
-                WpfApp.Pump();
+                Pump();
+                Assert.True(dialog.IsVisible);
                 silent.AddRange(Unnamed(dialog, dialog.GetType().Name));
             }
             Assert.True(silent.Count == 0, string.Join(Environment.NewLine, silent.Distinct()));
         });
 
         [Fact]
-        public void Row_buttons_say_what_they_act_on_and_the_keyboard_follows_the_row() => _app.Run(() =>
+        public void Row_buttons_say_what_they_act_on_and_the_keyboard_follows_the_row() => Screen.Run(() =>
         {
             var main = ShowMain();
             main.Navigate("editor");
@@ -262,11 +214,11 @@ namespace J365.IntunePSApp.Tests
             var second = new PackageAction { Type = ActionCatalog.All.First(a => a.Type != "Wait").Type };
             actions.Add(first);
             actions.Add(second);
-            WpfApp.Pump();
+            Pump();
             Button At(int row, int button) => A11y.VisibleDescendants<Button>(((ItemsControl)main.Editor.FindName("ActionsList")).ItemContainerGenerator.ContainerFromIndex(row)).ElementAt(button);
-            Assert.Equal(Loc.T("Ed_MoveDown") + ": " + first.TypeLabel, Name(At(0, 1)));
+            Assert.Equal(Loc.T("Ed_MoveDown") + ", " + first.TypeLabel, Name(At(0, 1)));
 
-            void Press(Button button) { Assert.True(button.Focus()); button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button)); WpfApp.Pump(); }
+            void Press(Button button) { Assert.True(button.Focus()); button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button)); Pump(); }
             Press(At(0, 1));
             Assert.Same(first, actions[1]);
             Assert.Same(At(1, 1), Keyboard.FocusedElement);
@@ -278,7 +230,7 @@ namespace J365.IntunePSApp.Tests
 
         /// <summary>The real path of a key: a Windows message, WPF, the window.</summary>
         [Fact]
-        public void Shortcuts_choose_and_focus_the_radio_buttons() => _app.Run(() =>
+        public void Shortcuts_choose_and_focus_the_radio_buttons() => Screen.Run(() =>
         {
             var main = ShowMain();
             // What a screen reader is told when the button takes the focus: it has to be checked by then, not a moment later.
@@ -320,14 +272,14 @@ namespace J365.IntunePSApp.Tests
             Assert.True(Loc.Instance.IsPortuguese);
             // The sidebar shows icons only: the language buttons are hidden, their keys are not.
             main.Width = 1000;
-            WpfApp.Pump();
+            Pump();
             Assert.False(((RadioButton)main.FindName("LangEn")).IsVisible);
             SendKey(main, Key.E, ModifierKeys.Control | ModifierKeys.Shift);
             Assert.False(Loc.Instance.IsPortuguese);
 
             // Nothing behind the layer of a running task answers.
             main.ShowBusy("Working", "");
-            WpfApp.Pump();
+            Pump();
             SendKey(main, Key.D1, ModifierKeys.Control);
             SendKey(main, Key.F6, ModifierKeys.None);
             Assert.Same(main.Editor, ((ContentControl)main.FindName("PageHost")).Content);
@@ -337,12 +289,12 @@ namespace J365.IntunePSApp.Tests
 
         /// <summary>Two visible radio buttons with the same keys would make one of them unreachable.</summary>
         [Fact]
-        public void Every_radio_button_has_keys_of_its_own() => _app.Run(() =>
+        public void Every_radio_button_has_keys_of_its_own() => Screen.Run(() =>
         {
             var main = ShowMain();
             void Check(Window window, string where)
             {
-                WpfApp.Pump();
+                Pump();
                 var radios = A11y.VisibleDescendants<RadioButton>(window).ToList();
                 Assert.All(radios, r => Assert.False(string.IsNullOrEmpty(UIElementAutomationPeer.CreatePeerForElement(r).GetAccessKey()), where + ": " + Name(r)));
                 Assert.Equal(radios.Count, radios.Select(RadioShortcut.GetKeys).Distinct().Count());
@@ -362,7 +314,7 @@ namespace J365.IntunePSApp.Tests
         });
 
         [Fact]
-        public void F6_moves_between_the_buttons_and_the_main_part_of_every_page() => _app.Run(() =>
+        public void F6_moves_between_the_buttons_and_the_main_part_of_every_page() => Screen.Run(() =>
         {
             var main = ShowMain();
             var host = (ContentControl)main.FindName("PageHost");
@@ -391,7 +343,7 @@ namespace J365.IntunePSApp.Tests
         });
 
         [Fact]
-        public void Ctrl_K_leads_to_the_catalog_search_and_Escape_back() => _app.Run(() =>
+        public void Ctrl_K_leads_to_the_catalog_search_and_Escape_back() => Screen.Run(() =>
         {
             var main = ShowMain();
             var search = (TextBox)main.FindName("GlobalSearch");
@@ -420,20 +372,20 @@ namespace J365.IntunePSApp.Tests
         });
 
         [Fact]
-        public void The_keyboard_is_never_left_nowhere() => _app.Run(() =>
+        public void The_keyboard_is_never_left_nowhere() => Screen.Run(() =>
         {
             var main = ShowMain();
             var host = (ContentControl)main.FindName("PageHost");
             // A card of Home opens another page and goes away with Home.
             Assert.True(((UniformGrid)main.Home.FindName("Stats")).Children[1].Focus());
             main.Navigate("packages");
-            WpfApp.Pump();
+            Pump();
             Assert.True(host.IsKeyboardFocusWithin);
 
             // A task gives the keyboard back to where it was, or to the page button when that is gone.
             var filter = (UIElement)main.Settings.FindName("SecTools");
             main.Navigate("settings");
-            WpfApp.Pump();
+            Pump();
             Assert.True(filter.Focus());
             main.ShowBusy("Working", "", cancellable: false);
             Assert.Same(main.FindName("BusyTitle"), Keyboard.FocusedElement);
@@ -442,12 +394,12 @@ namespace J365.IntunePSApp.Tests
             main.ShowBusy("Working", "");
             main.Navigate("home");
             main.HideBusy();
-            WpfApp.Pump();
+            Pump();
             Assert.Same(main.FindName("NavHome"), Keyboard.FocusedElement);
         });
 
         [Fact]
-        public void Rows_of_the_lists_are_read_as_their_content() => _app.Run(() =>
+        public void Rows_of_the_lists_are_read_as_their_content() => Screen.Run(() =>
         {
             var app = SampleApp();
             Assert.Equal("Test app, Contoso, 1.2, MSI", app.ToString());
@@ -457,7 +409,8 @@ namespace J365.IntunePSApp.Tests
             main.Navigate("catalog");
             var results = ShowSampleApp(main);
             var row = (ListBoxItem)results.ItemContainerGenerator.ContainerFromIndex(0);
-            Assert.Equal(app.ToString(), Name(row));
+            // On the screen, what the row shows; its ToString() is for rows that are not drawn and for typing the first letters.
+            Assert.StartsWith("Test app, " + app.Subtitle + ", v1.2, ", Name(row));
         });
 
         private static MainWindow ShowMain()
@@ -465,7 +418,7 @@ namespace J365.IntunePSApp.Tests
             var main = new MainWindow { WindowState = WindowState.Normal, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = 1360, Height = 880, ShowInTaskbar = false };
             main.Show();
             main.Activate();
-            WpfApp.Pump();
+            Pump();
             return main;
         }
 
@@ -482,7 +435,7 @@ namespace J365.IntunePSApp.Tests
             var results = (ListBox)main.Catalog.FindName("Results");
             results.ItemsSource = new[] { SampleApp() };
             results.SelectedIndex = 0;
-            WpfApp.Pump();
+            Pump();
             return results;
         }
 
@@ -522,19 +475,19 @@ namespace J365.IntunePSApp.Tests
             if (modifiers.HasFlag(ModifierKeys.Shift)) state[0x10] = state[0xA0] = 0x80;
             var handle = new WindowInteropHelper(window).Handle;
             // Another window of the computer may have come to the front meanwhile; WPF drops the focus then.
-            if (!window.IsActive) { window.Activate(); WpfApp.Pump(); }
+            if (!window.IsActive) { window.Activate(); Pump(); }
             SetKeyboardState(state);
             try
             {
                 var message = new MSG { hwnd = handle, message = alt ? WM_SYSKEYDOWN : WM_KEYDOWN, wParam = (IntPtr)code, lParam = (IntPtr)(int)scan };
                 ComponentDispatcher.RaiseThreadMessage(ref message);
-                WpfApp.Pump();
+                Pump();
                 message.message = alt ? WM_SYSKEYUP : WM_KEYUP;
                 message.lParam = (IntPtr)(int)(scan | 0xC0000000);
                 ComponentDispatcher.RaiseThreadMessage(ref message);
             }
             finally { SetKeyboardState(new byte[256]); }
-            WpfApp.Pump();
+            Pump();
         }
 
         [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] state);

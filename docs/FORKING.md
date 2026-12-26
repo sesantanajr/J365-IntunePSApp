@@ -29,6 +29,8 @@ The database is a single file, `catalog.json.gz`, plus `catalog-meta.json`. The 
 1. enable GitHub Actions on the fork and run *Update the application database* once;
 2. set `AppInfo.GitHubRepo` to the fork.
 
+A database that suddenly has more than 10% fewer applications than the one in use is not published. When that is what you want (a smaller selection of your own), run the workflow once with `allow_smaller`.
+
 Any HTTPS location works too (Settings > Application database > Update address), which is useful for an internal mirror.
 
 ## Adding a language
@@ -68,6 +70,8 @@ O banco é um único arquivo, `catalog.json.gz`, mais o `catalog-meta.json`. O w
 
 1. habilitar o GitHub Actions no fork e executar *Update the application database* uma vez;
 2. apontar `AppInfo.GitHubRepo` para o fork.
+
+Um banco que de repente tem mais de 10% de aplicativos a menos que o banco em uso não é publicado. Quando é isso que você quer (uma seleção menor, sua), execute o workflow uma vez com `allow_smaller`.
 
 Qualquer endereço HTTPS também serve (Configurações > Banco de dados de aplicativos > Endereço de atualização), o que é útil para um espelho interno.
 

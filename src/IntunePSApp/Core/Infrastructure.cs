@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -33,6 +34,8 @@ namespace J365.IntunePSApp.Core
     public static class Json
     {
         private static readonly object SaveLock = new object();
+        /// <summary>Files that could not be read: their content is kept aside before the first save replaces them.</summary>
+        private static readonly HashSet<string> NotRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public static readonly JsonSerializerOptions Options = new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -50,26 +53,65 @@ namespace J365.IntunePSApp.Core
             AllowTrailingCommas = true
         };
 
-        public static TValue Load<TValue>(string path) where TValue : new()
+        public static TValue Load<TValue>(string path) where TValue : new() => Load<TValue>(path, out _);
+
+        /// <summary>The same, with why the file could not be read (null when it was read, or does not exist yet).</summary>
+        internal static TValue Load<TValue>(string path, out Exception problem) where TValue : new()
         {
+            problem = null;
             try
             {
-                if (File.Exists(path)) return JsonSerializer.Deserialize<TValue>(File.ReadAllText(path, Encoding.UTF8), Options) ?? new TValue();
+                if (File.Exists(path)) return JsonSerializer.Deserialize<TValue>(ReadShared(path), Options) ?? new TValue();
             }
             catch (Exception ex)
             {
+                problem = ex;
                 // The defaults are used, and the next save replaces the file: the damaged one is kept aside first, so the
                 // settings it held (the Intune connection, branding...) can still be recovered by hand.
                 Log.Error(T("Log_FileReadFailed", Path.GetFileName(path), ex.Message));
-                try
-                {
-                    string aside = path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-                    File.Copy(path, aside, true);
-                    Log.Warn(T("Log_FileKeptAside", aside));
-                }
-                catch { }
+                if (!KeepAside(path)) lock (NotRead) NotRead.Add(Path.GetFullPath(path));
             }
             return new TValue();
+        }
+
+        /// <summary>A file that could not be read was read after all: its next save keeps no copy of it.</summary>
+        internal static void WasRead(string path) { lock (NotRead) NotRead.Remove(Path.GetFullPath(path)); }
+
+        /// <summary>The text of a file that another program may be writing or scanning at this moment.</summary>
+        internal static string ReadShared(string path)
+        {
+            string text = null;
+            FileSwap.Patiently(() =>
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(fs, Encoding.UTF8);
+                text = reader.ReadToEnd();
+            });
+            return text;
+        }
+
+        private static bool KeepAside(string path)
+        {
+            try
+            {
+                if (IsAside(path)) return true;
+                string aside = path + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                File.Copy(path, aside, true);
+                Log.Warn(T("Log_FileKeptAside", aside));
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>A scheduled command finds the same damaged file every night: one copy of it is enough.</summary>
+        private static bool IsAside(string path)
+        {
+            try
+            {
+                byte[] damaged = File.ReadAllBytes(path);
+                return Directory.GetFiles(Path.GetDirectoryName(path), Path.GetFileName(path) + ".bad-*").Any(f => File.ReadAllBytes(f).AsSpan().SequenceEqual(damaged));
+            }
+            catch { return false; }
         }
 
         /// <summary>
@@ -86,13 +128,15 @@ namespace J365.IntunePSApp.Core
                 // Serialized inside the lock: of two saves at the same time, the newer state is the one that stays.
                 lock (SaveLock)
                 {
+                    // What could not be read when the application started is not lost now.
+                    lock (NotRead) if (NotRead.Contains(path) && (!File.Exists(path) || KeepAside(path))) NotRead.Remove(path);
                     byte[] bytes = new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(value, Options));
                     using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
                         fs.Write(bytes, 0, bytes.Length);
                         fs.Flush(true);
                     }
-                    File.Move(tmp, path, true);
+                    FileSwap.Replace(tmp, path);
                 }
             }
             finally { if (File.Exists(tmp)) File.Delete(tmp); }
@@ -184,6 +228,8 @@ namespace J365.IntunePSApp.Core
                 var limit = DateTime.UtcNow.AddDays(-1);
                 foreach (var f in Directory.GetFiles(Temp)) { try { if (File.GetLastWriteTimeUtc(f) < limit) File.Delete(f); } catch { } }
                 foreach (var d in Directory.GetDirectories(Temp)) { try { if (Directory.GetLastWriteTimeUtc(d) < limit) Directory.Delete(d, true); } catch { } }
+                // Each version of an application downloads to its own folder: nothing else would come back to what was left there.
+                Http.RemoveAbandonedParts(Downloads, "*.part", SearchOption.AllDirectories);
             }
             catch { }
         }
@@ -259,9 +305,40 @@ namespace J365.IntunePSApp.Core
         private static AppConfig _current;
         public static AppConfig Current => _current ??= Load();
 
+        /// <summary>Why the settings of this session are the defaults: the file could not be read. Null when it was read.</summary>
+        public static string LoadProblem { get; private set; }
+
+        /// <summary>The settings this session started with because another program held the file; null when it was read.</summary>
+        private static string _insteadOfFile;
+
         private static AppConfig Load()
         {
-            var c = Json.Load<AppConfig>(AppPaths.ConfigFile);
+            var c = Read(out var problem);
+            LoadProblem = problem?.Message;
+            _insteadOfFile = problem is IOException or UnauthorizedAccessException ? JsonSerializer.Serialize(c, Json.Options) : null;
+            return c;
+        }
+
+        /// <summary>
+        /// The file could be read after all: what was changed in this session goes over what it holds, and not over the
+        /// defaults the session started with (the connection to Intune, the branding... were replaced by them).
+        /// </summary>
+        private static void TakeFromFile()
+        {
+            var settings = JsonNode.Parse(Json.ReadShared(AppPaths.ConfigFile)).AsObject();
+            var start = JsonNode.Parse(_insteadOfFile).AsObject();
+            foreach (var (name, value) in JsonSerializer.SerializeToNode(Current, Json.Options).AsObject())
+                if (!JsonNode.DeepEquals(value, start[name])) settings[name] = value?.DeepClone();
+            var merged = settings.Deserialize<AppConfig>(Json.Options);
+            // The same object: whoever is changing the settings now goes on with them.
+            foreach (var p in typeof(AppConfig).GetProperties().Where(p => p.CanWrite)) p.SetValue(Current, p.GetValue(merged));
+            _insteadOfFile = null;
+            Json.WasRead(AppPaths.ConfigFile);
+        }
+
+        private static AppConfig Read(out Exception problem)
+        {
+            var c = Json.Load<AppConfig>(AppPaths.ConfigFile, out problem);
             if (string.IsNullOrWhiteSpace(c.OutputFolder)) c.OutputFolder = DefaultOutputFolder();
             if (string.IsNullOrWhiteSpace(c.CatalogUrl)) c.CatalogUrl = AppInfo.DefaultCatalogUrl;
             if (c.CatalogUpdateDays < 1) c.CatalogUpdateDays = 1;
@@ -275,22 +352,38 @@ namespace J365.IntunePSApp.Core
             return Directory.Exists(legacy) ? legacy : AppPaths.DefaultOutput;
         }
 
-        public static void Save()
+        /// <summary>Writes the settings. False when the file could not be written: they are only in use until the application closes.</summary>
+        public static bool Save() => Save(out _);
+
+        /// <summary>The same, with the reason of a failure.</summary>
+        public static bool Save(out string problem)
         {
-            try { Json.Save(AppPaths.ConfigFile, Current); }
-            catch (Exception ex) { Log.Warn(T("Log_ConfigSaveFailed", ex.Message)); }
+            problem = null;
+            try
+            {
+                var settings = Current;
+                if (_insteadOfFile != null && File.Exists(AppPaths.ConfigFile)) TakeFromFile();
+                Json.Save(AppPaths.ConfigFile, settings);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                problem = ex.Message;
+                Log.Warn(T("Log_ConfigSaveFailed", ex.Message));
+                return false;
+            }
         }
     }
 
-    public static class Http
+    public static partial class Http
     {
-        public static readonly HttpClient Client = Create();
+        public static readonly HttpClient Client = Create(DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli);
 
-        private static HttpClient Create()
+        private static HttpClient Create(DecompressionMethods decompression)
         {
             var handler = new HttpClientHandler
             {
-                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
+                AutomaticDecompression = decompression,
                 DefaultProxyCredentials = CredentialCache.DefaultCredentials,
                 AllowAutoRedirect = true,
                 MaxAutomaticRedirections = 15
@@ -383,83 +476,6 @@ namespace J365.IntunePSApp.Core
             }
             catch { return null; }
         }
-
-        /// <summary>
-        /// Downloads a file with progress, retries transient failures and (optionally) verifies its SHA256.
-        /// The file only appears at <paramref name="destination"/> when complete and verified.
-        /// </summary>
-        public static async Task DownloadAsync(string url, string destination, IProgress<(long read, long? total)> progress, CancellationToken ct, string expectedSha256 = null)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(destination));
-            string tmp = destination + ".part";
-            const int attempts = 3;
-            for (int attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    await DownloadOnceAsync(url, tmp, progress, ct);
-                    break;
-                }
-                // A file the server says is gone (404, 410) is not asked again: only failures that may pass are retried.
-                catch (Exception ex) when (attempt < attempts && !ct.IsCancellationRequested && ex is not DownloadGoneException
-                    && (ex is HttpRequestException || ex is IOException || ex is TimeoutException || ex is OperationCanceledException))
-                {
-                    Log.Warn(T("Log_DownloadRetry", attempt, attempts - 1, ex.Message));
-                    await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
-                }
-                catch
-                {
-                    // Last attempt failed or the user cancelled: no half-downloaded file is left behind.
-                    try { File.Delete(tmp); } catch { }
-                    throw;
-                }
-            }
-            if (!string.IsNullOrWhiteSpace(expectedSha256))
-            {
-                string actual = await Task.Run(() => Hashing.Sha256File(tmp), ct);
-                if (!actual.Equals(expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-                {
-                    try { File.Delete(tmp); } catch { }
-                    throw new HashMismatchException(T("Err_HashMismatch", expectedSha256, actual));
-                }
-            }
-            File.Move(tmp, destination, true);
-        }
-
-        private static async Task DownloadOnceAsync(string url, string tmp, IProgress<(long read, long? total)> progress, CancellationToken ct)
-        {
-            // A server that never answers fails after 60 seconds instead of hanging (the body has its own stall limit below).
-            HttpResponseMessage resp;
-            using (var headers = CancellationTokenSource.CreateLinkedTokenSource(ct))
-            {
-                headers.CancelAfter(TimeSpan.FromSeconds(60));
-                try { resp = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, headers.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(T("Err_DownloadStalled")); }
-            }
-            using var response = resp;
-            if ((int)resp.StatusCode is 404 or 410) throw new DownloadGoneException(url, (int)resp.StatusCode);
-            resp.EnsureSuccessStatusCode();
-            long? total = resp.Content.Headers.ContentLength;
-            using var src = await resp.Content.ReadAsStreamAsync(ct);
-            using var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true);
-            var buf = new byte[1 << 16];
-            long read = 0;
-            var last = DateTime.MinValue;
-            while (true)
-            {
-                // A stalled connection fails after 60 s without data instead of hanging forever.
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                stall.CancelAfter(TimeSpan.FromSeconds(60));
-                int n;
-                try { n = await src.ReadAsync(buf.AsMemory(0, buf.Length), stall.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(T("Err_DownloadStalled")); }
-                if (n <= 0) break;
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                read += n;
-                if ((DateTime.Now - last).TotalMilliseconds > 120) { progress?.Report((read, total)); last = DateTime.Now; }
-            }
-            progress?.Report((read, total));
-        }
     }
 
     public static class Hashing
@@ -503,6 +519,31 @@ namespace J365.IntunePSApp.Core
         }
 
         public static void Write(string path, string text, bool bom) => File.WriteAllText(path, text, bom ? Utf8Bom : Utf8NoBom);
+
+        /// <summary>
+        /// What Excel expects between the columns of a .csv it opens: the list separator of Windows (a semicolon in Brazil
+        /// and most of Europe, where a file with commas opened with everything in the first column). Asked to Windows
+        /// because the culture of the application follows the language of its interface.
+        /// </summary>
+        public static string ListSeparator
+        {
+            get
+            {
+                var text = new StringBuilder(8);
+                return NativeMethods.GetLocaleInfoEx(null, NativeMethods.LOCALE_SLIST, text, text.Capacity) == 2 && text[0] is ',' or ';' or '\t' or '|' ? text.ToString() : ",";
+            }
+        }
+
+        /// <summary>
+        /// A value as one field of a CSV file (RFC 4180, one line). A value that a spreadsheet would run as a formula
+        /// (= + - @ at the start: the name of a device or of a user can be anything) gets an apostrophe before it.
+        /// </summary>
+        public static string CsvField(string value)
+        {
+            string s = Regex.Replace(value ?? "", @"[\r\n]+", " ").Trim();
+            if (s.Length > 1 && s[0] is '=' or '+' or '-' or '@') s = "'" + s;
+            return s.IndexOfAny(new[] { ',', '"', ';', '\t', '|' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+        }
     }
 
     public static class Names
@@ -516,27 +557,84 @@ namespace J365.IntunePSApp.Core
             foreach (char c in text ?? "") sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
             string r = Regex.Replace(sb.ToString(), @"\s+", "_");
             r = Regex.Replace(r, "_+", "_").Trim('_', '.', ' ');
+            // CON, NUL, COM1..., alone or before a dot, are devices: Windows creates no folder or file with these names.
+            r = Regex.Replace(r, @"^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?=\.|$)", "$1_", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             return string.IsNullOrEmpty(r) ? "Package" : r;
         }
 
-        /// <summary>"7-Zip 26.06 (x64 edition)" -> "7-Zip"</summary>
+        // What follows the name: "(x64 edition)", " 26.06", " V4.0". "Lotus 1-2-3 File Converter" is a name, not a version.
+        private const string AfterTheName = @"\s*[\(\[].*$";
+        private const string NumberAfterSpace = @"\s+[vV]?(?!\d(?:-\d)+\s+\p{L})\d+([\.\-_]\d+)+.*$";
+
+        /// <summary>
+        /// The name to show, without the version in any of the forms vendors write it: "7-Zip 26.06 (x64 edition)",
+        /// "HeavyLoad V4.0", "Inno Setup version 6.7.3", "QuPath-0.7.1", "VisIt3.4.2_x64", "Java 8 Update 513".
+        /// </summary>
         public static string CleanAppName(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return "";
-            string n = Regex.Replace(name, @"\s*[\(\[].*$", "");
-            n = Regex.Replace(n, @"\s+v?\d+([\.\-_]\d+)+.*$", "");
+            string bare = Regex.Replace(name, AfterTheName, ""), n = Regex.Replace(bare, NumberAfterSpace, "");
+            string shorter = n;
+            if (n.Length < bare.Length) shorter = Regex.Replace(n, @"\s+(?:version|ver|release)\.?\s*$", "", RegexOptions.IgnoreCase);
+            shorter = Regex.Replace(shorter, @"[\s_\-]+(?:v|r|ver|version|release)?[\s._]*\d+(?:[._]\d+)+\S*$", "", RegexOptions.IgnoreCase);
+            shorter = Regex.Replace(shorter, @"(?<=\p{L}{3})\d+(?:\.\d+){2,}\S*$", "");                 // glued: three numbers are a version, two ("PyPy3.11") a series
+            shorter = Regex.Replace(shorter, @"(?<=^Java\b.*\d)\s+Update\s+\d+\s*$", "", RegexOptions.IgnoreCase);
+            if (shorter.Count(char.IsLetter) >= 3) n = shorter;
             n = n.Trim(' ', '-', '_', ',');
             return string.IsNullOrEmpty(n) ? name.Trim() : n;
         }
 
-        /// <summary>Wildcard pattern for "Installed apps": "7-Zip 26.06 (x64)" -> "7-Zip*"</summary>
-        public static string NamePattern(string name)
+        /// <summary>
+        /// Wildcard pattern for "Installed apps": "7-Zip 26.06 (x64)" -> "7-Zip*". A version glued to the name becomes "any
+        /// number" ("ELAN_7.1" -> "ELAN_[0-9]*"): it finds the next version, and not "ELAN Touchpad" as "ELAN*" would. Only
+        /// the version of the package counts, so "PyPy3.11" (package 7.3.17) stays apart from "PyPy3.10".
+        /// </summary>
+        /// <param name="versions">The versions of the package, as the manifest, the registry or the file write it.</param>
+        public static string NamePattern(string name, params string[] versions)
         {
-            string n = CleanAppName(name);
-            if (string.IsNullOrEmpty(n)) return "";
-            n = n.Replace("[", "`[").Replace("]", "`]");
-            return n + "*";
+            if (string.IsNullOrWhiteSpace(name)) return "";
+            string n = Regex.Replace(Regex.Replace(name, AfterTheName, ""), NumberAfterSpace, "").Trim(' ', '-', '_', ',');
+            if (n.Length == 0) n = name.Trim();
+            int at = -1;
+            foreach (string version in versions ?? Array.Empty<string>())
+            {
+                string number = Regex.Match(version ?? "", @"\d+\.\d+").Value;
+                var m = number.Length == 0 ? Match.Empty : Regex.Match(n, @"(?<![\d.])" + Regex.Escape(number) + @"(?!\d)");
+                if (m.Success) { at = m.Index; break; }
+            }
+            if (at < 0)
+            {
+                var update = Regex.Match(n, @"^Java\b.*\d\s+Update\s+(?=\d+$)", RegexOptions.IgnoreCase);
+                if (update.Success) at = update.Length;
+            }
+            string any = "";
+            if (at > 0 && n.Take(at).Count(char.IsLetter) >= 3) { n = n.Substring(0, at); any = "[0-9]"; }
+            return n.Replace("[", "`[").Replace("]", "`]") + any + "*";
         }
+
+        /// <summary>
+        /// True when a pattern carries the old version ("HeavyLoad V4.0*" while the package goes from 4.0 to 4.1), so that it
+        /// can never find the new one. "Python 3.12*" still finds 3.12.5.
+        /// </summary>
+        public static bool PatternIsOfVersion(string pattern, string oldVersion, string newVersion)
+        {
+            if (Regex.IsMatch(pattern ?? "", @"^Java\b.*\d\s+Update\s+\d+\*?$", RegexOptions.IgnoreCase)) return true;
+            string before = Regex.Match(oldVersion ?? "", @"\d+\.\d+").Value, after = Regex.Match(newVersion ?? "", @"\d+\.\d+").Value;
+            return before.Length > 0 && before != after && Regex.IsMatch(pattern ?? "", @"(?<![\d.])" + Regex.Escape(before) + @"(?!\d)");
+        }
+
+        /// <summary>
+        /// True when the number of the version was written by someone, after a space ("QGIS 3.44*"): the application takes the
+        /// version away there and never left one. It keeps apart versions that live side by side.
+        /// </summary>
+        public static bool PatternVersionIsWritten(string pattern, string version)
+        {
+            string number = Regex.Match(version ?? "", @"\d+\.\d+").Value;
+            return number.Length > 0 && Regex.IsMatch(pattern ?? "", @"\s" + Regex.Escape(number) + @"(?!\d)");
+        }
+
+        /// <summary>The characters of a pattern that say which application it is (no wildcard, no set, no space).</summary>
+        public static int PatternLetters(string pattern) => Regex.Replace(pattern ?? "", @"(?<!`)\[[^\]]*\]|[\*\?\s`]", "").Length;
 
         public static string CleanVersion(string text)
         {
@@ -579,83 +677,6 @@ namespace J365.IntunePSApp.Core
             int h = 0;
             foreach (char c in id ?? "") h = (h * 31 + c) & 0x7FFFFFFF;
             return Palette[h % Palette.Length];
-        }
-    }
-
-    public static class VersionUtil
-    {
-        /// <summary>
-        /// Compares versions the way winget and Windows installers number them: dot-separated parts (comma-separated Win32
-        /// resource versions and Java/build digit_digit updates normalized to dots, SemVer +build metadata ignored), numeric
-        /// prefix first, then pre-release suffix with natural number ordering ("1.0" &gt; "1.0-rc10" &gt; "1.0-rc2").
-        /// </summary>
-        public static int Compare(string a, string b)
-        {
-            var pa = Normalize(a).Split('.');
-            var pb = Normalize(b).Split('.');
-            int n = Math.Max(pa.Length, pb.Length);
-            for (int i = 0; i < n; i++)
-            {
-                Split(i < pa.Length ? pa[i] : "0", out long na, out string sa);
-                Split(i < pb.Length ? pb[i] : "0", out long nb, out string sb);
-                if (na != nb) return na.CompareTo(nb);
-                if (sa.Length == 0 && sb.Length > 0) return 1;
-                if (sa.Length > 0 && sb.Length == 0) return -1;
-                int c = CompareSuffix(sa, sb);
-                if (c != 0) return c;
-            }
-            return 0;
-        }
-
-        /// <summary>
-        /// Normalizes Win32 comma versions ("2, 5, 1, 0" -&gt; "2.5.1.0"), drops SemVer "+build" metadata ("1.2.3+2026" -&gt; "1.2.3"),
-        /// turns numeric update separators into dots ("21.0.5_11" -&gt; "21.0.5.11"), and strips leading non-digit prefixes ("v2.7.6" -&gt; "2.7.6").
-        /// </summary>
-        internal static string Normalize(string version)
-        {
-            string v = (version ?? "").Trim();
-            int plus = v.IndexOf('+');
-            if (plus >= 0) v = v[..plus].TrimEnd();
-            if (v.IndexOf(',') >= 0) v = Regex.Replace(v, @"(?<=\d),\s*(?=\d)", ".");
-            if (v.IndexOf('_') >= 0) v = Regex.Replace(v, @"(?<=\d)_+(?=\d)", ".");
-            int digit = -1;
-            for (int i = 0; i < v.Length; i++) if (char.IsDigit(v[i])) { digit = i; break; }
-            int dot = v.IndexOf('.');
-            return digit > 0 && (dot < 0 || digit < dot) ? v.Substring(digit) : v;
-        }
-
-        internal static int CompareSuffix(string a, string b)
-        {
-            int ia = 0, ib = 0;
-            while (ia < a.Length && ib < b.Length)
-            {
-                bool da = char.IsDigit(a[ia]), db = char.IsDigit(b[ib]);
-                if (da && db)
-                {
-                    int sa = ia, sb = ib;
-                    while (ia < a.Length && char.IsDigit(a[ia])) ia++;
-                    while (ib < b.Length && char.IsDigit(b[ib])) ib++;
-                    long.TryParse(a.AsSpan(sa, Math.Min(ia - sa, 18)), out long na);
-                    long.TryParse(b.AsSpan(sb, Math.Min(ib - sb, 18)), out long nb);
-                    if (na != nb) return na.CompareTo(nb);
-                }
-                else
-                {
-                    char ca = char.ToUpperInvariant(a[ia]), cb = char.ToUpperInvariant(b[ib]);
-                    if (ca != cb) return ca.CompareTo(cb);
-                    ia++; ib++;
-                }
-            }
-            return a.Length.CompareTo(b.Length);
-        }
-
-        private static void Split(string part, out long number, out string suffix)
-        {
-            int i = 0;
-            while (i < part.Length && char.IsDigit(part[i])) i++;
-            number = 0;
-            if (i > 0) long.TryParse(part.AsSpan(0, Math.Min(i, 18)), out number);
-            suffix = part[i..];
         }
     }
 }

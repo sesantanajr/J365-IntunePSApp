@@ -13,7 +13,7 @@
 
 ---
 
-Intune Win32 apps rely completely on their detection rule to decide whether to run an installation, report success after installing, or trigger an uninstallation. J365 IntunePSApp generates **100% pure-ASCII PowerShell 5.1 detection scripts** (`Detection_<App>.ps1`) so Windows PowerShell 5.1 never misreads accented characters (`ã`, `ç`, `é`) regardless of system ANSI code pages.
+Intune Win32 apps rely completely on their detection rule to decide whether to run an installation, report success after installing, or trigger an uninstallation. J365 IntunePSApp generates **100% pure-ASCII PowerShell 5.1 detection scripts** (`Detection_<App>_<Version>.ps1`) so Windows PowerShell 5.1 never misreads accented characters (`ã`, `ç`, `é`) regardless of system ANSI code pages.
 
 ---
 
@@ -48,14 +48,45 @@ When the MSI declares a **major upgrade** (its versions replace each other) and 
 
 ---
 
-## Unified Version Comparison (`VersionUtil` & `Test-VersionOk`)
+## Install Only Where the App Already Exists (New in 3.2.0)
 
-C# (`VersionUtil.Compare`, `CatalogBuilder`) and PowerShell (`Test-VersionOk`, `Test-J365NewerVersion`, `Publish-ToIntune.ps1` `Get-VersionKey`) share identical version comparison rules:
+An update is often meant for every device that *has* the application, and nobody keeps a group of them. With **Install only where the app already exists (update only)** on step 5 (or `--update-only`), the package takes a **requirement rule** with it: `Requirement_<App>_<Version>.ps1` writes `Installed` where any version of the application is found, and Intune installs only there. Every other device shows *Not applicable*, so the update can be assigned to all of them.
 
-- **Win32 Comma Versions:** `"2, 5, 1, 0"` normalizes to `"2.5.1.0"` (`== 2.5.1`).
-- **SemVer Build Metadata (`+build`):** `"1.2.3+20261206"` strips `+20261206` -> `"1.2.3"` (equal to `"1.2.3"`, never misclassified as a pre-release older than `"1.2.3"`).
-- **Underscore Update Numbers:** `"21.0.5_11"` normalizes to `"21.0.5.11"` (`> "21.0.5_9"`).
-- **Natural Pre-Release Ordering:** pre-releases sort below final releases (`"1.0-rc2" < "1.0"`), and numeric tokens inside suffixes are zero-padded so `"1.0-rc10" > "1.0-rc2"`.
+The application is found by what the package already knows, whatever the installed version:
+
+- the names of the removal and of the detection, in the 64-bit and 32-bit views of the computer; a `User` package looks only at what is installed for its user, because it leaves a copy of the computer alone;
+- the MSI product code, and the upgrade family when the MSI declares a major upgrade;
+- the file of a detection by file;
+- the copies installed for the users who are signed in, when the package removes them;
+- the note of an update that started and did not finish. The old version is removed before the new one is installed: when that installation fails, the device no longer has the application, and without the note (`SOFTWARE\J365\IntunePSApp\PendingUpdates`, one value per application) it would show *Not applicable* from then on. With it, Intune tries again.
+
+Publishing sends the rule. To add it by hand in the admin center: **Requirements › Configure additional requirement rules › Script**:
+
+| Field | Value |
+| --- | --- |
+| Script file | `Requirement_<App>_<Version>.ps1` |
+| Run script as 32-bit process on 64-bit clients | No |
+| Run this script using the logged on credentials | Yes for a `User` package, No for a `System` one |
+| Output data type · Operator · Value | String · Equals · `Installed` |
+
+- An update of the app replaces only the rule that came from an earlier package; the rules created in the admin center stay. A package without the option takes its own rule away and says so.
+- The option is refused when nothing tells the installed versions apart, and in a batch when the name also matches other applications. Microsoft Store apps have no such rule in Intune: they are left out with the reason.
+
+---
+
+## One Order of Versions (Rewritten in 3.2.0)
+
+Until 3.1 any text after the numbers made a version *older*, so an application that registers `1.2.3 (64-bit)` never reached the version of its own package: Intune showed `0x87D1041C` at every check, with the application installed. The application, the package, the detection, `Publish-ToIntune.ps1` and the builder of the database now share one rule (`VersionUtil.Key`): **the numbers decide first, and only then what follows them.**
+
+| What follows the numbers | Meaning | Examples |
+| --- | --- | --- |
+| An architecture or an edition | Nothing: the same version | `1.2.3 (64-bit)` = `1.2.3 x64` = `1.2.3`; `9.8.3 (Standard Edition)` = `9.8.3` |
+| A preview | Before the release | `1.0-alpha` < `1.0-beta` < `1.0-rc2` < `1.0-rc10` < `1.0` |
+| A service pack, a patch letter or a build | After the release | `1.1.1` < `1.1.1a` < `1.1.1w` |
+
+- **How numbers are joined:** `2, 5, 1, 0` is `2.5.1.0`, which is `2.5.1`; `21.0.5_11` is `21.0.5.11`; `2026-12-23` is `2026.12.23`. SemVer build metadata (`1.2.3+20261206`) says nothing.
+- **What is installed on the device** gets one tolerance more: the same numbers with a patch or a build named **on one side only** are the same release, because many applications register `5.0 (Build 1234)` for the version `5.0`, and others only `2.0.1` for the version `2.0.1-1`.
+- A version without a number (`latest`) says nothing about what is installed.
 
 ---
 
@@ -68,7 +99,7 @@ When **Require the mark of this package** (recommended, enabled by default) is a
    - `HKCU:\Software\J365\IntunePSApp\Apps\<AppId>` (for `User` packages)
    - Values: `Version`, `Name`, `Vendor`, `PackageVersion`, `InstalledUtc`, `Generator`, and optional `ReinstallRound`.
 2. **Why this matters:** If a user or legacy tool installed the app manually without your corporate policies/actions, the device has **no mark**. Intune sees the app as *not detected*, runs your package, cleans up the unmanaged copy according to Step 5, applies your corporate actions, and writes the mark.
-3. **Forced Reinstall Across Managed Devices (`ReinstallRound`):** Turning on *Reinstall also where the app is already installed* on Step 5 stamps a UTC timestamp (`ReinstallRound = '2026-12-06T...'`) in both the package mark and `$RequiredRound` in `Detection_<App>.ps1`, causing every assigned device to execute a one-time clean reinstall.
+3. **Forced Reinstall Across Managed Devices (`ReinstallRound`):** Turning on *Reinstall also where the app is already installed* on Step 5 stamps a UTC timestamp (`ReinstallRound = '2026-12-06T...'`) in both the package mark and `$RequiredRound` in the detection script, causing every assigned device to execute a one-time clean reinstall.
 
 ---
 

@@ -292,6 +292,17 @@ namespace J365.IntunePSApp.Core
         /// <summary>When the reinstall was asked for (UTC, yyyy-MM-ddTHH:mm:ssZ): the round the mark must carry. Packages
         /// generated again with the same round do not reinstall again; a new round does.</summary>
         public string ReinstallRound { get; set; } = "";
+        // Requirements. Left out of the project while they are not used: the text of the settings identifies the package
+        // (PackageRevision), and one made before 3.2 must not look outdated.
+        /// <summary>Minutes Intune waits for the installation (1 to 1440). 0: the default of Intune, <see cref="PackageBuilder.DefaultInstallMinutes"/>.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MaxInstallMinutes { get; set; }
+        /// <summary>Free space, in MB, the system drive needs for Intune to install the application. 0: not asked.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MinimumFreeDiskMB { get; set; }
+        /// <summary>
+        /// Intune installs the package only where some version of the application already is: the application can be assigned
+        /// to every device, and those that never had it stay without it ("not applicable").
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UpdateOnly { get; set; }
         // Output
         public string OutputRoot { get; set; } = "";
 
@@ -473,6 +484,8 @@ namespace J365.IntunePSApp.Core
         public string Homepage { get; set; }
         public string PrivacyUrl { get; set; }
         public List<string> Notes { get; set; } = new List<string>();
+        /// <summary>The name a project looked for until this version replaced it (<see cref="InstallerAnalyzer.ApplyNewVersion"/>); null when it stayed.</summary>
+        [JsonIgnore] public string ReplacedPattern { get; set; }
 
         [JsonIgnore] public bool IsCatalogExact => CatalogMatch is "hash" or "productcode" or "download";
     }
@@ -487,6 +500,8 @@ namespace J365.IntunePSApp.Core
         public long IntuneWinSize { get; set; }
         public string Sha256 { get; set; }
         public string DetectionScript { get; set; }
+        /// <summary>The script of the requirement "only where it is already installed"; null for a package without it.</summary>
+        public string RequirementScript { get; set; }
         public string AppIcon { get; set; }
         public string InstallCommand { get; set; }
         public string UninstallCommand { get; set; }
@@ -630,6 +645,8 @@ namespace J365.IntunePSApp.Core
         };
         [JsonIgnore] public string ArchLabel => string.IsNullOrEmpty(Arch) ? "—" : Arch;
         [JsonIgnore] public string ScopeLabel => Scope switch { "machine" => T("Scope_Machine"), "user" => T("Scope_User"), _ => T("Scope_Both") };
+        /// <summary>For the column of the scope, whose title says what it is about.</summary>
+        [JsonIgnore] public string ScopeShort => Scope is "machine" or "user" ? ScopeLabel : T("Scope_BothShort");
         [JsonIgnore] public string LocaleLabel => string.IsNullOrEmpty(Locale) ? T("Locale_Neutral") : Locale;
         [JsonIgnore] public string SilentLabel
         {
@@ -717,13 +734,36 @@ namespace J365.IntunePSApp.Core
         public DateTime Date { get; set; }
         public string IntuneWin { get; set; }
         public string SummaryHtml { get; set; }
+        /// <summary>Version in the application database when it is newer than the packaged one, or null.</summary>
         public string LatestVersion { get; set; }
+        /// <summary>Version of a newer package of the same application and architecture in the same folder, or null.</summary>
+        public string NewerPackage { get; set; }
+        public string NewerPackageLabel => string.IsNullOrEmpty(NewerPackage) ? "" : T("Packages_NewerPackage", NewerPackage);
+        public bool HasNewerPackage => !string.IsNullOrEmpty(NewerPackage);
+        /// <summary>The packaged version as the database writes it, when the application came from there.</summary>
+        public string PackagedVersion { get; set; } = "";
+        public string Architecture { get; set; } = "";
+        /// <summary>MSI | EXE</summary>
+        public string InstallerType { get; set; } = "";
+        public string InstallBehavior { get; set; } = "";
+        /// <summary>Why the project of this folder could not be read, or null.</summary>
+        public string Problem { get; set; }
+        public bool HasProblem => !string.IsNullOrEmpty(Problem);
+        public bool IsReadable => !HasProblem;
         /// <summary>Intune\AppIcon.png of the package, when it has one.</summary>
         public string Icon { get; set; }
         public bool HasIcon => !string.IsNullOrEmpty(Icon);
         public bool NoIcon => !HasIcon;
         /// <summary>The last publication of the package to Intune that went through (Intune\publish-result.json), or null.</summary>
         public PublishResult Publication { get; set; }
+        /// <summary>
+        /// The app of Intune the next version belongs to: the publication of this package or, while it has none, the one of the
+        /// package it came from. An update that was refused, that failed or that was only generated forgets neither the app nor
+        /// its tenant.
+        /// </summary>
+        public PublishResult Origin { get; set; }
+        /// <summary>Made by an update that was to publish it, and not in Intune yet.</summary>
+        public bool AwaitsPublication { get; set; }
         public bool IsPublished => Publication?.IsPublished == true && Guid.TryParse(Publication.AppId, out _);
         public bool CanPublish => !string.IsNullOrEmpty(IntuneWin) && System.IO.File.Exists(IntuneWin)
             && !string.IsNullOrEmpty(Folder) && System.IO.File.Exists(System.IO.Path.Combine(Folder, PackageLayout.IntuneDir, PackageLayout.MetadataFile));
@@ -731,7 +771,7 @@ namespace J365.IntunePSApp.Core
         public string Title => $"{AppName} {AppVersion}".Trim();
         public string DateLabel => Date.ToString("g", Loc.Instance.Culture);
         public string Initials => Names.Initials(AppName);
-        public bool HasUpdate => !string.IsNullOrEmpty(LatestVersion);
+        public bool HasUpdate => !string.IsNullOrEmpty(LatestVersion) && !HasNewerPackage;
         public string UpdateLabel => HasUpdate ? T("Packages_UpdateTo", LatestVersion) : "";
         /// <summary>The row of the list for screen readers.</summary>
         public override string ToString() => string.Join(", ", new[] { Title, UpdateLabel, Vendor, DateLabel }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -782,5 +822,14 @@ namespace J365.IntunePSApp.Core
         public string AssignTo { get; set; } = "";
         public string GroupId { get; set; } = "";
         public string ExcludeGroupId { get; set; } = "";
+        // Requirements of every package (3.2), only when the kit uses them.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool UpdateOnly { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MaxInstallMinutes { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int MinimumFreeDiskMB { get; set; }
+        // The devices of the assignment and the update of who installed the version before (3.2). A date is of one publication:
+        // a kit is used again and again, and does not have it.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public string FilterId { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public string FilterMode { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool AutoUpdate { get; set; }
     }
 }

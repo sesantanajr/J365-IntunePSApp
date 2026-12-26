@@ -18,7 +18,7 @@ namespace J365.IntunePSApp.Core
     /// publication). The rest of each package comes from the company defaults of Settings and from what the installer
     /// and the database say.
     /// </summary>
-    public class BatchOptions
+    public class BatchOptions : IAssignmentDetails
     {
         public string CompanyName { get; set; } = "";
         /// <summary>Silent or Notify (<see cref="DeployModes"/>).</summary>
@@ -40,12 +40,19 @@ namespace J365.IntunePSApp.Core
         public string IfExists { get; set; } = "Update";
         /// <summary>With Supersede: Update or Replace (see <see cref="Core.PublishOptions.SupersedenceType"/>).</summary>
         public string SupersedenceType { get; set; } = "Update";
-        /// <summary>none | available | required (only for apps the publication creates; an updated app keeps its assignments).</summary>
+        /// <summary>none | available | required | uninstall (only for apps the publication creates; an updated app keeps its assignments).</summary>
         public string AssignIntent { get; set; } = "none";
         /// <summary>AllUsers | AllDevices | Group</summary>
         public string AssignTo { get; set; } = "AllUsers";
         public string GroupId { get; set; } = "";
         public string ExcludeGroupId { get; set; } = "";
+        // A kit keeps the filter and the update, not the times: it is used again and again.
+        public string AvailableTime { get; set; } = "";
+        public string DeadlineTime { get; set; } = "";
+        public bool UtcTime { get; set; }
+        public string FilterId { get; set; } = "";
+        public string FilterMode { get; set; } = "include";
+        public bool AutoUpdate { get; set; }
         public bool SignScripts { get; set; }
         /// <summary>
         /// What every package does with the copies already installed (<see cref="Core.ExistingVersions"/>): RemoveAll removes
@@ -58,12 +65,48 @@ namespace J365.IntunePSApp.Core
         public bool ForceReinstall { get; set; }
         /// <summary>The round of that reinstall, one for the whole batch (set when it starts).</summary>
         public string ReinstallRound { get; set; } = "";
+        /// <summary>Every package only updates: devices without the application are left alone (<see cref="PackageSettings.UpdateOnly"/>).</summary>
+        public bool UpdateOnly { get; set; }
+        /// <summary>Minutes of <see cref="PackageSettings.MaxInstallMinutes"/> for every package; 0 keeps what each one has.</summary>
+        public int MaxInstallMinutes { get; set; }
+        /// <summary>MB of <see cref="PackageSettings.MinimumFreeDiskMB"/> for every package; 0 keeps what each one has.</summary>
+        public int MinimumFreeDiskMB { get; set; }
 
         public static BatchOptions FromConfig(AppConfig c) => new BatchOptions
         {
             CompanyName = c?.CompanyName ?? "",
             DeployMode = DeployModes.Normalize(c?.DeployMode),
         };
+
+        public BatchOptions Copy() => (BatchOptions)MemberwiseClone();
+
+        /// <summary>The choices of a kit over these. What the kit does not say stays; its values were checked when it was loaded.</summary>
+        public void Apply(BatchManifest kit)
+        {
+            if (kit == null) return;
+            if (!string.IsNullOrWhiteSpace(kit.CompanyName)) CompanyName = kit.CompanyName;
+            if (!string.IsNullOrWhiteSpace(kit.Owner)) Owner = kit.Owner;
+            if (!string.IsNullOrWhiteSpace(kit.DeployMode)) DeployMode = DeployModes.Normalize(kit.DeployMode);
+            if (Core.ExistingVersions.Normalize(kit.ExistingVersions) is string existing) ExistingVersions = existing;
+            if (Core.PerUserCopies.Normalize(kit.PerUserCopies) is string perUser) PerUserCopies = perUser;
+            ForceReinstall = kit.ForceReinstall;
+            SignScripts = kit.SignScripts;
+            if (kit.Publish) Publish = true;
+            if (Choice(kit.IfExists, CommandLine.ExistingApps) is string ifExists) IfExists = ifExists;
+            if (Choice(kit.SupersedenceType, CommandLine.SupersedenceTypes) is string supersedence) SupersedenceType = supersedence;
+            if (Choice(kit.AssignIntent, CommandLine.Intents) is string intent) AssignIntent = intent;
+            if (!string.IsNullOrWhiteSpace(kit.GroupId)) GroupId = kit.GroupId.Trim();
+            // A kit written by hand with a group and no target means the group.
+            if (Choice(kit.AssignTo, CommandLine.Targets) is string target) AssignTo = target;
+            else if (GroupId.Length > 0) AssignTo = "Group";
+            if (!string.IsNullOrWhiteSpace(kit.ExcludeGroupId)) ExcludeGroupId = kit.ExcludeGroupId.Trim();
+            if (!string.IsNullOrWhiteSpace(kit.FilterId)) FilterId = kit.FilterId.Trim();
+            if (Choice(kit.FilterMode, CommandLine.FilterModes) is string filterMode) FilterMode = filterMode;
+            if (kit.AutoUpdate) AutoUpdate = true;
+            UpdateOnly = kit.UpdateOnly;
+            if (kit.MaxInstallMinutes > 0) MaxInstallMinutes = kit.MaxInstallMinutes;
+            if (kit.MinimumFreeDiskMB > 0) MinimumFreeDiskMB = kit.MinimumFreeDiskMB;
+        }
 
         /// <summary>
         /// A choice typed on the command line in any case ("supersede", "createnew") as the name the publication knows; null
@@ -79,10 +122,17 @@ namespace J365.IntunePSApp.Core
             ClientId = IntuneConnection.ClientId,
             IfExists = Choice(IfExists, "CreateNew", "Fail", "Supersede") ?? "Update",
             SupersedenceType = Choice(SupersedenceType, "Replace") ?? "Update",
-            AssignIntent = AssignIntent is "available" or "required" or "uninstall" ? AssignIntent : "none",
-            AssignTo = AssignTo is "AllDevices" or "Group" ? AssignTo : "AllUsers",
+            // What is not known goes as it is, for IntunePublisher.Check to refuse.
+            AssignIntent = Choice(AssignIntent, CommandLine.Intents) ?? AssignIntent ?? "",
+            AssignTo = Choice(AssignTo, CommandLine.Targets) ?? AssignTo ?? "",
             GroupId = (GroupId ?? "").Trim(),
             ExcludeGroupId = (ExcludeGroupId ?? "").Trim(),
+            AvailableTime = AvailableTime ?? "",
+            DeadlineTime = DeadlineTime ?? "",
+            UtcTime = UtcTime,
+            FilterId = (FilterId ?? "").Trim(),
+            FilterMode = FilterMode ?? "",
+            AutoUpdate = AutoUpdate,
             CertificateThumbprint = certificate ? IntuneConnection.CertificateThumbprint : ""
         };
     }
@@ -94,14 +144,23 @@ namespace J365.IntunePSApp.Core
     {
         public event PropertyChangedEventHandler PropertyChanged;
 
-        public BatchItem(CatalogApp app, CatalogInstaller installer)
+        /// <param name="built">The package itself, already generated: only its publication is missing.</param>
+        public BatchItem(CatalogApp app, CatalogInstaller installer, PackageHistoryItem earlier = null, BuildResult built = null)
         {
             App = app;
             Installer = installer;
+            Earlier = earlier;
+            Result = built;
+            OnlyPublishes = built != null;
         }
 
         public CatalogApp App { get; }
         public CatalogInstaller Installer { get; }
+        /// <summary>
+        /// The package this one updates (<see cref="PackageUpdater"/>), or this very package when it <see cref="OnlyPublishes"/>;
+        /// null for a package made from the choices of the batch.
+        /// </summary>
+        public PackageHistoryItem Earlier { get; }
         public List<string> Warnings { get; } = new List<string>();
 
         public BatchState State { get; private set; } = BatchState.Waiting;
@@ -119,6 +178,8 @@ namespace J365.IntunePSApp.Core
         private long _measuredSince;
         /// <summary>The package generated for this application (null until it is built).</summary>
         public BuildResult Result { get; internal set; }
+        /// <summary>The package was generated by an earlier run: this one only publishes it.</summary>
+        public bool OnlyPublishes { get; }
         /// <summary>Folder of the package generated for this application.</summary>
         public string PackageFolder => Result?.PackageFolder;
         /// <summary>The installer downloaded for this application: a skipped one can be opened in the editor without a new download.</summary>
@@ -126,7 +187,9 @@ namespace J365.IntunePSApp.Core
         /// <summary>The outcome of the publication, when the batch published.</summary>
         public PublishResult Publication { get; internal set; }
 
-        public string Title => $"{App?.Name} {App?.Version}".Trim();
+        /// <summary>The name of the application, as the package being updated writes it.</summary>
+        public string Name => Earlier?.AppName ?? App?.Name;
+        public string Title => (Earlier == null ? $"{Name} {App?.Version}" : OnlyPublishes ? $"{Name} {Earlier.PackagedVersion}" : $"{Name} {Earlier.PackagedVersion} \u2192 {App?.Version}").Trim();
         public string Initials => App?.Initials ?? "?";
         /// <summary>The row of the list for screen readers.</summary>
         public override string ToString() => string.Join(", ", new[] { Title, StateLabel, MessageLine }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -192,7 +255,7 @@ namespace J365.IntunePSApp.Core
         internal void Reset()
         {
             Warnings.Clear();
-            Result = null;
+            if (!OnlyPublishes) Result = null;
             Publication = null;
             Update(BatchState.Waiting, "", 0);
         }
@@ -214,6 +277,12 @@ namespace J365.IntunePSApp.Core
     /// </summary>
     public static class BatchPackager
     {
+        /// <summary>
+        /// What a command ends with: 0 only when everything that was asked for was done, each package generated and, with the
+        /// publication, in Intune with its supersedence and its assignment. Otherwise 1.
+        /// </summary>
+        public static int ExitCode(IEnumerable<BatchItem> items, bool publish)
+            => items.All(i => publish ? i.Publication is { IsPublished: true, IsPartial: false } : i.Succeeded) ? 0 : 1;
 
         /// <summary>The items of a batch: each application with the installer the editor would choose for it.</summary>
         public static List<BatchItem> Plan(IEnumerable<CatalogApp> apps, AppConfig cfg)
@@ -251,24 +320,41 @@ namespace J365.IntunePSApp.Core
                 s.ReinstallRound = string.IsNullOrWhiteSpace(o.ReinstallRound) ? ScriptGenerator.NewReinstallRound() : o.ReinstallRound.Trim();
             }
             if (o.SignScripts) s.SignScripts = true;
+            ApplyRequirements(s, o);
+        }
+
+        /// <summary>What Intune asks before it installs, where the batch (or the command line) says it; the rest stays as the package has it.</summary>
+        public static void ApplyRequirements(PackageSettings s, BatchOptions o)
+        {
+            if (o.UpdateOnly) s.UpdateOnly = true;
+            if (o.MaxInstallMinutes > 0) s.MaxInstallMinutes = o.MaxInstallMinutes;
+            if (o.MinimumFreeDiskMB > 0) s.MinimumFreeDiskMB = o.MinimumFreeDiskMB;
         }
 
         /// <summary>
         /// Why a package must not be built without someone looking at it: the errors the editor would show, an .exe whose
         /// silent switches are unknown (it would wait for clicks on every device), and a program name that also matches
-        /// other applications of the database (they would be uninstalled, and they would satisfy the detection).
+        /// other applications of the database (they would be uninstalled, and they would satisfy the detection; in a package
+        /// that only updates, they would pass for the application).
         /// </summary>
         public static List<string> Blockers(PackageSettings s, ValidationResult v, CatalogApp app)
         {
             var list = new List<string>(v?.Errors ?? new List<string>());
             if (s.InstallerType == "EXE" && string.IsNullOrWhiteSpace(s.InstallArgs)) list.Add(T("Batch_NoSilentArgs"));
-            bool curatedPattern = !string.IsNullOrWhiteSpace(app?.Extra?.NamePattern);
-            if (s.RemovePreviousVersions && !curatedPattern && CatalogService.Instance.IsLoaded)
-            {
-                var others = CatalogService.Instance.OthersMatching(s.UninstallPattern, s.CatalogId);
-                if (others.Count > 0) list.Add(T("Batch_OthersMatch", s.UninstallPattern, string.Join(", ", others)));
-            }
+            if (SharedName(s, app) is string shared) list.Add(shared);
             return list;
+        }
+
+        /// <summary>
+        /// Why the name of a package reaches too far: the other applications of the database it also matches. Null when there is
+        /// none, or when the name comes from the curated data.
+        /// </summary>
+        internal static string SharedName(PackageSettings s, CatalogApp app)
+        {
+            bool curatedPattern = !string.IsNullOrWhiteSpace(app?.Extra?.NamePattern);
+            if (!(s.RemovePreviousVersions || s.UpdateOnly) || curatedPattern || !CatalogService.Instance.IsLoaded) return null;
+            var others = CatalogService.Instance.OthersMatching(s.UninstallPattern, s.CatalogId);
+            return others.Count == 0 ? null : T(s.RemovePreviousVersions ? "Batch_OthersMatch" : "Batch_OthersMatchUpdate", s.UninstallPattern, string.Join(", ", others));
         }
 
         /// <summary>Notes about a package that was built, for the person who publishes it.</summary>
@@ -296,6 +382,7 @@ namespace J365.IntunePSApp.Core
         public static async Task RunAsync(IReadOnlyList<BatchItem> items, BatchOptions o, CancellationToken ct)
         {
             var cfg = ConfigStore.Current;
+            using var work = LongWork.Begin(Loc.Count("Batch_Status", items.Count));
             // The lines of a publication arrive on threads of the process; they reach the items where the batch started.
             var context = SynchronizationContext.Current;
             void Post(Action a) { if (context == null) a(); else context.Post(_ => a(), null); }
@@ -304,18 +391,23 @@ namespace J365.IntunePSApp.Core
             Task<string> prefetched = null;
             int prefetchedIndex = -1;
 
-            Task<string> StartPrefetch(int fromIndex)
+            void StartPrefetch(int fromIndex)
             {
+                // Still ahead: an application of the Store in between downloads nothing, the one after it is already on its way.
+                if (prefetchedIndex >= fromIndex) return;
                 for (int k = fromIndex; k < items.Count; k++)
                 {
                     var next = items[k];
-                    if (next.Succeeded || next.State == BatchState.PublishFailed || next.App?.IsStore == true) continue;
+                    if (next.Succeeded || next.OnlyPublishes || next.State == BatchState.PublishFailed || next.App?.IsStore == true) continue;
                     if (next.Installer == null || !next.Installer.CanDownload) continue;
+                    // Two packages of one application (two names, two architectures of one file): the file on its way serves both.
+                    if (k > 0 && items[k - 1].Installer == next.Installer) return;
                     prefetchedIndex = k;
-                    return Task.Run(() => CatalogService.DownloadInstallerAsync(next.App, next.Installer, null, ct), ct);
+                    prefetched = DownloadAsync(next, ct);
+                    return;
                 }
                 prefetchedIndex = -1;
-                return null;
+                prefetched = null;
             }
 
             for (int idx = 0; idx < items.Count; idx++)
@@ -327,9 +419,9 @@ namespace J365.IntunePSApp.Core
                     if (!item.IsFinished) item.Finish(BatchState.Cancelled, T("Batch_NotStarted"));
                     continue;
                 }
-                // Generated before, only the publication failed: the publication alone is tried again (or, without
+                // Generated before, only the publication is missing: the publication alone is tried again (or, without
                 // publication this time, the package is simply kept).
-                if (item.State == BatchState.PublishFailed && item.Built)
+                if (item.Built && (item.OnlyPublishes || item.State == BatchState.PublishFailed))
                 {
                     if (o?.Publish == true) await PublishOneAsync(item, o, Post, ct);
                     else item.Finish(item.Warnings.Count > 0 ? BatchState.Warning : BatchState.Done, T("Batch_Built", Path.GetFileName(item.Result.IntuneWinFile)));
@@ -338,11 +430,24 @@ namespace J365.IntunePSApp.Core
                 item.Reset();
                 var currentPrefetch = prefetchedIndex == idx ? prefetched : null;
                 // Prefetch the next installer in the background while this item builds its .intunewin and uploads to Intune.
-                prefetched = StartPrefetch(idx + 1);
+                StartPrefetch(idx + 1);
                 await RunOneAsync(item, cfg, o, Post, currentPrefetch, ct);
             }
             if (prefetched != null) { try { await prefetched; } catch { } }
             Log.Info(T("Log_BatchDone", items.Count(i => i.Built), items.Count));
+        }
+
+        /// <summary>
+        /// Downloads the installer of an item. The percentage reaches the item once its turn came, also for a download that
+        /// started in advance.
+        /// </summary>
+        private static Task<string> DownloadAsync(BatchItem item, CancellationToken ct)
+        {
+            var progress = new Progress<(long Done, long? Total)>(p =>
+            {
+                if (item.State == BatchState.Downloading && p.Total is long total && total > 0) item.Update(BatchState.Downloading, T("Batch_Downloading"), p.Done * 100d / total);
+            });
+            return Task.Run(() => CatalogService.DownloadInstallerAsync(item.App, item.Installer, progress, ct), ct);
         }
 
         private static async Task RunOneAsync(BatchItem item, AppConfig cfg, BatchOptions o, Action<Action> post, Task<string> prefetchedDownload, CancellationToken ct)
@@ -353,20 +458,7 @@ namespace J365.IntunePSApp.Core
             try
             {
                 item.Update(BatchState.Downloading, T("Batch_Downloading"), 0, measured: false);
-                string file;
-                if (prefetchedDownload != null)
-                {
-                    file = await prefetchedDownload;
-                }
-                else
-                {
-                    var download = new Progress<(long Done, long? Total)>(p =>
-                    {
-                        if (item.State == BatchState.Downloading && p.Total is long total && total > 0) item.Update(BatchState.Downloading, T("Batch_Downloading"), p.Done * 100d / total);
-                    });
-                    file = await CatalogService.DownloadInstallerAsync(item.App, item.Installer, download, ct);
-                }
-                item.InstallerFile = file;
+                string file = item.InstallerFile = await (prefetchedDownload ?? DownloadAsync(item, ct));
 
                 item.Update(BatchState.Analyzing, T("Batch_Analyzing"), 0, measured: false);
                 var info = await Task.Run(() => InstallerAnalyzer.Analyze(file), ct);
@@ -375,20 +467,22 @@ namespace J365.IntunePSApp.Core
                 CatalogService.Apply(info, item.App, item.Installer, "download");
                 if (byHash) info.CatalogMatch = "hash";
 
-                var s = Settings(info, cfg, o);
+                var s = item.Earlier != null ? PackageUpdater.Settings(item.Earlier, info, cfg) : Settings(info, cfg, o);
                 var v = PackageBuilder.Validate(s);
-                var blockers = Blockers(s, v, item.App);
+                var blockers = item.Earlier != null ? PackageUpdater.Blockers(item.Earlier, s, v, info, item.Installer) : Blockers(s, v, item.App);
                 if (blockers.Count > 0)
                 {
                     Log.Warn(T("Log_BatchSkipped", item.Title, string.Join(" ", blockers)));
                     item.Finish(BatchState.Skipped, string.Join(" ", blockers));
                     return;
                 }
-                item.Warnings.AddRange(Notes(s, v, item.App, item.Installer));
+                item.Warnings.AddRange(item.Earlier != null ? PackageUpdater.Notes(item, s, v, info) : Notes(s, v, item.App, item.Installer));
 
                 item.Update(BatchState.Building, T("Log_CheckingPsadt"), 0);
                 var build = new Progress<BuildProgressInfo>(p => { if (item.State == BatchState.Building) item.Update(BatchState.Building, p.Step, p.Percent); });
                 item.Result = await Task.Run(() => PackageBuilder.BuildAsync(s, o?.NativePackager == true, ct, build), ct);
+                // Written before the publication: refused, failed or cancelled, the next update still knows which app this is.
+                if (item.Earlier != null) IntunePublisher.KeepOrigin(item.Result.IntuneFolder, item.Earlier.Origin, o?.Publish == true);
                 if (o?.Publish == true) { await PublishOneAsync(item, o, post, ct); return; }
                 if (item.Warnings.Count > 0) item.Finish(BatchState.Warning, string.Join(" ", item.Warnings));
                 else item.Finish(BatchState.Done, T("Batch_Built", Path.GetFileName(item.Result.IntuneWinFile)));
@@ -431,19 +525,27 @@ namespace J365.IntunePSApp.Core
                 // The certificate connects by itself in the script; a user session hands over its refresh token.
                 bool certificate = IntuneConnection.UsesCertificate;
                 if (session == null || (!certificate && string.IsNullOrEmpty(session.RefreshToken))) { item.Finish(BatchState.PublishFailed, T("Auth_ErrNotSignedIn")); return; }
-                var po = o.PublishOptions(certificate);
+                // Published with a domain and connected with an id: the sign-in service says whose domain it is.
+                var origin = item.Earlier?.Origin;
+                if (origin != null && IntuneConnection.IsHere(origin, session.TenantId) == null) origin.TenantGuid = await EntraAuth.TenantOfAsync(origin.TenantId, ct);
+                var po = PackageUpdater.Publication(item.Earlier, o.PublishOptions(certificate), session.TenantId);
+                if (po == null)
+                {
+                    string there = string.IsNullOrWhiteSpace(origin.TenantId) ? "?" : origin.TenantId.Trim();
+                    item.Finish(BatchState.Warning, T(IntuneConnection.IsHere(origin, session.TenantId) == false ? "PkgUpdate_OtherTenant" : "PkgUpdate_UnknownTenant", there));
+                    return;
+                }
                 if (IntunePublisher.Check(po) is string problem) { item.Finish(BatchState.PublishFailed, T(problem)); return; }
-                var r = await IntunePublisher.RunInAppAsync(intune, po, certificate ? null : session.RefreshToken, line => post(() => OnPublishLine(item, line)), ct);
+                var r = await PackageUpdater.PublishAsync(po, p => IntunePublisher.RunInAppAsync(intune, p, certificate ? null : session.RefreshToken, line => post(() => OnPublishLine(item, line)), ct));
                 item.Publication = r;
                 PublishTexts.NoteAnswer(r);
                 if (r?.IsPublished == true)
                 {
                     string text = PublishTexts.Summary(r);
                     if (item.Warnings.Count > 0) text += " " + string.Join(" ", item.Warnings);
-                    bool partial = r.SupersedenceFailed || r.Assignment?.StartsWith("failed", StringComparison.OrdinalIgnoreCase) == true;
-                    item.Finish(partial ? BatchState.Warning : BatchState.Published, text);
+                    item.Finish(r.IsPartial ? BatchState.Warning : BatchState.Published, text);
                 }
-                else item.Finish(BatchState.PublishFailed, r != null ? PublishTexts.Summary(r) : ct.IsCancellationRequested ? T("Ed_PublishCancelled") : T("Batch_PublishNoResult"));
+                else item.Finish(BatchState.PublishFailed, PublishTexts.Outcome(r, ct.IsCancellationRequested).Text);
             }
             catch (OperationCanceledException)
             {
@@ -463,6 +565,10 @@ namespace J365.IntunePSApp.Core
         private static async Task PublishStoreAsync(BatchItem item, AppConfig cfg, BatchOptions o, CancellationToken ct)
         {
             if (o?.Publish != true) { item.Finish(BatchState.Skipped, T("Batch_StoreNeedsPublish")); return; }
+            // Intune has no requirement script for these: "only where it already is" would be everyone.
+            if (o.UpdateOnly && o.AssignIntent != "uninstall") { item.Finish(BatchState.Skipped, T("Batch_StoreNoUpdateOnly")); return; }
+            // Nor a start time: assigned now, everyone would get it now.
+            if (o.AssignIntent != "none" && !string.IsNullOrWhiteSpace(o.AvailableTime)) { item.Finish(BatchState.Skipped, T("Batch_StoreNoStart")); return; }
             item.Update(BatchState.Publishing, T("Batch_StoreReading"), 0, measured: false);
             try
             {
@@ -472,11 +578,10 @@ namespace J365.IntunePSApp.Core
                 if (r.IsPublished)
                 {
                     string text = PublishTexts.Summary(r);
-                    if (r.Assignment?.StartsWith("failed", StringComparison.Ordinal) == true) item.Finish(BatchState.Warning, text);
-                    else item.Finish(BatchState.Published, text);
+                    item.Finish(r.IsPartial ? BatchState.Warning : BatchState.Published, text);
                 }
                 else if (r.Status == "exists") item.Finish(BatchState.Skipped, T("Batch_StoreExists", app.Name));
-                else item.Finish(BatchState.PublishFailed, r.Status == "cancelled" ? T("Ed_PublishCancelled") : PublishTexts.Summary(r));
+                else item.Finish(BatchState.PublishFailed, PublishTexts.Summary(r));
             }
             catch (OperationCanceledException)
             {
@@ -509,24 +614,19 @@ namespace J365.IntunePSApp.Core
             var sb = new StringBuilder();
             sb.Append(T("Batch_ReportHeader")).Append("\r\n");
             foreach (var i in items ?? Enumerable.Empty<BatchItem>())
-                sb.Append(Cell(i.App?.Name)).Append('\t').Append(Cell(i.App?.Version)).Append('\t').Append(Cell(i.StateLabel)).Append('\t')
+                sb.Append(Cell(i.Name)).Append('\t').Append(Cell(i.App?.Version)).Append('\t').Append(Cell(i.StateLabel)).Append('\t')
                   .Append(Cell(i.PackageFolder)).Append('\t').Append(Cell(i.Message)).Append("\r\n");
             return sb.ToString();
         }
 
-        /// <summary>The batch as RFC 4180 CSV text (ready for Excel or tickets).</summary>
-        public static string CsvReport(IEnumerable<BatchItem> items)
+        /// <summary>The batch as RFC 4180 CSV text; for Excel, with the list separator of Windows (<see cref="TextFiles.ListSeparator"/>).</summary>
+        public static string CsvReport(IEnumerable<BatchItem> items, string separator = ",")
         {
-            static string Csv(string text)
-            {
-                string s = Regex.Replace(text ?? "", @"[\r\n]+", " ").Trim();
-                return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-            }
+            static string Csv(string text) => TextFiles.CsvField(text);
             var sb = new StringBuilder();
-            sb.AppendLine(string.Join(",", (T("Batch_ReportHeader") ?? "").Split('\t').Select(Csv)));
-            foreach (var i in items ?? Enumerable.Empty<BatchItem>())
-                sb.Append(Csv(i.App?.Name)).Append(',').Append(Csv(i.App?.Version)).Append(',').Append(Csv(i.StateLabel)).Append(',')
-                  .Append(Csv(i.PackageFolder)).Append(',').Append(Csv(i.Message)).Append("\r\n");
+            void Line(IEnumerable<string> fields) => sb.Append(string.Join(separator, fields.Select(Csv))).Append("\r\n");
+            Line((T("Batch_ReportHeader") ?? "").Split('\t'));
+            foreach (var i in items ?? Enumerable.Empty<BatchItem>()) Line(new[] { i.Name, i.App?.Version, i.StateLabel, i.PackageFolder, i.Message });
             return sb.ToString();
         }
 
@@ -550,17 +650,51 @@ namespace J365.IntunePSApp.Core
                 AssignIntent = o?.AssignIntent ?? "",
                 AssignTo = o?.AssignTo ?? "",
                 GroupId = o?.GroupId ?? "",
-                ExcludeGroupId = o?.ExcludeGroupId ?? ""
+                ExcludeGroupId = o?.ExcludeGroupId ?? "",
+                UpdateOnly = o?.UpdateOnly == true,
+                MaxInstallMinutes = o?.MaxInstallMinutes ?? 0,
+                MinimumFreeDiskMB = o?.MinimumFreeDiskMB ?? 0,
+                FilterId = string.IsNullOrWhiteSpace(o?.FilterId) ? null : o.FilterId.Trim(),
+                FilterMode = string.IsNullOrWhiteSpace(o?.FilterId) ? null : o.FilterMode,
+                AutoUpdate = o?.AutoUpdate == true
             };
             Json.Save(path, manifest);
         }
 
-        /// <summary>Loads a reusable batch kit (.j365batch.json).</summary>
+        /// <summary>
+        /// Loads a reusable batch kit (.j365batch.json). A value or a field nobody knows (a kit written by hand) stops here with
+        /// its name, instead of becoming another choice: an unknown target used to be everyone, and an excluded group under
+        /// another name nobody.
+        /// </summary>
         public static BatchManifest LoadManifest(string path)
         {
-            var m = System.Text.Json.JsonSerializer.Deserialize<BatchManifest>(File.ReadAllText(path, Encoding.UTF8), Json.Options)
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            var m = System.Text.Json.JsonSerializer.Deserialize<BatchManifest>(text, Json.Options)
                     ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
             m.Apps ??= new List<string>();
+            var fields = typeof(BatchManifest).GetProperties().Select(p => p.Name).ToArray();
+            using (var kit = System.Text.Json.JsonDocument.Parse(text, new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true }))
+                foreach (string name in kit.RootElement.EnumerateObject().Select(p => p.Name))
+                {
+                    // "$schema", "_note", "//": a note somebody left there.
+                    if (name.Length == 0 || name[0] is '$' or '_' or '/' || fields.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                    throw new InvalidDataException(CommandLine.Similar(name, fields) is string similar ? T("Batch_KitUnknownSimilar", name, similar) : T("Batch_KitUnknown", name));
+                }
+            void Known(string name, string value, string[] choices, string[] alsoAccepted = null)
+            {
+                if (!string.IsNullOrWhiteSpace(value) && BatchOptions.Choice(value, choices.Concat(alsoAccepted ?? Array.Empty<string>()).ToArray()) == null)
+                    throw new InvalidDataException(T("Batch_KitValue", name, value, string.Join(" | ", choices)));
+            }
+            Known(nameof(m.DeployMode), m.DeployMode, DeployModes.All, CommandLine.OldModes);
+            Known(nameof(m.ExistingVersions), m.ExistingVersions, ExistingVersions.All);
+            Known(nameof(m.PerUserCopies), m.PerUserCopies, PerUserCopies.All);
+            Known(nameof(m.IfExists), m.IfExists, CommandLine.ExistingApps);
+            Known(nameof(m.SupersedenceType), m.SupersedenceType, CommandLine.SupersedenceTypes);
+            Known(nameof(m.AssignIntent), m.AssignIntent, CommandLine.Intents);
+            Known(nameof(m.AssignTo), m.AssignTo, CommandLine.Targets);
+            Known(nameof(m.FilterMode), m.FilterMode, CommandLine.FilterModes);
+            if (m.MaxInstallMinutes < 0 || m.MaxInstallMinutes > PackageBuilder.LongestInstallMinutes)
+                throw new InvalidDataException(T("Batch_KitValue", nameof(m.MaxInstallMinutes), m.MaxInstallMinutes, $"1-{PackageBuilder.LongestInstallMinutes}"));
             return m;
         }
     }

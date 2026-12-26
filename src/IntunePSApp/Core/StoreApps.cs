@@ -96,8 +96,9 @@ namespace J365.IntunePSApp.Core
             // An id the search does not return: its manifest decides (the authoritative answer of the Store).
             if (byId && list.Count == 0)
             {
+                // Only "the Store has no such app" is an answer: a Store that did not answer is asked again the next time.
                 try { list.Add(await FindAsync(q, ConfigStore.Current.PreferredLocale, ct)); }
-                catch (IOException) { }
+                catch (StoreNotFoundException) { }
             }
             if (Searches.Count > 200) Searches.Clear();
             Searches[key] = list;
@@ -153,12 +154,12 @@ namespace J365.IntunePSApp.Core
         public static async Task<StoreApp> GetAsync(string id, string locale, CancellationToken ct)
         {
             id = (id ?? "").Trim().ToUpperInvariant();
-            if (!IsStoreId(id)) throw new IOException(T("Store_ErrNotFound", id));
+            if (!IsStoreId(id)) throw new StoreNotFoundException(id);
             string market = Market(locale);
             string cacheKey = $"{id}|{market}|{(locale ?? "").ToLowerInvariant()}";
             if (Details.TryGetValue(cacheKey, out var known)) return known;
             var app = ParseManifest(await GetStringAsync($"{ApiUrl}/packageManifests/{Uri.EscapeDataString(id)}?Market={market}", ct))
-                      ?? throw new IOException(T("Store_ErrNotFound", id));
+                      ?? throw new StoreNotFoundException(id);
             bool displayOk = false;
             try
             {
@@ -266,7 +267,13 @@ namespace J365.IntunePSApp.Core
         {
             var (body, error) = await Http.GetStringAsync(url, 30, ct);
             ct.ThrowIfCancellationRequested();
-            return body ?? throw new IOException(error == "HTTP 404" ? T("Store_ErrNotFound", url.Split('?')[0].Split('/')[^1]) : T("Store_ErrUnavailable", error));
+            return body ?? throw (error == "HTTP 404" ? new StoreNotFoundException(url.Split('?')[0].Split('/')[^1]) : new IOException(T("Store_ErrUnavailable", error)));
+        }
+
+        /// <summary>The Store answered that it has no such app (any other failure is an <see cref="IOException"/> of its own).</summary>
+        private sealed class StoreNotFoundException : IOException
+        {
+            public StoreNotFoundException(string id) : base(T("Store_ErrNotFound", id)) { }
         }
 
         private static string FirstText(params string[] texts) => texts.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))?.Trim() ?? "";
@@ -313,31 +320,54 @@ namespace J365.IntunePSApp.Core
             return body;
         }
 
-        /// <summary>The assignment of a Store app, with the toasts of the batch (hidden for silent deployments).</summary>
+        /// <summary>
+        /// The assignment of a Store app, with the toasts of the batch (hidden for silent deployments), and the group that is
+        /// left out of it. A target nobody knows is refused, never taken for all users.
+        /// </summary>
         public static JsonObject AssignmentBody(PublishOptions po, string notifications)
         {
             JsonObject target = po.AssignTo switch
             {
+                "AllUsers" => new JsonObject { ["@odata.type"] = "#microsoft.graph.allLicensedUsersAssignmentTarget" },
                 "AllDevices" => new JsonObject { ["@odata.type"] = "#microsoft.graph.allDevicesAssignmentTarget" },
                 "Group" => new JsonObject { ["@odata.type"] = "#microsoft.graph.groupAssignmentTarget", ["groupId"] = po.GroupId },
-                _ => new JsonObject { ["@odata.type"] = "#microsoft.graph.allLicensedUsersAssignmentTarget" }
+                _ => throw new ArgumentException("Unknown assignment target: " + po.AssignTo)
             };
-            return new JsonObject
+            if (IntunePublisher.IsGuid(po.FilterId))
             {
-                ["mobileAppAssignments"] = new JsonArray(new JsonObject
+                target["deviceAndAppManagementAssignmentFilterId"] = Guid.Parse(po.FilterId.Trim()).ToString();
+                target["deviceAndAppManagementAssignmentFilterType"] = po.FilterMode == "exclude" ? "exclude" : "include";
+            }
+            // The Store has a deadline and no start: an assignment that starts later never gets here.
+            JsonObject times = AssignmentTime.ForGraph(po.DeadlineTime) is string deadline ? new JsonObject
+            {
+                ["@odata.type"] = "#microsoft.graph.winGetAppInstallTimeSettings",
+                ["useLocalTime"] = !po.UtcTime,
+                ["deadlineDateTime"] = deadline
+            } : null;
+            var assignments = new JsonArray(new JsonObject
+            {
+                ["@odata.type"] = "#microsoft.graph.mobileAppAssignment",
+                ["intent"] = po.AssignIntent,
+                ["target"] = target,
+                ["settings"] = new JsonObject
+                {
+                    ["@odata.type"] = "#microsoft.graph.winGetAppAssignmentSettings",
+                    ["notifications"] = notifications,
+                    ["restartSettings"] = null,
+                    ["installTimeSettings"] = times
+                }
+            });
+            if (IntunePublisher.IsGuid(po.ExcludeGroupId))
+                assignments.Add(new JsonObject
                 {
                     ["@odata.type"] = "#microsoft.graph.mobileAppAssignment",
                     ["intent"] = po.AssignIntent,
-                    ["target"] = target,
-                    ["settings"] = new JsonObject
-                    {
-                        ["@odata.type"] = "#microsoft.graph.winGetAppAssignmentSettings",
-                        ["notifications"] = notifications,
-                        ["restartSettings"] = null,
-                        ["installTimeSettings"] = null
-                    }
-                })
-            };
+                    ["target"] = new JsonObject { ["@odata.type"] = "#microsoft.graph.exclusionGroupAssignmentTarget", ["groupId"] = Guid.Parse(po.ExcludeGroupId.Trim()).ToString() },
+                    // An exclusion has no settings (the admin center sends null).
+                    ["settings"] = null
+                });
+            return new JsonObject { ["mobileAppAssignments"] = assignments };
         }
 
         /// <summary>
@@ -347,12 +377,16 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public static async Task<PublishResult> PublishAsync(StoreApp app, BatchOptions o, Action<string> step, CancellationToken ct)
         {
+            step?.Invoke(T("Publish_StepSignIn"));
+            var token = await IntuneConnection.RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
+            return await PublishAsync(IntuneConnection.Client(token), app, o, step, ct);
+        }
+
+        internal static async Task<PublishResult> PublishAsync(Graph g, StoreApp app, BatchOptions o, Action<string> step, CancellationToken ct)
+        {
             var result = new PublishResult { Status = "failed", DisplayName = app.Name, TenantId = IntuneConnection.TenantLabel, Utc = DateTime.UtcNow.ToString("o") };
             try
             {
-                step?.Invoke(T("Publish_StepSignIn"));
-                var token = await IntuneConnection.RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
-                var g = new Graph(token.AccessToken);
                 var po = o.PublishOptions(IntuneConnection.UsesCertificate);
                 string notifications = PackageBuilder.IntuneNotifications(new PackageSettings { DeployMode = o.DeployMode });
 
@@ -374,6 +408,8 @@ namespace J365.IntunePSApp.Core
                     IntuneConnection.NoteIntune(refused: false);
                     result.Status = "published";
                     result.Action = "updated";
+                    // Asked to assign, and nobody gets the app that was already there: said, never assigned behind the administrator.
+                    if (po.AssignIntent != "none" && await HasNoAssignmentAsync(g, existing, ct)) result.Assignment = "none";
                     return result;
                 }
 
@@ -382,8 +418,10 @@ namespace J365.IntunePSApp.Core
                 var createStarted = DateTimeOffset.UtcNow.AddMinutes(-2);
                 try
                 {
-                    // Never sent twice: a second POST after a lost answer made a duplicate app (the script does the same).
-                    var created = await g.SendAsync(HttpMethod.Post, "/beta/deviceAppManagement/mobileApps", AppBody(app, owner, icon, iconType), ct, repeatable: false);
+                    // Never sent twice: a second POST after a lost answer made a duplicate app (the script does the same). Not
+                    // stopped halfway either: the app would be in Intune and the result would say that nothing was done.
+                    ct.ThrowIfCancellationRequested();
+                    var created = await g.SendAsync(HttpMethod.Post, "/beta/deviceAppManagement/mobileApps", AppBody(app, owner, icon, iconType), CancellationToken.None, repeatable: false);
                     id = created?["id"]?.GetValue<string>() ?? throw new InvalidDataException(T("Batch_PublishNoResult"));
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested && (ex is HttpRequestException || (ex is GraphException ge && ge.Status >= 500)))
@@ -398,31 +436,21 @@ namespace J365.IntunePSApp.Core
                 result.Status = "published";
                 result.Action = "created";
 
-                if (po.AssignIntent is "available" or "required")
+                if (po.AssignIntent != "none")
                 {
                     step?.Invoke(T("Publish_StepAssigning"));
-                    // Intune assigns an app once it has read it from the Store (publishingState "published").
-                    for (int i = 0; i < 40; i++)
-                    {
-                        // The app exists already: a failed read (a 404 right after the creation, a timeout) only ends the
-                        // wait, it does not turn a created app into a failure (the script waits the same way).
-                        string state;
-                        try { state = (await g.GetAsync($"/beta/deviceAppManagement/mobileApps/{id}?$select=publishingState", ct))?["publishingState"]?.GetValue<string>() ?? ""; }
-                        catch (Exception ex) when (!ct.IsCancellationRequested && (ex is GraphException || ex is HttpRequestException)) { break; }
-                        if (state.Length == 0 || state == "published") break;
-                        await Task.Delay(TimeSpan.FromSeconds(3), ct);
-                    }
-                    string label = po.AssignIntent + " for " + po.AssignTo + (po.AssignTo == "Group" ? " " + po.GroupId : "");
+                    // The app is in Intune: whatever stops the assignment is said, and it can be done in the admin center.
                     try
                     {
+                        await WaitPublishedAsync(g, id, ct);
                         await g.SendAsync(HttpMethod.Post, $"/beta/deviceAppManagement/mobileApps/{id}/assign", AssignmentBody(po, notifications), ct);
-                        result.Assignment = label;
+                        result.Assignment = po.AssignIntent + " for " + po.AssignTo + (po.AssignTo == "Group" ? " " + po.GroupId : "")
+                            + (IntunePublisher.IsGuid(po.ExcludeGroupId) ? " (excluding " + po.ExcludeGroupId.Trim() + ")" : "")
+                            + (IntunePublisher.IsGuid(po.FilterId) ? $", filter {po.FilterId.Trim()} ({po.FilterMode})" : "")
+                            + (AssignmentTime.Text(po.DeadlineTime) is { Length: > 0 } deadline ? ", deadline " + deadline + (po.UtcTime ? " UTC" : " (time of each device)") : "");
                     }
-                    catch (GraphException ex)
-                    {
-                        // The app is in Intune: the assignment can be done in the admin center.
-                        result.Assignment = "failed: " + ex.Message;
-                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { result.Assignment = "failed: " + T("Publish_CancelledBeforeAssign"); }
+                    catch (Exception ex) when (ex is GraphException || ex is HttpRequestException) { result.Assignment = "failed: " + ex.Message; }
                 }
                 return result;
             }
@@ -433,11 +461,34 @@ namespace J365.IntunePSApp.Core
             }
             catch (Exception ex)
             {
-                if (ex is GraphException g && IntuneDiagnosis.IsRefusal(g)) IntuneConnection.NoteIntune(refused: true);
+                if (ex is GraphException refusal && IntuneDiagnosis.IsRefusal(refusal)) IntuneConnection.NoteIntune(refused: true);
                 result.Status = "failed";
                 result.Error = ex.Message;
                 return result;
             }
+        }
+
+        /// <summary>
+        /// Intune assigns an app once it has read it from the Store (publishingState "published"). A failed read (a 404 right
+        /// after the creation, a timeout) only ends the wait: the app exists already (the script waits the same way).
+        /// </summary>
+        private static async Task WaitPublishedAsync(Graph g, string id, CancellationToken ct)
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                string state;
+                try { state = (await g.GetAsync($"/beta/deviceAppManagement/mobileApps/{id}?$select=publishingState", ct))?["publishingState"]?.GetValue<string>() ?? ""; }
+                catch (Exception ex) when (!ct.IsCancellationRequested && (ex is GraphException || ex is HttpRequestException)) { return; }
+                if (state.Length == 0 || state == "published") return;
+                await Task.Delay(TimeSpan.FromSeconds(3), ct);
+            }
+        }
+
+        /// <summary>True when Intune answers that the app has no assignment at all (not when it cannot be read).</summary>
+        private static async Task<bool> HasNoAssignmentAsync(Graph g, string id, CancellationToken ct)
+        {
+            try { return (await g.GetAsync($"/beta/deviceAppManagement/mobileApps/{id}/assignments", ct))?["value"] is JsonArray { Count: 0 }; }
+            catch (Exception ex) when (!ct.IsCancellationRequested && (ex is GraphException || ex is HttpRequestException)) { return false; }
         }
 
         /// <summary>The id of a Store app of Intune with this product id, or null.</summary>

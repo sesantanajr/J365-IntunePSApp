@@ -51,8 +51,9 @@ jobs:
           pages = {os.path.splitext(os.path.basename(p))[0] for p in src_files}
           for p in src_files:
               txt = open(p, encoding='utf-8').read()
-              txt = re.sub(r'\]\(([A-Za-z0-9\-]+)\.md\)', lambda m: f']({m.group(1)})' if m.group(1) in pages else m.group(0), txt)
-              txt = re.sub(r'href="([A-Za-z0-9\-]+)\.md"', lambda m: f'href="{m.group(1)}"' if m.group(1) in pages else m.group(0), txt)
+              # A page has no ".md" in its address, with or without a section after it (Page.md#section): such a link opens the raw text.
+              txt = re.sub(r'\]\(([A-Za-z0-9\-]+)\.md(#[^)\s]*)?\)', lambda m: f']({m.group(1)}{m.group(2) or ""})' if m.group(1) in pages else m.group(0), txt)
+              txt = re.sub(r'href="([A-Za-z0-9\-]+)\.md(#[^"\s]*)?"', lambda m: f'href="{m.group(1)}{m.group(2) or ""}"' if m.group(1) in pages else m.group(0), txt)
               with open(os.path.join(dest, os.path.basename(p)), 'w', encoding='utf-8') as out:
                   out.write(txt)
           print(f"Prepared {len(src_files)} Wiki pages.")

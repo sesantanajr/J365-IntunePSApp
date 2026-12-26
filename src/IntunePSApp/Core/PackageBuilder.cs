@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -32,6 +33,7 @@ namespace J365.IntunePSApp.Core
         public const string InstructionsTxt = "Intune-Instructions.txt";
         public const string AppIcon = "AppIcon.png";
         public const string DetectionPrefix = "Detection_";
+        public const string RequirementPrefix = "Requirement_";
 
         private const string LegacyPackageDir = "Pacote_PSADT";
         private const string LegacyProjectFile = "projeto.json";
@@ -43,6 +45,14 @@ namespace J365.IntunePSApp.Core
             => names.Select(n => Path.Combine(dir, n)).FirstOrDefault(File.Exists);
 
         public static string FindProject(string folder) => FirstFile(folder, ProjectFile, LegacyProjectFile);
+
+        /// <summary>Intune\intune-app.json: what the package tells Intune; null when it is not there or cannot be read.</summary>
+        public static JsonNode ReadMetadata(string intuneFolder)
+        {
+            try { return JsonNode.Parse(File.ReadAllText(Path.Combine(intuneFolder, MetadataFile))); }
+            catch { return null; }
+        }
+
         public static string FindInstructions(string folder) => FirstFile(Path.Combine(folder, IntuneDir), InstructionsHtml, LegacyInstructionsHtml);
         public static string FindIcon(string folder) => FirstFile(Path.Combine(folder, IntuneDir), AppIcon, LegacyAppIcon);
 
@@ -53,6 +63,13 @@ namespace J365.IntunePSApp.Core
         {
             string dir = Path.Combine(folder, IntuneDir);
             return Directory.Exists(dir) ? Directory.GetFiles(dir, "*.intunewin").FirstOrDefault() : null;
+        }
+
+        /// <summary>The script of the requirement of a package that only updates; null in the others.</summary>
+        public static string FindRequirement(string folder)
+        {
+            string dir = Path.Combine(folder, IntuneDir);
+            return Directory.Exists(dir) ? Directory.GetFiles(dir, RequirementPrefix + "*.ps1").FirstOrDefault() : null;
         }
 
         public static string FindDetection(string folder)
@@ -84,6 +101,9 @@ namespace J365.IntunePSApp.Core
         public string IntuneWinFile { get; set; }
         public string IntuneWinSha256 { get; set; }
         public string DetectionScript { get; set; }
+        /// <summary>Script of the requirement of a package that only updates; absent in the others.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string RequirementScript { get; set; }
         public string Icon { get; set; }
         public string InstallCommandLine { get; set; }
         public string UninstallCommandLine { get; set; }
@@ -91,7 +111,11 @@ namespace J365.IntunePSApp.Core
         public string RestartBehavior { get; set; } = "basedOnReturnCode";
         /// <summary>Toasts of the assignment: hideAll for a silent package, showAll for one that notifies.</summary>
         public string Notifications { get; set; } = "showAll";
-        public int MaximumInstallationTimeInMinutes { get; set; } = 60;
+        public int MaximumInstallationTimeInMinutes { get; set; } = PackageBuilder.DefaultInstallMinutes;
+        /// <summary>Free disk space the device needs; absent when the package does not ask for any.</summary>
+        [JsonPropertyName("minimumFreeDiskSpaceInMB")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int MinimumFreeDiskSpaceInMB { get; set; }
         public bool AllowAvailableUninstall { get; set; } = true;
         public string Architecture { get; set; }
         public string MinimumSupportedWindowsRelease { get; set; }
@@ -102,6 +126,12 @@ namespace J365.IntunePSApp.Core
     /// <summary>Orchestrates a build: PSADT template + installer + actions + branding + detection + .intunewin + instructions.</summary>
     public static class PackageBuilder
     {
+        /// <summary>Minutes Intune gives an installation when the package asks for nothing else.</summary>
+        public const int DefaultInstallMinutes = 60;
+        /// <summary>The most Intune accepts: 24 hours.</summary>
+        public const int LongestInstallMinutes = 1440;
+        public static int InstallMinutes(PackageSettings s) => s.MaxInstallMinutes > 0 ? s.MaxInstallMinutes : DefaultInstallMinutes;
+
         public static readonly string[] MinimumOsOptions = { "W10_1607", "W10_1809", "W10_1909", "W10_2004", "W10_21H2", "W10_22H2", "W11_21H2", "W11_22H2", "W11_23H2", "W11_24H2", "W11_25H2" };
 
         private static readonly JsonSerializerOptions MetadataJson = new JsonSerializerOptions(Json.Options) { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -131,10 +161,49 @@ namespace J365.IntunePSApp.Core
 
         // ------------------------------------------------------------------ projects
 
+        /// <summary>
+        /// The project as it was saved: nothing is migrated and the installer is not opened (see <see cref="LoadProject"/>).
+        /// A file that is not a project is refused: any JSON would otherwise open as an empty package, and saving it would
+        /// overwrite the file.
+        /// </summary>
+        public static PackageSettings ReadProject(string file)
+        {
+            using var json = JsonDocument.Parse(Json.ReadShared(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            switch (KindOf(json.RootElement))
+            {
+                case JsonKind.Kit: throw new InvalidDataException(T("Err_ProjectIsKit", Path.GetFileName(file)));
+                case JsonKind.Other: throw new InvalidDataException(T("Err_ProjectNotOne", Path.GetFileName(file)));
+            }
+            return json.RootElement.Deserialize<PackageSettings>(Json.Options) ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+        }
+
+        private enum JsonKind { Project, Kit, Other }
+
+        /// <summary>A project names an application or an installer (in every version of the format); a batch kit has a list of applications.</summary>
+        private static JsonKind KindOf(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object) return JsonKind.Other;
+            bool Has(string name) => root.EnumerateObject().Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (Has(nameof(PackageSettings.AppName)) || Has(nameof(PackageSettings.InstallerPath))) return JsonKind.Project;
+            return Has(nameof(BatchManifest.Apps)) ? JsonKind.Kit : JsonKind.Other;
+        }
+
+        /// <summary>True for the file of a batch kit, whatever its name.</summary>
+        public static bool IsBatchKit(string file)
+        {
+            if (file.EndsWith(".j365batch.json", StringComparison.OrdinalIgnoreCase)) return true;
+            try
+            {
+                using var json = JsonDocument.Parse(Json.ReadShared(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                return KindOf(json.RootElement) == JsonKind.Kit;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>The project ready to be edited or built, whatever version of the application saved it.</summary>
         public static PackageSettings LoadProject(string file)
         {
-            var s = JsonSerializer.Deserialize<PackageSettings>(File.ReadAllText(file, Encoding.UTF8), Json.Options)
-                    ?? throw new InvalidDataException(T("Err_ProjectInvalid"));
+            var s = ReadProject(file);
             Migrate(s);
             // A project from another computer (or an output folder that was moved) builds into the folder of Settings.
             if (!string.IsNullOrWhiteSpace(s.OutputRoot) && !Directory.Exists(s.OutputRoot)) s.OutputRoot = "";
@@ -187,7 +256,7 @@ namespace J365.IntunePSApp.Core
 
             string pat = s.UninstallPattern ?? "";
             if (string.IsNullOrWhiteSpace(pat)) v.Errors.Add(T("Val_UninstallPattern"));
-            else if (Regex.Replace(pat, @"[\*\?\s]", "").Length < 3) v.Errors.Add(T("Val_PatternTooGeneric", pat));
+            else if (Names.PatternLetters(pat) < 3) v.Errors.Add(T("Val_PatternTooGeneric", pat));
 
             if (s.InstallerType == "EXE" && string.IsNullOrWhiteSpace(s.InstallArgs)) v.Warnings.Add(T("Val_Warn_NoSilentArgs"));
             // A setup program of the catalog that installs an MSI is removed with msiexec /x by its product code: no switches needed.
@@ -201,6 +270,12 @@ namespace J365.IntunePSApp.Core
             foreach (var p in s.ProcessesToClose) if (!Regex.IsMatch(p, @"^[\w\.\-\+ ]+$")) v.Errors.Add(T("Val_ProcessName", p));
             if (s.CloseAppsCountdown < 0 || s.CloseAppsCountdown > 3000) v.Errors.Add(T("Val_CloseCountdown"));
             if (s.RestartPrompt && (s.RestartCountdown < 60 || s.RestartCountdown > 86400)) v.Errors.Add(T("Val_RestartCountdown"));
+            if (s.MaxInstallMinutes < 0 || s.MaxInstallMinutes > LongestInstallMinutes) v.Errors.Add(T("Val_InstallTime"));
+            if (s.MinimumFreeDiskMB < 0) v.Errors.Add(T("Val_FreeDisk"));
+            if (s.UpdateOnly && !ScriptGenerator.KnowsInstalledCopies(s)) v.Errors.Add(T("Val_UpdateOnly"));
+            // The time of Intune runs while the package waits for the applications to be closed.
+            int wait = ScriptGenerator.IsSilent(s) || s.ProcessesToClose.Count == 0 ? 0 : (s.CloseAppsCountdown + 59) / 60;
+            if (wait * 4 > InstallMinutes(s) * 3) v.Warnings.Add(T("Val_Warn_InstallTime", wait, InstallMinutes(s)));
             if (!string.IsNullOrWhiteSpace(s.LogoPath) && !File.Exists(s.LogoPath)) v.Errors.Add(T("Val_LogoMissing", s.LogoPath));
             if (!string.IsNullOrWhiteSpace(s.AppIconPath) && !File.Exists(s.AppIconPath)) v.Errors.Add(T("Val_IconMissing", s.AppIconPath));
             if (!string.IsNullOrWhiteSpace(s.AccentColor) && !Regex.IsMatch(s.AccentColor.Trim(), "^#?[0-9A-Fa-f]{6}$")) v.Errors.Add(T("Val_AccentColor"));
@@ -242,6 +317,8 @@ namespace J365.IntunePSApp.Core
             {
                 v.Errors.AddRange(ActionCatalog.Validate(a));
                 v.Warnings.AddRange(ActionCatalog.Warnings(a, s.InstallBehavior == "User"));
+                if (a.Type == "ImportRegFile" && s.InstallBehavior != "User" && WritesUserHive(ExtraFile(s, a.P("Source"))))
+                    v.Warnings.Add(T("Val_Warn_ActionHkcu", $"HKEY_CURRENT_USER ({a.P("Source").Trim()})"));
                 foreach (var reference in PackageFileReferences(a))
                 {
                     string first = reference.Replace('/', '\\').TrimStart('.', '\\').Split('\\')[0];
@@ -253,7 +330,7 @@ namespace J365.IntunePSApp.Core
             switch (s.DetectionMethod)
             {
                 case "Registry":
-                    if (Regex.Replace(s.DetectionNamePattern ?? "", @"[\*\?\s]", "").Length < 2) v.Errors.Add(T("Val_DetName"));
+                    if (Names.PatternLetters(s.DetectionNamePattern) < 2) v.Errors.Add(T("Val_DetName"));
                     break;
                 case "ProductCode":
                     if (string.IsNullOrWhiteSpace(s.MsiProductCode)) v.Errors.Add(T("Val_DetCode"));
@@ -264,7 +341,7 @@ namespace J365.IntunePSApp.Core
                     else ValidateDetectionFileWarnings(s, v);
                     break;
                 case "RegistryAndFile":
-                    if (Regex.Replace(s.DetectionNamePattern ?? "", @"[\*\?\s]", "").Length < 2) v.Errors.Add(T("Val_DetName"));
+                    if (Names.PatternLetters(s.DetectionNamePattern) < 2) v.Errors.Add(T("Val_DetName"));
                     if (string.IsNullOrWhiteSpace(s.DetectionFilePath)) v.Errors.Add(T("Val_DetFile"));
                     else ValidateDetectionFileWarnings(s, v);
                     break;
@@ -327,7 +404,21 @@ namespace J365.IntunePSApp.Core
             return Names.Safe($"{app}_{version}");
         }
 
-        /// <summary>Names of package files (SupportFiles) an action depends on.</summary>
+        /// <summary>The file on this computer that an action names inside SupportFiles ("settings.reg", "folder\settings.reg"), or null.</summary>
+        private static string ExtraFile(PackageSettings s, string reference)
+        {
+            var parts = (reference ?? "").Trim().Replace('/', '\\').TrimStart('.', '\\').Split('\\', 2);
+            string extra = s.ExtraFiles.FirstOrDefault(f => string.Equals(Path.GetFileName(f.TrimEnd('\\')), parts[0], StringComparison.OrdinalIgnoreCase));
+            return extra == null ? null : parts.Length > 1 ? Path.Combine(extra, parts[1]) : extra;
+        }
+
+        /// <summary>True for a .reg file with a key of HKEY_CURRENT_USER: imported by SYSTEM, it goes to the hive of SYSTEM.</summary>
+        private static bool WritesUserHive(string file)
+        {
+            try { return file != null && File.Exists(file) && File.ReadLines(file).Any(l => Regex.IsMatch(l, @"^\s*\[-?HKEY_CURRENT_USER(\\|\])", RegexOptions.IgnoreCase)); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return false; }
+        }
+
         private static IEnumerable<string> PackageFileReferences(PackageAction a)
         {
             switch (a.Type)
@@ -390,6 +481,7 @@ namespace J365.IntunePSApp.Core
         {
             // The package log and tool cache are process-wide. Capture inputs before waiting.
             var snapshot = input.Clone();
+            using var work = LongWork.Begin(T("Work_Building", $"{input.AppName} {input.AppVersion}".Trim()));
             await BuildGate.WaitAsync(ct);
             try { return await BuildCoreAsync(snapshot, forceNative, ct, progress); }
             finally { BuildGate.Release(); }
@@ -411,6 +503,7 @@ namespace J365.IntunePSApp.Core
             var bp = PlanProgress(s, outRoot, forceNative, progress);
             var sw = Stopwatch.StartNew();
             Log.Step(T("Log_BuildStart", s.AppName, s.AppVersion));
+            RequireSpace(s, outRoot);
             if (ScriptGenerator.Reinstalls(s)) Log.Info(T("Log_ReinstallRound", ScriptGenerator.RoundLabel(s.ReinstallRound)));
             Log.Step(T("Log_CheckingPsadt"));
             bp.Begin("psadt", T("Log_CheckingPsadt"));
@@ -532,9 +625,18 @@ namespace J365.IntunePSApp.Core
                 var detErr = await Task.Run(() => PowerShellValidator.Validate(detPath), ct);
                 if (detErr.Length > 0) throw new InvalidDataException(T("Err_DetectionSyntax", detErr[0]));
                 Log.Ok(T("Log_DetectionOk", Path.GetFileName(detPath)));
+                string reqPath = null;
+                if (s.UpdateOnly)
+                {
+                    reqPath = Path.Combine(intuneDir, PackageLayout.RequirementPrefix + name + ".ps1");
+                    File.WriteAllText(reqPath, ScriptGenerator.RequirementScript(s), Encoding.ASCII);
+                    var reqErrors = await Task.Run(() => PowerShellValidator.Validate(reqPath), ct);
+                    if (reqErrors.Length > 0) throw new InvalidDataException(T("Err_ScriptSyntax") + "\n" + string.Join("\n", reqErrors.Take(5)));
+                    Log.Ok(T("Log_RequirementOk", Path.GetFileName(reqPath)));
+                }
 
                 // The scripts that run on the devices are signed before they are sealed in the .intunewin.
-                if (s.SignScripts) await SignDeviceScriptsAsync(new[] { scriptPath, detPath, userCleanupPath }.Where(f => f != null), check.Warnings, ct);
+                if (s.SignScripts) await SignDeviceScriptsAsync(new[] { scriptPath, detPath, reqPath, userCleanupPath }.Where(f => f != null), check.Warnings, ct);
 
                 Log.Step(T("Log_CreatingIntuneWin"));
                 bp.Begin("intunewin", T("Log_CreatingIntuneWin"));
@@ -560,6 +662,7 @@ namespace J365.IntunePSApp.Core
                     IntuneWinSize = size,
                     Sha256 = sha,
                     DetectionScript = detPath,
+                    RequirementScript = reqPath,
                     AppIcon = icon,
                     InstallCommand = cmds.Install,
                     UninstallCommand = cmds.Uninstall,
@@ -613,6 +716,9 @@ namespace J365.IntunePSApp.Core
                 IntuneWinFile = Path.GetFileName(r.IntuneWinFile),
                 IntuneWinSha256 = r.Sha256,
                 DetectionScript = Path.GetFileName(r.DetectionScript),
+                RequirementScript = r.RequirementScript == null ? null : Path.GetFileName(r.RequirementScript),
+                MaximumInstallationTimeInMinutes = InstallMinutes(s),
+                MinimumFreeDiskSpaceInMB = s.MinimumFreeDiskMB,
                 Icon = r.AppIcon != null ? Path.GetFileName(r.AppIcon) : "",
                 InstallCommandLine = r.InstallCommand,
                 UninstallCommandLine = r.UninstallCommand,
@@ -645,16 +751,35 @@ namespace J365.IntunePSApp.Core
             string thumbprint = AppCertificate.Normalize(ConfigStore.Current.SigningCertThumbprint);
             string tsa = ConfigStore.Current.SigningUseTimestamp ? ConfigStore.Current.SigningTimestampUrl : "";
             string warning = thumbprint.Length == 0 ? T("Log_ScriptSignNoCert") : null;
+            var done = new List<(string, PackageSigner.Result)>();
             foreach (string script in thumbprint.Length == 0 ? Enumerable.Empty<string>() : scripts)
             {
                 var signed = await Task.Run(() => PackageSigner.SignScriptFile(script, thumbprint, tsa), ct);
-                if (signed.Ok) { Log.Ok(T("Log_ScriptSigned", Path.GetFileName(script), signed.Signer)); continue; }
+                if (signed.Ok)
+                {
+                    Log.Ok(T("Log_ScriptSigned", Path.GetFileName(script), signed.Signer));
+                    done.Add((Path.GetFileName(script), signed));
+                    continue;
+                }
                 warning = T("Log_ScriptSignFailed", Path.GetFileName(script) + ": " + signed.Error);
                 break;
             }
+            warning ??= SignatureWarning(done, tsa);
             if (warning == null) return;
             Log.Warn(warning);
             warnings.Add(warning);
+        }
+
+        /// <summary>
+        /// The warning for scripts signed without the timestamp that was asked for, or null: the devices stop accepting them
+        /// when the certificate expires, long after the package was generated.
+        /// </summary>
+        internal static string SignatureWarning(IEnumerable<(string Script, PackageSigner.Result Result)> signed, string server)
+        {
+            var without = signed.Where(s => s.Result.ValidUntil != null).ToList();
+            return without.Count == 0 ? null
+                : T("Log_ScriptSignNoTimestamp", string.Join(", ", without.Select(s => s.Script)), server,
+                    without[0].Result.ValidUntil.Value.ToString("d", Culture()));
         }
 
         /// <summary>Embedded companion script with the product name and repository of this build (forks get their own links).</summary>
@@ -715,6 +840,27 @@ namespace J365.IntunePSApp.Core
             });
         }
 
+        /// <summary>
+        /// Says before anything is copied that the package does not fit on the disk. It took minutes, twice (IntuneWinAppUtil,
+        /// then the built-in packager), and the whole disk to find out.
+        /// </summary>
+        private static void RequireSpace(PackageSettings s, string outRoot)
+        {
+            long content;
+            try
+            {
+                var inst = new FileInfo(s.InstallerPath);
+                var files = s.IncludeInstallerFolder ? InstallerFolderFiles(inst, outRoot) : new List<string> { inst.FullName };
+                foreach (var f in s.ExtraFiles)
+                    if (File.Exists(f)) files.Add(f);
+                    else if (Directory.Exists(f)) files.AddRange(Directory.GetFiles(f, "*", SearchOption.AllDirectories));
+                content = IntuneWinBuilder.DenseBytes(files);
+            }
+            // A file that cannot be read says so when it is copied.
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { return; }
+            DiskSpace.RequireForPackage(AppPaths.Temp, outRoot, content);
+        }
+
         private static long ExtraBytes(PackageSettings s) => s.ExtraFiles.Sum(f =>
             File.Exists(f) ? new FileInfo(f).Length : Directory.Exists(f) ? BuildProgress.FolderSize(f) : 0);
 
@@ -754,45 +900,88 @@ namespace J365.IntunePSApp.Core
 
         // ------------------------------------------------------------------ history
 
+        /// <summary>
+        /// The packages of an output folder, the most recent first. A package whose project cannot be read is listed with the
+        /// reason instead of disappearing. Several are read at a time: on a share each one costs a few round trips.
+        /// A folder that does not exist yet has no packages; one that cannot be reached (the drive disconnected, the server
+        /// off, the access removed) is an error, never an empty list.
+        /// </summary>
         public static List<PackageHistoryItem> History(string outputRoot, CancellationToken ct = default)
         {
-            var list = new List<PackageHistoryItem>();
-            if (string.IsNullOrWhiteSpace(outputRoot) || !Directory.Exists(outputRoot)) return list;
-            foreach (var dir in Directory.EnumerateDirectories(outputRoot))
+            if (string.IsNullOrWhiteSpace(outputRoot)) return new List<PackageHistoryItem>();
+            try { File.GetAttributes(outputRoot); }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
-                ct.ThrowIfCancellationRequested();
-                string proj = PackageLayout.FindProject(dir);
-                if (proj == null) continue;
-                try
-                {
-                    var s = LoadProject(proj);
-                    list.Add(new PackageHistoryItem
-                    {
-                        Folder = dir,
-                        ProjectFile = proj,
-                        AppName = s.AppName,
-                        AppVersion = s.AppVersion,
-                        Vendor = s.AppVendor,
-                        CatalogId = s.CatalogId,
-                        Date = File.GetLastWriteTime(proj),
-                        IntuneWin = PackageLayout.FindIntuneWin(dir),
-                        SummaryHtml = PackageLayout.FindInstructions(dir),
-                        Icon = PackageLayout.FindIcon(dir),
-                        LatestVersion = NewerCatalogVersion(s),
-                        Publication = IntunePublisher.ReadResult(Path.Combine(dir, PackageLayout.IntuneDir)) is { IsPublished: true } published ? published : null
-                    });
-                }
-                catch { }
+                if (Directory.Exists(Path.GetPathRoot(Path.GetFullPath(outputRoot)))) return new List<PackageHistoryItem>();
+                throw new DirectoryNotFoundException(T("Err_OutputUnreachable", outputRoot));
             }
-            return list.OrderByDescending(i => i.Date).ToList();
+            catch (IOException ex) { throw new IOException(T("Err_OutputUnreachable", outputRoot) + " " + ex.Message, ex); }
+            var items = Directory.EnumerateDirectories(outputRoot).AsParallel().WithCancellation(ct).WithDegreeOfParallelism(8)
+                .Select(HistoryItem).Where(i => i != null).ToList();
+            // The same application packaged again: only its newest package offers the update.
+            foreach (var same in items.Where(i => !string.IsNullOrEmpty(i.CatalogId))
+                .GroupBy(i => $"{i.CatalogId}|{i.AppName}|{i.Architecture}|{i.InstallBehavior}", StringComparer.OrdinalIgnoreCase))
+            {
+                var ordered = same.OrderByDescending(i => VersionUtil.Key(i.PackagedVersion), StringComparer.Ordinal).ThenByDescending(i => i.Date).ToList();
+                foreach (var older in ordered.Skip(1)) older.NewerPackage = ordered[0].AppVersion;
+                // Never published, and no update says where it came from (made in the editor, or before 3.2): the app is the one
+                // of the other versions here.
+                var known = ordered.FirstOrDefault(i => i.Origin != null)?.Origin;
+                foreach (var i in ordered) i.Origin ??= known;
+            }
+            return items.OrderByDescending(i => i.Date).ToList();
         }
+
+        private static PackageHistoryItem HistoryItem(string dir)
+        {
+            string proj = null;
+            try
+            {
+                proj = PackageLayout.FindProject(dir);
+                if (proj == null) return null;
+                var s = ReadProject(proj);
+                string intune = Path.Combine(dir, PackageLayout.IntuneDir);
+                var published = IntunePublisher.LastPublished(intune);
+                var origin = IntunePublisher.ReadOrigin(intune);
+                return new PackageHistoryItem
+                {
+                    Folder = dir,
+                    ProjectFile = proj,
+                    AppName = s.AppName,
+                    AppVersion = s.AppVersion,
+                    PackagedVersion = PackagedVersion(s),
+                    Architecture = s.AppArch ?? "",
+                    InstallerType = s.InstallerType ?? "",
+                    InstallBehavior = s.InstallBehavior ?? "",
+                    Vendor = s.AppVendor,
+                    CatalogId = s.CatalogId,
+                    Date = File.GetLastWriteTime(proj),
+                    IntuneWin = PackageLayout.FindIntuneWin(dir),
+                    SummaryHtml = PackageLayout.FindInstructions(dir),
+                    Icon = PackageLayout.FindIcon(dir),
+                    LatestVersion = NewerCatalogVersion(s),
+                    Publication = published,
+                    Origin = published ?? origin.Published,
+                    AwaitsPublication = published == null && origin.Publish
+                };
+            }
+            catch (Exception ex)
+            {
+                DateTime date = DateTime.MinValue;
+                try { date = File.GetLastWriteTime(proj ?? dir); } catch { }
+                return new PackageHistoryItem { Folder = dir, ProjectFile = proj, AppName = Path.GetFileName(dir), AppVersion = "", Date = date, Problem = ex.Message };
+            }
+        }
+
+        /// <summary>The version of the application a project packages, as the database writes it when it came from there.</summary>
+        public static string PackagedVersion(PackageSettings s) => !string.IsNullOrEmpty(s.CatalogVersion) ? s.CatalogVersion : s.AppVersion ?? "";
 
         /// <summary>Version available in the application database when it is newer than the packaged one; otherwise null.</summary>
         public static string NewerCatalogVersion(PackageSettings s)
         {
             var app = CatalogService.Instance.ById(s.CatalogId);
             if (app == null || string.IsNullOrEmpty(app.Version)) return null;
-            string packaged = !string.IsNullOrEmpty(s.CatalogVersion) ? s.CatalogVersion : s.AppVersion;
+            string packaged = PackagedVersion(s);
             if (string.IsNullOrEmpty(packaged)) return null;
             return VersionUtil.Compare(app.Version, packaged) > 0 ? app.Version : null;
         }
@@ -824,6 +1013,7 @@ namespace J365.IntunePSApp.Core
                     Sha256 = savedMeta?.IntuneWinSha256,
                     PsadtVersion = savedMeta?.PsadtVersion,
                     DetectionScript = PackageLayout.FindDetection(dir),
+                    RequirementScript = PackageLayout.FindRequirement(dir),
                     AppIcon = PackageLayout.FindIcon(dir),
                     InstallCommand = cmds.Install,
                     UninstallCommand = cmds.Uninstall,
@@ -845,18 +1035,25 @@ namespace J365.IntunePSApp.Core
         /// </summary>
         public static (bool Detected, bool NoMark, string Output) TestDetection(PackageSettings s)
         {
+            var (exitCode, output) = RunDeviceScript(ScriptGenerator.DetectionScript(s));
+            bool detected = exitCode == 0 && output.Length > 0;
+            return (detected, !detected && output.StartsWith(ScriptGenerator.NoMarkPrefix, StringComparison.Ordinal), output);
+        }
+
+        /// <summary>Runs the requirement of a package that only updates: true when this computer has some version of the application.</summary>
+        public static bool MeetsRequirement(PackageSettings s) => RunDeviceScript(ScriptGenerator.RequirementScript(s)).Output == ScriptGenerator.RequirementMet;
+
+        /// <summary>Runs on this computer a script the package gives to Intune. A run that took too long has no output and no exit code.</summary>
+        private static (int? ExitCode, string Output) RunDeviceScript(string text)
+        {
             PowerShellPolicy.EnsureFullLanguage();
-            string tmp = Path.Combine(AppPaths.Temp, $"detection_{Guid.NewGuid():N}.ps1");
-            File.WriteAllText(tmp, ScriptGenerator.DetectionScript(s), Encoding.ASCII);
+            string tmp = Path.Combine(AppPaths.Temp, $"device_{Guid.NewGuid():N}.ps1");
+            File.WriteAllText(tmp, text, Encoding.ASCII);
             try
             {
                 // Our own freshly generated script: the execution policy is bypassed for this single process only.
-                var psi = ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{tmp}\"");
-                var run = ToolsService.RunPowerShell(psi);
-                string output = run.Output.Trim();
-                bool detected = !run.TimedOut && run.ExitCode == 0 && output.Length > 0;
-                bool noMark = !detected && !run.TimedOut && output.StartsWith(ScriptGenerator.NoMarkPrefix, StringComparison.Ordinal);
-                return (detected, noMark, output);
+                var run = ToolsService.RunPowerShell(ToolsService.PowerShellStartInfo($"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{tmp}\""));
+                return run.TimedOut ? (null, "") : (run.ExitCode, run.Output.Trim());
             }
             finally { try { File.Delete(tmp); } catch { } }
         }

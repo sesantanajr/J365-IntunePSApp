@@ -53,7 +53,8 @@ namespace J365.IntunePSApp.Core
         {
             var report = new AuditReport();
             if (string.IsNullOrEmpty(scriptText)) return report;
-            var lines = scriptText.Replace("\r\n", "\n").Split('\n');
+            // A comment says things the script does not do. When one does not end, the whole text is checked.
+            var lines = (PowerShellValidator.WithoutComments(scriptText) ?? scriptText).Replace("\r\n", "\n").Split('\n');
             // Depth of the braces of an Invoke-ADTAllUsersRegistryAction script block still open (0: outside of one).
             int allUsersDepth = 0;
             for (int i = 0; i < lines.Length; i++)

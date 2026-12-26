@@ -6,6 +6,12 @@
                 Title="J365 IntunePSApp" Width="1120" Height="780" MinWidth="760" MinHeight="520">
   <v:DialogWindow.Resources>
     <BooleanToVisibilityConverter x:Key="Visible"/>
+    <!-- A choice longer than its box goes on in a second line: it is read whole on a small screen and with larger text. -->
+    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+      <Setter Property="ContentTemplate">
+        <Setter.Value><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="StateText" TargetType="TextBlock">
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
@@ -41,21 +47,29 @@
       </Border>
       <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
         <TextBlock x:Name="Heading" Style="{StaticResource H2}" TextWrapping="Wrap"/>
-        <TextBlock Text="{l:T Batch_Intro}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock x:Name="Intro" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,4,0,0"/>
       </StackPanel>
     </DockPanel>
 
     <Grid Grid.Row="1" Margin="0,18,0,14">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="11*" MinWidth="340"/>
+        <!-- Wide enough for the longest choice to be read whole on a screen of 1024 px. -->
+        <ColumnDefinition Width="5*" MinWidth="340"/>
         <ColumnDefinition Width="18"/>
-        <ColumnDefinition Width="10*" MinWidth="260"/>
+        <ColumnDefinition Width="4*" MinWidth="260"/>
       </Grid.ColumnDefinitions>
 
     <!-- Settings shared by every package -->
     <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0">
     <Border x:Name="SettingsCard" Style="{StaticResource Card}" Padding="20,16">
       <StackPanel>
+        <!-- An update of packages already made: each one keeps its own settings -->
+        <StackPanel x:Name="KeptPanel" Visibility="Collapsed">
+          <TextBlock Text="{l:T PkgUpdate_KeptTitle}" Style="{StaticResource H3}"/>
+          <TextBlock Text="{l:T PkgUpdate_KeptText}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+          <TextBlock Text="{l:T PkgUpdate_SkippedText}" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="SharedPanel">
         <TextBlock Text="{l:T Batch_SharedTitle}" Style="{StaticResource H3}"/>
         <Grid Margin="0,4,0,0">
           <Grid.ColumnDefinitions>
@@ -92,8 +106,11 @@
         <TextBlock x:Name="ExistingHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         <CheckBox x:Name="ChkReinstall" Style="{StaticResource Switch}" Content="{l:T Ed_Reinstall}" Margin="0,10,0,0" Click="Reinstall_Click"/>
         <TextBlock x:Name="ReinstallHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+        <CheckBox x:Name="ChkUpdateOnly" Style="{StaticResource Switch}" Content="{l:T Ed_UpdateOnly}" Margin="0,10,0,0" Click="UpdateOnly_Click"/>
+        <TextBlock Text="{l:T Batch_UpdateOnlyHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         <TextBlock x:Name="DefaultsHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
         <CheckBox x:Name="ChkSaveDefaults" Style="{StaticResource Switch}" Content="{l:T Batch_SaveDefaults}" Margin="0,10,0,0"/>
+        </StackPanel>
 
         <!-- Deploy: each package published to Intune as soon as it is generated -->
         <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Margin="0,14,0,0" Padding="0,12,0,0">
@@ -101,38 +118,30 @@
             <CheckBox x:Name="ChkPublish" Style="{StaticResource Switch}" Content="{l:T Batch_Publish}" FontWeight="SemiBold" Checked="Publish_Changed" Unchecked="Publish_Changed"/>
             <TextBlock x:Name="PublishConnection" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             <StackPanel x:Name="PublishPanel" Visibility="Collapsed">
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="*"/>
-                  <ColumnDefinition Width="18"/>
-                  <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel>
-                  <TextBlock Text="{l:T Batch_IfExists}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbIfExists" AutomationProperties.Name="{l:T Batch_IfExists}">
-                    <ComboBoxItem Tag="Update" Content="{l:T Batch_IfExistsUpdate}"/>
-                    <ComboBoxItem Tag="Supersede" Content="{l:T Batch_IfExistsSupersede}"/>
-                    <ComboBoxItem Tag="CreateNew" Content="{l:T Batch_IfExistsNew}"/>
-                    <ComboBoxItem Tag="Fail" Content="{l:T Batch_IfExistsSkip}"/>
-                  </ComboBox>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                  <TextBlock Text="{l:T Publish_Assign}" Style="{StaticResource Label}"/>
-                  <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed" AutomationProperties.Name="{l:T Publish_Assign}">
-                    <ComboBoxItem Tag="none|AllUsers" Content="{l:T Publish_AssignNone}"/>
-                    <ComboBoxItem Tag="available|Group" Content="{l:T Publish_AssignAvailableGroup}"/>
-                    <ComboBoxItem Tag="available|AllUsers" Content="{l:T Publish_AssignAvailableAll}"/>
-                    <ComboBoxItem Tag="required|Group" Content="{l:T Publish_AssignRequiredGroup}"/>
-                    <ComboBoxItem Tag="required|AllUsers" Content="{l:T Publish_AssignRequiredUsers}"/>
-                    <ComboBoxItem Tag="required|AllDevices" Content="{l:T Publish_AssignRequiredDevices}"/>
-                  </ComboBox>
-                </StackPanel>
-              </Grid>
+              <!-- One under the other: who receives the application must be read whole -->
+              <TextBlock Text="{l:T Batch_IfExists}" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="CmbIfExists" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
+                <ComboBoxItem Tag="Update" Content="{l:T Batch_IfExistsUpdate}"/>
+                <ComboBoxItem Tag="Supersede" Content="{l:T Batch_IfExistsSupersede}"/>
+                <ComboBoxItem Tag="CreateNew" Content="{l:T Batch_IfExistsNew}"/>
+                <ComboBoxItem Tag="Fail" Content="{l:T Batch_IfExistsSkip}"/>
+              </ComboBox>
+              <TextBlock Text="{l:T Publish_Assign}" Style="{StaticResource Label}"/>
+              <ComboBox x:Name="CmbAssign" SelectionChanged="Assign_Changed" ToolTip="{Binding SelectedItem.Content, RelativeSource={RelativeSource Self}}">
+                <ComboBoxItem Tag="none|AllUsers" Content="{l:T Publish_AssignNone}"/>
+                <ComboBoxItem Tag="available|Group" Content="{l:T Publish_AssignAvailableGroup}"/>
+                <ComboBoxItem Tag="available|AllUsers" Content="{l:T Publish_AssignAvailableAll}"/>
+                <ComboBoxItem Tag="required|Group" Content="{l:T Publish_AssignRequiredGroup}"/>
+                <ComboBoxItem Tag="required|AllUsers" Content="{l:T Publish_AssignRequiredUsers}"/>
+                <ComboBoxItem Tag="required|AllDevices" Content="{l:T Publish_AssignRequiredDevices}"/>
+              </ComboBox>
               <StackPanel x:Name="GroupPanel" Visibility="Collapsed">
                 <TextBlock Text="{l:T Publish_Group}" Style="{StaticResource Label}"/>
                 <ComboBox x:Name="TxtGroup" IsEditable="True" FontFamily="{StaticResource MonoFont}" AutomationProperties.Name="{l:T Publish_Group}"/>
               </StackPanel>
-              <TextBlock Text="{l:T Batch_PublishHint}" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+              <!-- When it starts and ends, and for which devices: the fields of the publication of one package -->
+              <StackPanel x:Name="DetailsPanel"/>
+              <TextBlock x:Name="PublishHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
             </StackPanel>
           </StackPanel>
         </Border>
@@ -156,7 +165,7 @@
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <Border Width="34" Height="34" CornerRadius="9" Background="{Binding AvatarColor}" VerticalAlignment="Top">
-                <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="SemiBold" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Initials}" Style="{StaticResource Initials}" FontSize="12.5"/>
               </Border>
               <StackPanel Grid.Column="1" Margin="12,0,10,0">
                 <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>

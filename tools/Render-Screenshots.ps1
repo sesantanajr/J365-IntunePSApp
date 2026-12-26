@@ -17,9 +17,23 @@
 .PARAMETER Installer
     An .msi or .exe to analyse and package (for example the 7-Zip MSI). It is copied; the original is not changed.
 
+.PARAMETER Extra
+    Installers packaged before the captures, so Home and My packages show some packages.
+
+.PARAMETER ExtraIds
+    The database IDs of the installers of -Extra, in the same order. The package is then made as if the application had
+    been picked from the catalog while that version was the newest: Home and My packages offer its update.
+
+.PARAMETER Search
+    What is typed in the catalog: the name of the application of -Installer, so its details are on the screen.
+
 .PARAMETER CopyFrom
     A data folder of the application that already has catalog\catalog.json.gz and tools\ (for example
     %LOCALAPPDATA%\J365\IntunePSApp). Without it the application downloads them (--setup).
+
+.PARAMETER Size
+    Size of the window at 100 %. The captures are drawn at that scale whatever the one of this screen; Windows keeps a
+    window within the screen, so a screen that is lower than the window makes captures that are lower too.
 
 .NOTES
     Needs PowerShell 7 (pwsh): Windows PowerShell 5.1 writes dates in JSON as "\/Date(...)\/", which the application
@@ -28,14 +42,20 @@
 .EXAMPLE
     dotnet build src/IntunePSApp -c Release
     pwsh .\tools\Render-Screenshots.ps1 -Installer C:\Installers\7z2606-x64.msi -CopyFrom "$env:LOCALAPPDATA\J365\IntunePSApp"
+
+.EXAMPLE
+    .\tools\Render-Screenshots.ps1 -Installer .\chrome.msi -Search 'Google Chrome' -Extra .\azure-cli.msi, .\node.msi -ExtraIds Microsoft.AzureCLI, OpenJS.NodeJS.24
+
+    Several extra installers: from a PowerShell 7 prompt ("pwsh -File" takes a list as one text).
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
 param
 (
     [Parameter(Mandatory = $true)][string]$Installer,
-    # Installers packaged before the captures (with --build), so Home and My packages show some packages.
     [string[]]$Extra = @(),
+    [string[]]$ExtraIds = @(),
+    [string]$Search = '7-Zip',
     [string]$CopyFrom,
     [string]$Exe = (Join-Path $PSScriptRoot '..\src\IntunePSApp\bin\Release\net10.0-windows\J365.IntunePSApp.exe'),
     [string]$DataRoot = 'C:\Users\Public\J365-Docs',
@@ -60,6 +80,8 @@ $Map = [ordered]@{
     'home-dark.png'           = 'dark:01-home.png'
     'catalog.png'             = '02-catalog.png'
     'batch.png'               = '02-batch.png'
+    'batch-assignment.png'    = '02-batch-assignment.png'
+    'update.png'              = '02-update.png'
     'installer.png'           = '03-editor-1.png'
     'application.png'         = '03-editor-2.png'
     'application-dark.png'    = 'dark:03-editor-2.png'
@@ -75,6 +97,7 @@ $Map = [ordered]@{
     'generated.png'           = '04-generated.png'
     'publish.png'             = '09-publish.png'
     'publish-supersede.png'   = '09-publish-supersede.png'
+    'publish-assignment.png'  = '09-publish-assignment.png'
     'status.png'              = '10-status.png'
     'needs-rebuild.png'       = 'checks:04-editor-needs-rebuild.png'
     'packages.png'            = '05-packages.png'
@@ -106,6 +129,8 @@ $env:J365_INTUNEPSAPP_DATA = $data
 # Nothing reaches Microsoft: sign-in and Graph go to a closed local port.
 $env:J365_LOGIN_URL = 'http://127.0.0.1:9'
 $env:J365_GRAPH_URL = 'http://127.0.0.1:9'
+# A screen at 125 or 150 % would make captures of another size: Windows answers 100 % to the programs started from here.
+$env:__COMPAT_LAYER = 'DPIUNAWARE'
 
 if ($CopyFrom) {
     New-Item -ItemType Directory -Force (Join-Path $data 'catalog'), (Join-Path $data 'tools') | Out-Null
@@ -137,11 +162,29 @@ $protected = [System.Security.Cryptography.ProtectedData]::Protect([Text.Encodin
 [IO.File]::WriteAllBytes((Join-Path $data 'intune-session.dat'), $protected)
 
 # Packages already made before the captures (the editor then generates one more in every run).
-foreach ($i in @($Installer) + $Extra) {
-    $copy = Join-Path $installers (Split-Path $i -Leaf)
-    if (-not (Test-Path $copy)) { Copy-Item -LiteralPath $i $copy }
-    $p = Start-Process $Exe -ArgumentList @('--build', "`"$copy`"", '--out', "`"$packages`"") -PassThru -WindowStyle Hidden -Wait
-    if ($p.ExitCode -ne 0) { Write-Warning "Packaging $(Split-Path $i -Leaf) before the captures failed: $($p.ExitCode)" }
+function Invoke-Build([string]$Source)
+{
+    $p = Start-Process $Exe -ArgumentList @('--build', "`"$Source`"", '--out', "`"$packages`"") -PassThru -WindowStyle Hidden -Wait
+    if ($p.ExitCode -ne 0) { Write-Warning "Packaging $(Split-Path $Source -Leaf) before the captures failed: $($p.ExitCode)" }
+}
+$sources = @($Installer) + $Extra
+for ($n = 0; $n -lt $sources.Count; $n++) {
+    $copy = Join-Path $installers (Split-Path $sources[$n] -Leaf)
+    if (-not (Test-Path $copy)) { Copy-Item -LiteralPath $sources[$n] $copy }
+    $before = @(Get-ChildItem $packages -Directory | Select-Object -ExpandProperty FullName)
+    Invoke-Build $copy
+    $id = if ($n -gt 0) { $ExtraIds[$n - 1] }
+    $made = Get-ChildItem $packages -Directory | Where-Object { $before -notcontains $_.FullName } | Select-Object -First 1
+    if (-not $id -or -not $made) { continue }
+    # The same package once more, from a project that says which application of the database it is.
+    $project = Get-Content (Join-Path $made.FullName 'project.json') -Raw | ConvertFrom-Json
+    $project.CatalogId = $id
+    $project.CatalogVersion = $project.AppVersion
+    $file = Join-Path $data 'extra.json'
+    $project | ConvertTo-Json -Depth 20 | Set-Content $file -Encoding utf8
+    Remove-Item $made.FullName -Recurse -Force
+    Invoke-Build $file
+    Remove-Item $file
 }
 $prebuilt = @(Get-ChildItem $packages -Directory | Select-Object -ExpandProperty FullName)
 Write-Host "Packages made before the captures: $($prebuilt.Count)"
@@ -164,12 +207,12 @@ foreach ($lang in $Languages) {
     foreach ($theme in $Themes) {
         Invoke-Capture (Join-Path $Out "$lang-$theme") @('--lang', $lang, '--theme', $theme, '--snapshot-size', $Size,
             '--snapshot-installer', "`"$inst`"", '--snapshot-build', '--snapshot-out', "`"$packages`"", '--snapshot-publish',
-            '--snapshot-progress', '--snapshot-setup', '--snapshot-search', '7-Zip', '--no-update')
+            '--snapshot-progress', '--snapshot-setup', '--snapshot-search', "`"$Search`"", '--no-update')
     }
     # The checks of the editor and of the library (an outdated package, an empty search). They edit the open project,
     # so they run apart from the pass above.
     Invoke-Capture (Join-Path $Out "$lang-checks") @('--lang', $lang, '--theme', 'light', '--snapshot-size', $Size,
-        '--snapshot-installer', "`"$inst`"", '--snapshot-state-checks', '--snapshot-search', '7-Zip', '--no-update')
+        '--snapshot-installer', "`"$inst`"", '--snapshot-state-checks', '--snapshot-search', "`"$Search`"", '--no-update')
 }
 
 # ---------------------------------------------------------------- copy into the documentation

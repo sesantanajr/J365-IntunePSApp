@@ -125,16 +125,29 @@ public class Release306Tests
         Assert.False(IntuneConnection.HasMarkNote(notes, null));
     }
 
-    [Fact]
-    public void The_publishing_script_looks_for_an_app_of_the_same_product_under_another_name()
+    [Theory]
+    [InlineData("Update", "updated")]
+    [InlineData("Supersede", "created")]
+    public void The_publishing_script_looks_for_an_app_of_the_same_product_under_another_name(string ifExists, string action)
     {
         string script = PackageBuilder.EmbeddedText("Publish-ToIntune.ps1");
         Ps.AssertParses(script);
         Assert.True(Ps.IsAscii(script));
-        Assert.Contains("function Find-AppsWithMark", script);
-        Assert.Contains("Where-Object { $_ -like 'J365 package mark: *' }", script);
-        Assert.Contains("$existing = @(Find-AppsWithMark $markLine)", script);
-        Assert.Contains("Another app of this product will exist", script);
+
+        // The same product under the name a team gave it, and another product whose mark begins with the same letters.
+        const string mark = @"J365 package mark: HKLM\SOFTWARE\J365\IntunePSApp\Apps\Contoso.Tool", team = "11111111-aaaa-4000-8000-000000000001", other = "11111111-aaaa-4000-8000-000000000002";
+        using var tmp = new TempFolder();
+        using var mock = new IntuneGraphMock { FilterByName = true };
+        foreach (var (id, name, notes) in new[] { (other, "Contoso Tool Viewer", mark + ".Viewer"), (team, "Tool of the team", mark) })
+        {
+            var app = IntuneGraphMock.Win32App(id, name, "1.0", "2026-01-10T10:00:00Z");
+            app["notes"] = "Packaged with J365 IntunePSApp\n" + notes;
+            mock.Existing.Add(app);
+        }
+        var (exit, output, r) = Release28Tests.Publish(Release28Tests.Package(tmp, "Packaged with J365 IntunePSApp\n" + mark), mock, "-IfExists " + ifExists);
+        Assert.True(exit == 0, output);
+        Assert.Equal((action, team), (r.Action, ifExists == "Update" ? r.AppId : r.SupersededAppId));
+        Assert.DoesNotContain(mock.Calls, c => c.Method != "GET" && c.Path.Contains(other));
     }
 
     [Theory]

@@ -32,6 +32,18 @@ namespace J365.IntunePSApp.Views
             CompanyGrid.SizeChanged += (s, e) => UpdateCompanyLayout();
             IntuneConnection.Changed += OnConnectionChanged;
             ThemeManager.Changed += SyncThemeCards;
+            _fields = new Control[]
+            {
+                ChkUpdates, TxtCompany, TxtAuthor, TxtLogo, TxtAccent, CmbStyle, CmbLanguage, ChkImeLogs, CmbMode, TxtCountdown, ChkBlock, ChkDisk, CmbExisting,
+                ChkInstallOver, TxtWelcome, TxtCompletion, CmbArch, CmbLocale, TxtOutput, TxtCatalogUrl, TxtCatalogDays, ChkAutoSign, CmbSigningCert
+            };
+            foreach (var field in _fields)
+                switch (field)
+                {
+                    case TextBox t: t.TextChanged += (s, e) => UpdateUnsaved(); break;
+                    case ComboBox c: c.SelectionChanged += (s, e) => UpdateUnsaved(); break;
+                    case CheckBox c: c.Checked += (s, e) => UpdateUnsaved(); c.Unchecked += (s, e) => UpdateUnsaved(); break;
+                }
             SecGeneral.IsChecked = true;
         }
 
@@ -42,6 +54,39 @@ namespace J365.IntunePSApp.Views
         {
             IntuneConnection.Changed -= OnConnectionChanged;
             ThemeManager.Changed -= SyncThemeCards;
+        }
+
+        // ------------------------------------------------------------------ typed and not saved
+
+        /// <summary>The fields "Save settings" writes (the language, the theme and the connection apply at once and are not here).</summary>
+        private readonly Control[] _fields;
+
+        /// <summary>The fields as they were last read from the settings; empty before the page is shown.</summary>
+        private readonly Dictionary<Control, string> _read = new Dictionary<Control, string>();
+
+        private static string ValueOf(Control field) => field switch { TextBox t => t.Text, ComboBox c => TagOf(c), CheckBox c => c.IsChecked == true ? "on" : "", _ => "" };
+
+        private static void SetValue(Control field, string value)
+        {
+            if (field is TextBox t) t.Text = value;
+            else if (field is ComboBox c) SelectTag(c, value);
+            else if (field is CheckBox k) k.IsChecked = value.Length > 0;
+        }
+
+        private void MarkRead(params Control[] fields)
+        {
+            foreach (var f in fields) _read[f] = ValueOf(f);
+            UpdateUnsaved();
+        }
+
+        private bool IsTyped(Control field) => _read.TryGetValue(field, out string read) && ValueOf(field) != read;
+
+        /// <summary>True when something of the form was changed and not saved.</summary>
+        public bool HasUnsavedChanges => _fields.Any(IsTyped);
+
+        private void UpdateUnsaved()
+        {
+            if (!_loading && UnsavedHint != null) UnsavedHint.Visibility = HasUnsavedChanges ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // ------------------------------------------------------------------ sections and theme
@@ -292,20 +337,7 @@ namespace J365.IntunePSApp.Views
 
         // ------------------------------------------------------------------ branding preview
 
-        private void BuildSwatches()
-        {
-            SwatchPanel.Children.Clear();
-            foreach (var (hex, key) in EditorView.AccentPalette)
-            {
-                var b = new Border
-                {
-                    Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 6, 0), Cursor = System.Windows.Input.Cursors.Hand,
-                    Background = Ui.Hex(hex), ToolTip = $"{T(key)} ({hex})", Tag = hex
-                };
-                b.MouseLeftButtonUp += (s, e) => TxtAccent.Text = (string)((Border)s).Tag;
-                SwatchPanel.Children.Add(b);
-            }
-        }
+        private void BuildSwatches() => Ui.FillSwatches(SwatchPanel, 22, hex => TxtAccent.Text = hex);
 
         /// <summary>The preview sits beside the fields; on narrow windows it goes below them.</summary>
         private void UpdateCompanyLayout()
@@ -330,7 +362,7 @@ namespace J365.IntunePSApp.Views
             accent ??= (Brush)FindResource("Brand");
             AccentSwatch.Background = accent;
             string company = string.IsNullOrWhiteSpace(TxtCompany.Text) ? AppInfo.PsadtName : TxtCompany.Text.Trim();
-            var logo = (ImageSource)MainWindow.LoadBitmap(TxtLogo.Text.Trim().Trim('"')) ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/J365.IntunePSApp;component/Assets/app-256.png"));
+            var logo = LogoThumb.Source ?? new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/J365.IntunePSApp;component/Assets/app-256.png"));
             // A sample application open on the computer: the dialog the packages show with this branding and these defaults.
             var input = new WelcomePreviewInput
             {
@@ -350,6 +382,21 @@ namespace J365.IntunePSApp.Views
         {
             foreach (ComboBoxItem it in c.Items) if (string.Equals(it.Tag as string, tag, StringComparison.OrdinalIgnoreCase)) { c.SelectedItem = it; return; }
             c.SelectedIndex = 0;
+        }
+
+        /// <summary>
+        /// The language preferred for the installers: the list has the usual ones, and the one in use when it is another
+        /// (the language of Windows on a new computer). Without it, saving anything else would change it.
+        /// </summary>
+        private void SelectLocale(string code)
+        {
+            if (!string.IsNullOrWhiteSpace(code) && !CmbLocale.Items.OfType<ComboBoxItem>().Any(i => string.Equals(i.Tag as string, code, StringComparison.OrdinalIgnoreCase)))
+            {
+                string name = code;
+                try { name = System.Globalization.CultureInfo.GetCultureInfo(code).NativeName; } catch (System.Globalization.CultureNotFoundException) { }
+                CmbLocale.Items.Add(new ComboBoxItem { Tag = code, Content = char.ToUpper(name[0]) + name.Substring(1) });
+            }
+            SelectTag(CmbLocale, code);
         }
 
         /// <summary>Installing over the copies already there has nothing that can fail to be removed.</summary>
@@ -379,8 +426,10 @@ namespace J365.IntunePSApp.Views
             PageScroll.ScrollToEnd();
         }
 
+        /// <summary>Reads the settings into the form. What was typed and not saved yet stays.</summary>
         public void Refresh()
         {
+            var typed = _fields.Where(IsTyped).Select(f => (Field: f, Value: ValueOf(f))).ToList();
             _loading = true;
             var c = ConfigStore.Current;
             SelectTag(CmbUiLanguage, c.UiLanguage);
@@ -402,19 +451,23 @@ namespace J365.IntunePSApp.Views
             TxtWelcome.Text = c.WelcomeMessage;
             TxtCompletion.Text = c.CompletionMessage;
             SelectTag(CmbArch, c.PreferredArch);
-            SelectTag(CmbLocale, c.PreferredLocale);
+            SelectLocale(c.PreferredLocale);
             TxtOutput.Text = c.OutputFolder;
             TxtData.Text = AppPaths.Data;
             TxtCatalogUrl.Text = c.CatalogUrl;
             TxtCatalogDays.Text = c.CatalogUpdateDays.ToString();
             ChkAutoSign.IsChecked = c.AutoSignPackages;
             PopulateSigningCerts(c.SigningCertThumbprint);
+            MarkRead(_fields);
+            foreach (var (field, value) in typed) SetValue(field, value);
             _loading = false;
+            UpdateUnsaved();
             UpdateInfo();
             UpdateIntuneStatus();
             UpdateBrandPreview();
             SyncThemeCards();
         }
+
 
         public void OnLanguageChanged()
         {
@@ -451,7 +504,7 @@ namespace J365.IntunePSApp.Views
                 : T("Main_NotDownloaded");
             PortableInfo.Text = AppPaths.IsInstalledCopy ? T("Settings_DataInstalled") : AppPaths.IsPortable ? T("Settings_DataPortable") : T("Settings_DataReadOnly");
             AboutTitle.Text = $"{AppInfo.Name} {AppInfo.Version}";
-            LogoThumb.Source = MainWindow.LoadBitmap(TxtLogo.Text);
+            ShowLogo();
             if (!_working) SetupService.Inspect(_dependencies);
 
             // A check that could not read the latest version says so (it is not "up to date"), with the page of the releases.
@@ -545,11 +598,9 @@ namespace J365.IntunePSApp.Views
 
         // ------------------------------------------------------------------ company and defaults
 
-        private void Logo_Changed(object sender, TextChangedEventArgs e)
-        {
-            LogoThumb.Source = MainWindow.LoadBitmap(TxtLogo.Text);
-            UpdateBrandPreview();
-        }
+        private PictureBox _logo;
+        private void ShowLogo() => (_logo ??= new PictureBox(picture => { LogoThumb.Source = picture; UpdateBrandPreview(); })).Load(TxtLogo.Text);
+        private void Logo_Changed(object sender, TextChangedEventArgs e) => ShowLogo();
 
         private void Logo_Click(object sender, RoutedEventArgs e)
         {
@@ -607,10 +658,12 @@ namespace J365.IntunePSApp.Views
             c.AutoSignPackages = ChkAutoSign.IsChecked == true;
             c.SigningCertThumbprint = TagOf(CmbSigningCert);
             // The connection to Intune is not part of these settings: the connection window and Disconnect change it.
-            ConfigStore.Save();
+            bool saved = ConfigStore.Save(out string problem);
             int applied = MainWindow.Current.Editor?.ApplyNewDefaults(before, c.NewPackage()) ?? 0;
+            _read.Clear();   // shown again as they were understood (a colour without #, a number out of range)
             Refresh();
-            MainWindow.Current.Toast(applied > 0 ? T("Settings_SavedApplied", applied) : T("Settings_Saved"), "ok");
+            if (saved) MainWindow.Current.Toast(applied > 0 ? T("Settings_SavedApplied", applied) : T("Settings_Saved"), "ok");
+            else MainWindow.Current.Toast(T("Settings_NotSaved", AppPaths.ConfigFile, problem), "error");
         }
 
         // ------------------------------------------------------------------ folders
@@ -664,6 +717,7 @@ namespace J365.IntunePSApp.Views
                 ConfigStore.Current.SigningCertThumbprint = cert.Thumbprint;
                 ConfigStore.Save();
                 PopulateSigningCerts(cert.Thumbprint);
+                MarkRead(CmbSigningCert);
                 Ui.Info(T("Trust_CertCreated", cert.Subject, cert.Thumbprint));
             }
             catch (Exception ex) { Ui.Error(ex.Message); }
@@ -706,6 +760,7 @@ namespace J365.IntunePSApp.Views
         {
             ConfigStore.Current.CatalogUrl = CatalogUrlFromField();
             ConfigStore.Save();
+            MarkRead(TxtCatalogUrl);
         }
 
         private async void CatalogUpdate_Click(object sender, RoutedEventArgs e)

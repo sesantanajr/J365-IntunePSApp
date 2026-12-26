@@ -13,7 +13,7 @@
 
 ---
 
-Ambientes que exigem política PowerShell `AllSigned`, **AppLocker** ou **App Control for Business (WDAC)** precisam que tanto o `Invoke-AppDeployToolkit.ps1` quanto o script de detecção (`Detection_<App>.ps1`) estejam assinados com **Authenticode SHA-256**.
+Ambientes que exigem política PowerShell `AllSigned`, **AppLocker** ou **App Control for Business (WDAC)** precisam que todo script que roda nos dispositivos esteja assinado com **Authenticode SHA-256**: o de implantação e os que o Intune executa.
 
 ---
 
@@ -23,13 +23,23 @@ Ambientes que exigem política PowerShell `AllSigned`, **AppLocker** ou **App Co
 2. Escolha um **certificado de assinatura de código** do repositório do Windows (`Cert:\CurrentUser\My` ou `Cert:\LocalMachine\My`) ou clique em **Criar certificado autoassinado** (RSA-3072) para homologação ou PKI interna.
 3. Ative **Assinar os scripts dos novos pacotes** (ou marque na etapa 8 de cada pacote).
 4. Durante a geração (`PackageBuilder.BuildAsync`):
-   - Tanto `Package\Invoke-AppDeployToolkit.ps1` quanto `Package\Detection_<App>.ps1` recebem assinatura **Authenticode SHA-256** com **carimbo de data/hora RFC 3161** (`http://timestamp.digicert.com`) **antes** da cópia para a pasta `Intune\` e **antes** do fechamento do `.intunewin`.
+   - Todo script que roda nos dispositivos recebe assinatura **Authenticode SHA-256** com **carimbo de data/hora RFC 3161** (`http://timestamp.digicert.com`, a não ser que você escolha outro servidor) **antes** do fechamento do `.intunewin`:
+
+     | Script | Quando existe |
+     | --- | --- |
+     | `Package\Invoke-AppDeployToolkit.ps1` | Sempre |
+     | `Intune\Detection_<App>_<Versão>.ps1` | Sempre |
+     | `Intune\Requirement_<App>_<Versão>.ps1` | Em um pacote que apenas atualiza *(3.2.0)* |
+     | `Package\SupportFiles\J365-UserCleanup.ps1` | Quando o pacote remove cópias instaladas para um usuário |
+
+   - `Valid` e `UnknownError` (assinatura válida de um certificado autoassinado que ainda não está na Raiz deste computador) são aceitos. Um script que não pôde ser assinado (nenhum certificado escolhido, um certificado que sumiu ou não confiável) é um **aviso da geração**, e o pacote é criado sem essa assinatura.
+   - O **carimbo de data/hora** é o que mantém uma assinatura válida depois que o certificado vence. Quando o servidor não pode ser alcançado, os scripts são assinados sem ele e, desde a 3.2.0, o pacote avisa, com o dia em que os dispositivos deixam de aceitá-los: gere de novo quando o servidor responder.
 
 ---
 
 ## Distribuindo o Certificado aos Dispositivos pelo Intune
 
-Clique em **Exportar .cer e guia do Intune** em **Configurações › Componentes**. O aplicativo salva o `.cer` público junto com um guia passo a passo contendo os perfis exatos que existem no Intune:
+Clique em **Exportar .cer e guia do Intune** em **Configurações › Componentes**. O aplicativo salva o `.cer` público junto com um guia passo a passo (`<nome do .cer>.Intune-Guide.txt`) contendo os perfis exatos que existem no Intune:
 
 1. **Autoridade Raiz Confiável (para certificados autoassinados ou CA interna):**
    - Perfil do Intune: *Modelos › Certificado confiável* -> **Repositório de certificados do computador - Raiz**.

@@ -47,7 +47,7 @@ namespace J365.IntunePSApp.Core
             rows.Add((g2, T("Sum_F_Logo"), r.AppIcon != null ? T("Sum_V_LogoFile", Path.GetFileName(r.AppIcon)) : T("Sum_V_Optional")));
             rows.Add((g3, T("Sum_F_InstallCmd"), cmd.Install));
             rows.Add((g3, T("Sum_F_UninstallCmd"), cmd.Uninstall));
-            rows.Add((g3, T("Sum_F_InstallTime"), "60"));
+            rows.Add((g3, T("Sum_F_InstallTime"), PackageBuilder.InstallMinutes(s).ToString()));
             rows.Add((g3, T("Sum_F_AllowUninstall"), T("Common_Yes")));
             rows.Add((g3, T("Sum_F_InstallBehavior"), s.InstallBehavior == "User" ? T("Sum_V_User") : T("Sum_V_System")));
             rows.Add((g3, T("Sum_F_RestartBehavior"), PackageBuilder.RestartBehavior(s) == "suppress" ? T("Sum_V_RestartSuppress") : T("Sum_V_RestartBehavior")));
@@ -57,6 +57,13 @@ namespace J365.IntunePSApp.Core
             rows.Add((g3, T("Sum_F_ReturnCodes"), returnCodesText));
             rows.Add((g4, T("Sum_F_Architecture"), arch));
             rows.Add((g4, T("Sum_F_MinOs"), PackageBuilder.MinimumOsLabel(s.MinimumOs)));
+            if (s.MinimumFreeDiskMB > 0) rows.Add((g4, T("Sum_F_FreeDisk"), s.MinimumFreeDiskMB.ToString()));
+            if (r.RequirementScript != null)
+            {
+                rows.Add((g4, T("Sum_F_Requirement"), Path.GetFileName(r.RequirementScript)));
+                rows.Add((g4, T("Sum_F_RequirementContext"), $"{T("Common_No")} · {(s.InstallBehavior == "User" ? T("Common_Yes") : T("Common_No"))} · {T("Common_No")}"));
+                rows.Add((g4, T("Sum_F_RequirementOutput"), T("Sum_V_RequirementOutput", ScriptGenerator.RequirementMet)));
+            }
             rows.Add((g5, T("Sum_F_RulesFormat"), T("Sum_V_RulesFormat")));
             rows.Add((g5, T("Sum_F_ScriptFile"), Path.GetFileName(r.DetectionScript)));
             rows.Add((g5, T("Sum_F_Run32"), T("Common_No")));

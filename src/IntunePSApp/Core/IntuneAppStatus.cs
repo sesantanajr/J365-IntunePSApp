@@ -97,7 +97,7 @@ namespace J365.IntunePSApp.Core
             var t = await IntuneConnection.RenewAsync(ct) ?? throw new AuthException(T("Auth_ErrNotSignedIn"));
             try
             {
-                var status = await ReadAsync(new Graph(t.AccessToken), appId, ct);
+                var status = await ReadAsync(IntuneConnection.Client(t), appId, ct);
                 IntuneConnection.NoteIntune(refused: false);
                 return status;
             }
@@ -106,6 +106,53 @@ namespace J365.IntunePSApp.Core
                 IntuneConnection.NoteIntune(refused: true);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// The id of the app in Intune for a package folder, its project.json, or the id itself; null when the package was
+        /// never published from here.
+        /// </summary>
+        public static string AppIdOf(string target)
+        {
+            target = (target ?? "").Trim();
+            if (Guid.TryParse(target, out var id)) return id.ToString();
+            string folder = File.Exists(target) ? Path.GetDirectoryName(Path.GetFullPath(target)) : target;
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+            string published = IntunePublisher.LastPublished(Path.Combine(folder, PackageLayout.IntuneDir))?.AppId;
+            return string.IsNullOrWhiteSpace(published) ? null : published;
+        }
+
+        /// <summary>The status as the JSON of --status: the counts, what supersedes what, and the devices where it failed with what the code means.</summary>
+        public static object Report(AppDeployment d)
+        {
+            object[] Relations(bool supersedes) => d.Relations.Where(r => r.Supersedes == supersedes).Select(r => (object)new { id = r.Id, name = r.Name, version = r.Version, type = r.Type }).ToArray();
+            return new
+            {
+                appId = d.AppId,
+                name = d.Name,
+                version = d.Version,
+                publishingState = d.PublishingState,
+                portal = d.PortalUrl,
+                assignments = d.AssignmentsRead ? d.Assignments : null,
+                supersedes = Relations(true),
+                supersededBy = Relations(false),
+                // What Intune did not give is null: zero devices would read as "nobody has it".
+                devices = !d.ReportRead ? null : new
+                {
+                    total = d.Total,
+                    read = d.Devices.Count,
+                    installed = d.Count(InstallOutcome.Installed),
+                    pending = d.Count(InstallOutcome.Pending),
+                    failed = d.Count(InstallOutcome.Failed),
+                    notInstalled = d.Count(InstallOutcome.NotInstalled),
+                    notApplicable = d.Count(InstallOutcome.NotApplicable),
+                    unknown = d.Count(InstallOutcome.Unknown)
+                },
+                failures = d.Devices.Where(x => x.Outcome == InstallOutcome.Failed)
+                    .Select(x => new { device = x.Device, user = x.User, errorCode = x.ErrorCode, hint = ErrorHint(x.ErrorCode), detail = x.Detail, appVersion = x.AppVersion, changed = x.Changed }).ToArray(),
+                reportProblem = d.ReportProblem,
+                readAt = d.Read
+            };
         }
 
         internal static async Task<AppDeployment> ReadAsync(Graph g, string appId, CancellationToken ct)
@@ -153,7 +200,7 @@ namespace J365.IntunePSApp.Core
             return all;
         }
 
-        /// <summary>"Required for all users", "Available for group 1a2b...".</summary>
+        /// <summary>"Required for all users", "Available for group 1a2b...", with the filter, the times and the automatic update it has.</summary>
         internal static string AssignmentLabel(JsonNode a)
         {
             string intent = Text(a?["intent"]);
@@ -171,8 +218,24 @@ namespace J365.IntunePSApp.Core
                 "uninstall" => T("AppStatus_IntentUninstall"),
                 _ => intent
             };
-            return T("AppStatus_Assignment", what, who);
+            var parts = new List<string> { T("AppStatus_Assignment", what, who) };
+            string filter = Text(target?["deviceAndAppManagementAssignmentFilterId"]);
+            string mode = Text(target?["deviceAndAppManagementAssignmentFilterType"]).ToLowerInvariant();
+            if (filter.Length > 0 && mode is "include" or "exclude") parts.Add(T(mode == "include" ? "AppStatus_FilterInclude" : "AppStatus_FilterExclude", filter));
+            var settings = a?["settings"] as JsonObject;
+            var times = settings?["installTimeSettings"] as JsonObject;
+            var when = new List<string>();
+            if (Time(times?["startDateTime"]) is string from) when.Add(T("AppStatus_From", from));
+            if (Time(times?["deadlineDateTime"]) is string deadline) when.Add(T("AppStatus_Deadline", deadline));
+            if (when.Count > 0) parts.Add(string.Join(" · ", when) + " (" + (Text(times["useLocalTime"]).Equals("true", StringComparison.OrdinalIgnoreCase) ? T("AppStatus_DeviceTime") : "UTC") + ")");
+            if (Text((settings?["autoUpdateSettings"] as JsonObject)?["autoUpdateSupersededAppsState"]).Equals("enabled", StringComparison.OrdinalIgnoreCase)) parts.Add(T("AppStatus_AutoUpdate"));
+            return string.Join(" · ", parts);
         }
+
+        /// <summary>The hour as it was typed in the assignment: Intune keeps it with a Z also when it is the hour of each device.</summary>
+        private static string Time(JsonNode value)
+            => DateTimeOffset.TryParse(Text(value), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t)
+                ? t.UtcDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null;
 
         private static string ResolveGroupLabel(string groupId)
         {
@@ -458,27 +521,22 @@ namespace J365.IntunePSApp.Core
             return "";
         }
 
-        /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
-        public static string FormatCsv(AppDeployment deployment, Func<InstallOutcome, string> outcomeLabel = null)
-            => FormatCsv(deployment?.Devices, d => outcomeLabel != null ? outcomeLabel(d.Outcome) : d.Outcome.ToString());
+        /// <summary>RFC 4180 CSV report of the devices, to attach to a ticket; for Excel, with the list separator of Windows (<see cref="TextFiles.ListSeparator"/>).</summary>
+        public static string FormatCsv(AppDeployment deployment, Func<InstallOutcome, string> outcomeLabel = null, string separator = ",")
+            => FormatCsv(deployment?.Devices, d => outcomeLabel != null ? outcomeLabel(d.Outcome) : d.Outcome.ToString(), separator);
 
-        /// <summary>RFC 4180 CSV report of the deployment devices (ready to open in Excel or attach to a ticket).</summary>
-        public static string FormatCsv(IEnumerable<DeviceInstallStatus> devices, Func<DeviceInstallStatus, string> outcomeLabel)
+        public static string FormatCsv(IEnumerable<DeviceInstallStatus> devices, Func<DeviceInstallStatus, string> outcomeLabel, string separator = ",")
         {
-            static string Csv(string v)
-            {
-                string s = Regex.Replace(v ?? "", @"[\r\n]+", " ").Trim();
-                return s.IndexOfAny(new[] { ',', '"', ';' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
-            }
+            static string Csv(string v) => TextFiles.CsvField(v);
             var sb = new StringBuilder();
             var headers = new[] { T("AppStatus_ColDevice"), T("AppStatus_ColUser"), T("AppStatus_ColState"), T("Ed_Version"), T("AppStatus_ColError"), T("AppStatus_ColDetail"), T("AppStatus_ColChanged") };
-            sb.Append(string.Join(",", headers.Select(Csv))).Append("\r\n");
+            void Line(IEnumerable<string> fields) => sb.Append(string.Join(separator, fields.Select(Csv))).Append("\r\n");
+            Line(headers);
             foreach (var d in devices ?? Enumerable.Empty<DeviceInstallStatus>())
             {
                 string changed = d.Changed?.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) ?? "";
                 string detail = string.Join(" - ", new[] { d.Detail, ErrorHint(d.ErrorCode) }.Where(x => !string.IsNullOrWhiteSpace(x)));
-                sb.Append(Csv(d.Device)).Append(',').Append(Csv(d.User)).Append(',').Append(Csv(outcomeLabel != null ? outcomeLabel(d) : d.State))
-                  .Append(',').Append(Csv(d.AppVersion)).Append(',').Append(Csv(d.ErrorCode)).Append(',').Append(Csv(detail)).Append(',').Append(Csv(changed)).Append("\r\n");
+                Line(new[] { d.Device, d.User, outcomeLabel != null ? outcomeLabel(d) : d.State, d.AppVersion, d.ErrorCode, detail, changed });
             }
             return sb.ToString();
         }

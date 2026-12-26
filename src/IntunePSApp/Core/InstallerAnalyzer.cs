@@ -150,7 +150,7 @@ namespace J365.IntunePSApp.Core
                         if (template.Contains("x64") || template.Contains("Intel64") || template.Contains("AMD64")) info.AppArch = "x64";
                         else if (template.Contains("Arm64", StringComparison.OrdinalIgnoreCase)) info.AppArch = "arm64";
                         else if (template.Contains("Intel")) info.AppArch = "x86";
-                        info.UninstallPattern = Names.NamePattern(pn);
+                        info.UninstallPattern = Names.NamePattern(pn, pv);
                         if (msi.SuggestedProcesses.Count > 0) info.Processes = new List<string>(msi.SuggestedProcesses);
                         if (!string.IsNullOrEmpty(msi.SuggestedDetectionFile)) info.DetectionFilePath = msi.SuggestedDetectionFile;
                         info.Notes.Add(T("Analysis_MsiSilent"));
@@ -237,7 +237,7 @@ namespace J365.IntunePSApp.Core
                             }
                             info.Notes.Add(T("Analysis_SfxRuns", stub.SfxRunCommand));
                         }
-                        info.UninstallPattern = Names.NamePattern(info.AppName);
+                        info.UninstallPattern = Names.NamePattern(name, info.AppVersion);
                         if (info.Technology == "Squirrel" || info.Technology == "Velopack") info.InstallBehavior = "User";
                         break;
                     }
@@ -676,8 +676,17 @@ namespace J365.IntunePSApp.Core
         {
             var sb = new StringBuilder("^");
             string p = (pattern ?? "").Replace("`[", "\u0001").Replace("`]", "\u0002");
-            foreach (char c in p)
+            for (int i = 0; i < p.Length; i++)
             {
+                char c = p[i];
+                // A set, as in the -like operator of PowerShell: "ELAN_[0-9]*".
+                int close = c == '[' ? p.IndexOf(']', i + 1) : -1;
+                if (close > i + 1)
+                {
+                    sb.Append('[').Append(Regex.Replace(p.Substring(i + 1, close - i - 1), @"[\\\^\[]", @"\$0")).Append(']');
+                    i = close;
+                    continue;
+                }
                 switch (c)
                 {
                     case '*': sb.Append(".*"); break;
@@ -724,6 +733,26 @@ namespace J365.IntunePSApp.Core
             // The database over the choice of the company (or of the batch): shared components never removed, "remove any
             // version" kept even for an application the database advises not to remove.
             ExistingVersions.FromDatabase(s, info);
+        }
+
+        /// <summary>
+        /// The same for a package that had no installer yet: what was typed before choosing it stays wherever the installer
+        /// and the database say nothing.
+        /// </summary>
+        public static void ApplyToDraft(PackageSettings draft, InstallerInfo info)
+        {
+            var typed = draft.Clone();
+            ApplyTo(draft, info);
+            string Or(string found, string before) => string.IsNullOrWhiteSpace(found) ? before ?? "" : found;
+            draft.AppVendor = Or(draft.AppVendor, typed.AppVendor);
+            draft.Description = Or(draft.Description, typed.Description);
+            draft.Homepage = Or(draft.Homepage, typed.Homepage);
+            draft.PrivacyUrl = Or(draft.PrivacyUrl, typed.PrivacyUrl);
+            draft.InstallArgs = Or(draft.InstallArgs, typed.InstallArgs);
+            draft.UninstallExeArgs = Or(draft.UninstallExeArgs, typed.UninstallExeArgs);
+            draft.ExtraSuccessCodes = Or(draft.ExtraSuccessCodes, typed.ExtraSuccessCodes);
+            foreach (var p in typed.ProcessesToClose ?? new List<string>())
+                if (!draft.ProcessesToClose.Contains(p, StringComparer.OrdinalIgnoreCase)) draft.ProcessesToClose.Add(p);
         }
 
         /// <summary>
@@ -780,6 +809,9 @@ namespace J365.IntunePSApp.Core
             s.MsiMajorUpgrade = info.MsiMajorUpgrade;
             if (info.IsCatalogExact) { s.CatalogId = info.CatalogId ?? s.CatalogId; s.CatalogVersion = info.CatalogVersion ?? ""; }
             else s.CatalogVersion = "";
+            string before = s.AppVersion;
+            s.UninstallPattern = NameOfNewVersion(s.UninstallPattern, before, info);
+            s.DetectionNamePattern = NameOfNewVersion(s.DetectionNamePattern, before, info);
             s.AppVersion = info.AppVersion ?? s.AppVersion;
             if (!string.IsNullOrEmpty(info.AppArch)) s.AppArch = info.AppArch;
             if (!string.IsNullOrEmpty(info.ProductCode)) s.MsiProductCode = info.ProductCode;
@@ -788,6 +820,22 @@ namespace J365.IntunePSApp.Core
             if (string.IsNullOrWhiteSpace(s.DetectionFilePath) && !string.IsNullOrWhiteSpace(info.DetectionFilePath)) s.DetectionFilePath = info.DetectionFilePath;
             if (!string.IsNullOrWhiteSpace(info.SuccessCodes)) s.ExtraSuccessCodes = info.SuccessCodes;
             s.DetectionVersion = string.IsNullOrEmpty(info.DetectionVersion) ? info.AppVersion : info.DetectionVersion;
+        }
+
+        /// <summary>
+        /// The packages made until 3.1 may look for the old version by name ("HeavyLoad V4.0*") and would never find the new one:
+        /// the name follows it. A number somebody wrote ("QGIS 3.44*") stays, because the wider name would also remove the
+        /// versions that live side by side. Either way the person is told.
+        /// </summary>
+        private static string NameOfNewVersion(string pattern, string oldVersion, InstallerInfo info)
+        {
+            if (!Names.PatternIsOfVersion(pattern, oldVersion, info.AppVersion)) return pattern;
+            bool stays = Names.PatternVersionIsWritten(pattern, oldVersion) || string.IsNullOrWhiteSpace(info.UninstallPattern);
+            string told = stays ? T("Analysis_PatternOfOld", pattern.Trim(), oldVersion) : T("Analysis_PatternReplaced", pattern.Trim(), info.UninstallPattern);
+            if (!info.Notes.Contains(told)) info.Notes.Insert(0, told);
+            if (stays) return pattern;
+            info.ReplacedPattern = pattern.Trim();
+            return info.UninstallPattern;
         }
     }
 }

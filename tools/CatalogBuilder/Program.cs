@@ -24,6 +24,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using J365.IntunePSApp.Core;
 using YamlDotNet.Serialization;
 
 namespace J365.CatalogBuilder;
@@ -35,6 +36,13 @@ public static class Program
     private const int KeptVersions = 4;
 
     public static async Task<int> Main(string[] args)
+    {
+        try { return await BuildAsync(args); }
+        // The line GitHub shows in the summary of the run and in its e-mail, instead of "exit code 134".
+        catch (Exception ex) when (ex is HttpRequestException or IOException) { Console.WriteLine("::error::The database was not built. " + ex.Message); return 1; }
+    }
+
+    private static async Task<int> BuildAsync(string[] args)
     {
         string outDir = Arg(args, "--out") ?? "out";
         string source = Arg(args, "--source") ?? DefaultSource;
@@ -50,9 +58,9 @@ public static class Program
 
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
         {
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.1.0");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("J365-IntunePSApp-CatalogBuilder/3.2.0");
             Stream input = source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-                ? await http.GetStreamAsync(source)
+                ? await SourceDownload.OpenAsync(http, source, Console.WriteLine)
                 : File.OpenRead(source);
             using var gz = new GZipStream(input, CompressionMode.Decompress);
             using var tar = new TarReader(gz, leaveOpen: false);
@@ -69,9 +77,11 @@ public static class Program
                 string version = segs[^1];
                 string id = string.Join('.', segs.Skip(1).Take(segs.Length - 2));
                 if (!versions.TryGetValue(id, out var list)) versions[id] = list = new List<VersionDir>(1);
-                int at = list.FindIndex(v => VersionCompare(version, v.Version) > 0);
+                // The order of the application (the same source file), so what is newest here is what it offers as an update.
+                string key = VersionUtil.Key(version);
+                int at = list.FindIndex(v => string.CompareOrdinal(key, v.Key) > 0);
                 if (at < 0 && list.Count >= KeptVersions) return;
-                var entry = new VersionDir { Id = id, Version = version, Files = new Dictionary<string, string>(files) };
+                var entry = new VersionDir { Id = id, Version = version, Key = key, Files = new Dictionary<string, string>(files) };
                 if (at < 0) list.Add(entry); else list.Insert(at, entry);
                 if (list.Count > KeptVersions) list.RemoveAt(list.Count - 1);
             }
@@ -119,7 +129,8 @@ public static class Program
         var deserializer = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
         var apps = new List<CatalogApp>(versions.Count);
         int errors = 0;
-        foreach (var kv in versions)
+        // A copy of the list: a manifest whose identifier is not the name of its folder is added under its own name below.
+        foreach (var kv in versions.ToList())
         {
             var vd = kv.Value[0];
             try
@@ -282,78 +293,6 @@ public static class Program
         return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
     }
 
-    // ------------------------------------------------------------------ versions
-
-    /// <summary>
-    /// Normalizes Win32 comma versions, drops SemVer "+build" metadata, turns numeric digit_digit updates into dots, and
-    /// drops a prefix that is not part of the number, as winget does ("v2.7.6" -&gt; "2.7.6", "b12532" -&gt; "12532").
-    /// </summary>
-    public static string VersionNormalize(string version)
-    {
-        string v = (version ?? "").Trim();
-        int plus = v.IndexOf('+');
-        if (plus >= 0) v = v[..plus].TrimEnd();
-        if (v.IndexOf(',') >= 0) v = System.Text.RegularExpressions.Regex.Replace(v, @"(?<=\d),\s*(?=\d)", ".");
-        if (v.IndexOf('_') >= 0) v = System.Text.RegularExpressions.Regex.Replace(v, @"(?<=\d)_+(?=\d)", ".");
-        int digit = -1;
-        for (int i = 0; i < v.Length; i++) if (char.IsDigit(v[i])) { digit = i; break; }
-        int dot = v.IndexOf('.');
-        return digit > 0 && (dot < 0 || digit < dot) ? v.Substring(digit) : v;
-    }
-
-    public static int VersionCompare(string a, string b)
-    {
-        var pa = VersionNormalize(a).Split('.');
-        var pb = VersionNormalize(b).Split('.');
-        int n = Math.Max(pa.Length, pb.Length);
-        for (int i = 0; i < n; i++)
-        {
-            string x = i < pa.Length ? pa[i] : "0";
-            string y = i < pb.Length ? pb[i] : "0";
-            SplitPart(x, out long nx, out string sx);
-            SplitPart(y, out long ny, out string sy);
-            if (nx != ny) return nx.CompareTo(ny);
-            if (sx.Length == 0 && sy.Length > 0) return 1;   // 1.0 > 1.0-beta
-            if (sx.Length > 0 && sy.Length == 0) return -1;
-            int c = CompareSuffix(sx, sy);
-            if (c != 0) return c;
-        }
-        return 0;
-    }
-
-    private static int CompareSuffix(string a, string b)
-    {
-        int ia = 0, ib = 0;
-        while (ia < a.Length && ib < b.Length)
-        {
-            if (char.IsDigit(a[ia]) && char.IsDigit(b[ib]))
-            {
-                int sa = ia, sb = ib;
-                while (ia < a.Length && char.IsDigit(a[ia])) ia++;
-                while (ib < b.Length && char.IsDigit(b[ib])) ib++;
-                long.TryParse(a.AsSpan(sa, Math.Min(ia - sa, 18)), out long na);
-                long.TryParse(b.AsSpan(sb, Math.Min(ib - sb, 18)), out long nb);
-                if (na != nb) return na.CompareTo(nb);
-            }
-            else
-            {
-                char ca = char.ToUpperInvariant(a[ia]), cb = char.ToUpperInvariant(b[ib]);
-                if (ca != cb) return ca.CompareTo(cb);
-                ia++; ib++;
-            }
-        }
-        return a.Length.CompareTo(b.Length);
-    }
-
-    private static void SplitPart(string p, out long num, out string suffix)
-    {
-        int i = 0;
-        while (i < p.Length && char.IsDigit(p[i])) i++;
-        num = 0;
-        if (i > 0) long.TryParse(p.AsSpan(0, Math.Min(i, 18)), out num);
-        suffix = p[i..];
-    }
-
     // ------------------------------------------------------------------ manifests
 
     private static CatalogApp BuildApp(VersionDir vd, IDeserializer des)
@@ -509,6 +448,8 @@ public class VersionDir
 {
     public string Id;
     public string Version;
+    /// <summary>The version as text that sorts (<see cref="VersionUtil.Key"/>).</summary>
+    public string Key;
     public Dictionary<string, string> Files;
 }
 

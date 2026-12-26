@@ -13,7 +13,7 @@
 
 ---
 
-No Microsoft Intune, toda a decisão de instalar, validar o sucesso pós-instalação ou desinstalar um aplicativo Win32 depende da regra de detecção. O J365 IntunePSApp gera **scripts PowerShell 5.1 100% ASCII puros** (`Detection_<App>.ps1`), garantindo que caracteres acentuados (`ã`, `ç`, `é`) funcionem em qualquer página de código ANSI do Windows.
+No Microsoft Intune, toda a decisão de instalar, validar o sucesso pós-instalação ou desinstalar um aplicativo Win32 depende da regra de detecção. O J365 IntunePSApp gera **scripts PowerShell 5.1 100% ASCII puros** (`Detection_<App>_<Versão>.ps1`), garantindo que caracteres acentuados (`ã`, `ç`, `é`) funcionem em qualquer página de código ANSI do Windows.
 
 ---
 
@@ -48,14 +48,45 @@ Quando o MSI declara um **major upgrade** (as versões se substituem) e o projet
 
 ---
 
-## Comparação Unificada de Versões (`VersionUtil` e `Test-VersionOk`)
+## Instalar Só Onde o App Já Existe (Novidade na 3.2.0)
 
-O C# (`VersionUtil.Compare`, `CatalogBuilder`) e o PowerShell (`Test-VersionOk`, `Test-J365NewerVersion`, `Get-VersionKey` no `Publish-ToIntune.ps1`) aplicam exatamente as mesmas regras:
+Muitas vezes uma atualização é para todo dispositivo que *já tem* o aplicativo, e ninguém mantém um grupo com eles. Com **Instalar só onde o app já existe (apenas atualizar)** na etapa 5 (ou `--update-only`), o pacote leva uma **regra de requisito**: o `Requirement_<App>_<Versão>.ps1` escreve `Installed` onde qualquer versão do aplicativo é encontrada, e o Intune instala só ali. Os outros dispositivos mostram *Não aplicável*; assim, a atualização pode ser atribuída a todos eles.
 
-- **Versões Win32 com vírgula:** `"2, 5, 1, 0"` vira `"2.5.1.0"` (`== 2.5.1`).
-- **Metadados SemVer (`+build`):** `"1.2.3+20261206"` descarta `+20261206` -> `"1.2.3"` (igual a `"1.2.3"`, nunca tratado por engano como pré-lançamento anterior a `"1.2.3"`).
-- **Atualizações com sublinhado:** `"21.0.5_11"` vira `"21.0.5.11"` (`> "21.0.5_9"`).
-- **Pré-lançamentos naturais:** sufixos pré-lançamento vêm antes da versão final (`"1.0-rc2" < "1.0"`), com ordenação numérica natural (`"1.0-rc10" > "1.0-rc2"`).
+O aplicativo é encontrado pelo que o pacote já sabe, seja qual for a versão instalada:
+
+- os nomes da remoção e da detecção, nas visões de 64 e 32 bits do computador; um pacote `Usuário` olha só o que está instalado para o usuário dele, porque não mexe em uma cópia do computador;
+- o código do produto MSI, e a família de upgrade quando o MSI declara um major upgrade;
+- o arquivo de uma detecção por arquivo;
+- as cópias instaladas para os usuários conectados, quando o pacote as remove;
+- a anotação de uma atualização que começou e não terminou. A versão antiga é removida antes de a nova ser instalada: quando essa instalação falha, o dispositivo fica sem o aplicativo e, sem a anotação (`SOFTWARE\J365\IntunePSApp\PendingUpdates`, um valor por aplicativo), mostraria *Não aplicável* dali em diante. Com ela, o Intune tenta de novo.
+
+A publicação envia a regra. Para incluí-la à mão no centro de administração: **Requisitos › Configurar regras de requisito adicionais › Script**:
+
+| Campo | Valor |
+| --- | --- |
+| Arquivo de script | `Requirement_<App>_<Versão>.ps1` |
+| Executar como processo de 32 bits | Não |
+| Usar as credenciais do usuário conectado | Sim em um pacote `Usuário`, Não em um pacote `Sistema` |
+| Tipo de dados de saída · Operador · Valor | Cadeia de caracteres · É igual a · `Installed` |
+
+- Uma atualização do app substitui só a regra que veio de um pacote anterior; as regras criadas no centro de administração ficam. Um pacote sem a opção retira a própria regra e avisa.
+- A opção é recusada quando nada distingue as versões instaladas e, em um lote, quando o nome também corresponde a outros aplicativos. Aplicativos da Microsoft Store não têm essa regra no Intune: ficam de fora, com o motivo.
+
+---
+
+## Uma Só Ordem de Versões (Reescrita na 3.2.0)
+
+Até a 3.1, qualquer texto depois dos números tornava a versão *mais antiga*; por isso, um aplicativo que registra `1.2.3 (64-bit)` nunca alcançava a versão do próprio pacote: o Intune mostrava `0x87D1041C` a cada verificação, com o aplicativo instalado. O aplicativo, o pacote, a detecção, o `Publish-ToIntune.ps1` e o gerador do banco de dados agora seguem uma regra só (`VersionUtil.Key`): **os números decidem primeiro, e só depois o que vem em seguida.**
+
+| O que vem depois dos números | Significado | Exemplos |
+| --- | --- | --- |
+| Uma arquitetura ou edição | Nada: a mesma versão | `1.2.3 (64-bit)` = `1.2.3 x64` = `1.2.3`; `9.8.3 (Standard Edition)` = `9.8.3` |
+| Uma prévia | Antes da versão final | `1.0-alpha` < `1.0-beta` < `1.0-rc2` < `1.0-rc10` < `1.0` |
+| Um service pack, uma letra de correção ou um build | Depois da versão final | `1.1.1` < `1.1.1a` < `1.1.1w` |
+
+- **Como os números se juntam:** `2, 5, 1, 0` é `2.5.1.0`, que é `2.5.1`; `21.0.5_11` é `21.0.5.11`; `2026-12-23` é `2026.12.23`. Os metadados de build do SemVer (`1.2.3+20261206`) não dizem nada.
+- **O que está instalado no dispositivo** tem uma tolerância a mais: os mesmos números com uma correção ou um build citado **só de um lado** são a mesma versão, porque muitos aplicativos registram `5.0 (Build 1234)` para a versão `5.0`, e outros só `2.0.1` para a versão `2.0.1-1`.
+- Uma versão sem número (`latest`) não diz nada sobre o que está instalado.
 
 ---
 

@@ -359,7 +359,11 @@ public class Release26Tests
         Assert.Equal("11111111-2222-3333-4444-555555555555", po.GroupId);
         Assert.Equal("", po.CertificateThumbprint);
         Assert.Equal(IntuneConnection.TenantId, po.TenantId);
-        Assert.Equal("none", new BatchOptions { AssignIntent = "everyone" }.PublishOptions(false).AssignIntent);
+        // Since 3.2.0 an unknown assignment is refused before anything is sent, instead of becoming another one.
+        var unknown = new BatchOptions { AssignIntent = "everyone" }.PublishOptions(false);
+        unknown.TenantId = "contoso.onmicrosoft.com";
+        unknown.ClientId = "11111111-2222-3333-4444-555555555555";
+        Assert.Equal("Publish_UnknownAssignment", IntunePublisher.Check(unknown));
         Assert.Equal("CreateNew", new BatchOptions { IfExists = "CreateNew" }.PublishOptions(false).IfExists);
         Assert.False(BatchOptions.FromConfig(new AppConfig()).Publish);
     }

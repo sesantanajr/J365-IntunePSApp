@@ -88,6 +88,17 @@ namespace J365.IntunePSApp.Tests
             }
         }
 
+        [Theory]
+        [InlineData("en", "48.2 MB", "1,234.5 MB")]
+        [InlineData("pt-BR", "48,2 MB", "1.234,5 MB")]
+        public void The_size_of_an_upload_is_written_as_the_language_of_the_window_writes_it(string language, string small, string large)
+            => Lang.With(language, () =>
+            {
+                // The script writes its numbers with a point in every country.
+                Assert.Contains(small, PublishTexts.StepText("Uploading 48.2 MB to Intune..."));
+                Assert.Contains(large, PublishTexts.StepText("Uploading 1234.5 MB to Intune..."));
+            });
+
         [Fact]
         public void Unknown_keys_are_visible_instead_of_crashing()
         {

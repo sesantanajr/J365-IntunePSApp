@@ -41,11 +41,39 @@ namespace J365.IntunePSApp.Views
             InitializeComponent();
             _debounce.Tick += async (s, e) => { _debounce.Stop(); await RunSearchAsync(); };
             SizeChanged += (s, e) => TypeFilterBar.Visibility = ActualWidth > 0 && ActualWidth < 860 ? Visibility.Collapsed : Visibility.Visible;
+            DInstallers.SizeChanged += (s, e) => FitInstallerColumns();
+            ((System.Collections.Specialized.INotifyCollectionChanged)DInstallers.Items).CollectionChanged += (s, e) => FitInstallerColumns();
             CatalogApp.QueuedChanged += OnQueuedChanged;
         }
 
         /// <summary>Stops answering the services, which outlive the window of this page.</summary>
         public void Detach() => CatalogApp.QueuedChanged -= OnQueuedChanged;
+
+        /// <summary>
+        /// Each column is as wide as its longest text, and the switches, the last one, take the room that is left. With widths
+        /// for the longest text there can be, the table did not fit in a window of the size the application opens with.
+        /// </summary>
+        private void FitInstallerColumns()
+        {
+            var columns = ((GridView)DInstallers.View).Columns;
+            var installers = DInstallers.Items.OfType<CatalogInstaller>().ToList();
+            double left = DInstallers.ActualWidth - 20;
+            void Fit(int column, Func<CatalogInstaller, string> text)
+                => left -= columns[column].Width = installers.Select(text).Append((string)columns[column].Header).Distinct().Max(TextWidth) + 26;
+            Fit(0, i => i.ArchLabel);
+            Fit(1, i => i.TypeLabel);
+            Fit(2, i => i.ScopeShort);
+            Fit(3, i => i.LocaleLabel);
+            columns[^1].Width = Math.Max(60, left);
+        }
+
+        /// <summary>The width of a text in the titles and the cells of a table (14 is their size in the Fluent theme).</summary>
+        private double TextWidth(string text)
+        {
+            var shown = new TextBlock { Text = text, FontFamily = DInstallers.FontFamily, FontSize = 14 };
+            shown.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(shown.DesiredSize.Width);
+        }
 
         private string ActiveTypeFilter => FltCurated?.IsChecked == true ? "curated" : FltMsi?.IsChecked == true ? "msi" : FltExe?.IsChecked == true ? "exe" : "all";
 
@@ -117,16 +145,20 @@ namespace J365.IntunePSApp.Views
         {
             try
             {
-                var manifest = BatchPackager.LoadManifest(kitPath);
+                var manifest = await Task.Run(() => BatchPackager.LoadManifest(kitPath));   // aside: it may be on a server
                 var apps = new List<CatalogApp>();
-                foreach (var id in manifest.Apps)
+                var missing = new List<string>();
+                foreach (var id in manifest.Apps.Where(i => !string.IsNullOrWhiteSpace(i)))
                 {
                     var app = CatalogService.Instance.ById(id);
                     if (app == null && StoreCatalog.IsStoreId(id))
                         try { app = await StoreCatalog.FindAsync(id, ConfigStore.Current.PreferredLocale, CancellationToken.None); } catch { }
-                    if (app != null && !apps.Any(x => string.Equals(x.Id, app.Id, StringComparison.OrdinalIgnoreCase))) apps.Add(app);
+                    if (app == null) missing.Add(id);
+                    else if (!apps.Any(x => string.Equals(x.Id, app.Id, StringComparison.OrdinalIgnoreCase))) apps.Add(app);
                 }
                 if (apps.Count == 0) { MainWindow.Current?.Toast(T("Batch_KitEmpty"), "warn"); return; }
+                // An application that left the database is named: the batch would be shorter than the kit without a word.
+                if (missing.Count > 0) MainWindow.Current?.Toast(T("Batch_KitMissing", string.Join(", ", missing)), "warn");
                 foreach (var a in _queue.ToList()) a.IsQueued = false;
                 foreach (var a in apps) if (a.CanDeploy) a.IsQueued = true;
                 await OpenBatchAsync(apps, manifest);
