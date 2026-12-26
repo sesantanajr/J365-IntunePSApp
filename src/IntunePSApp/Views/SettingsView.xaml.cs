@@ -30,9 +30,18 @@ namespace J365.IntunePSApp.Views
             AboutAuthor.Text = AppInfo.Author;
             BuildSwatches();
             CompanyGrid.SizeChanged += (s, e) => UpdateCompanyLayout();
-            IntuneConnection.Changed += () => Dispatcher.BeginInvoke(new Action(UpdateIntuneStatus));
+            IntuneConnection.Changed += OnConnectionChanged;
             ThemeManager.Changed += SyncThemeCards;
             SecGeneral.IsChecked = true;
+        }
+
+        private void OnConnectionChanged() => Dispatcher.BeginInvoke(new Action(UpdateIntuneStatus));
+
+        /// <summary>Stops answering the services, which outlive the window of this page.</summary>
+        public void Detach()
+        {
+            IntuneConnection.Changed -= OnConnectionChanged;
+            ThemeManager.Changed -= SyncThemeCards;
         }
 
         // ------------------------------------------------------------------ sections and theme

@@ -22,8 +22,12 @@ using Xunit;
 
 namespace J365.IntunePSApp.Tests
 {
-    /// <summary>The one WPF application a process may have, on a thread of its own with a running dispatcher (as in the real one).</summary>
-    public sealed class WpfApp : IDisposable
+    /// <summary>
+    /// The one WPF application a process may have, on a thread of its own with a running dispatcher (as in the real one).
+    /// The thread is left running until the process ends: Windows can still call the hidden windows of WPF while a thread
+    /// that owned them ends, which stops the whole test run.
+    /// </summary>
+    public sealed class WpfApp
     {
         private readonly Dispatcher _dispatcher;
 
@@ -78,8 +82,6 @@ namespace J365.IntunePSApp.Tests
 
         /// <summary>Lets everything queued so far happen (layout, loading, focus, keys).</summary>
         public static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-
-        public void Dispose() => _dispatcher.InvokeShutdown();
     }
 
     public class AccessibilityTests : IClassFixture<WpfApp>
@@ -105,6 +107,26 @@ namespace J365.IntunePSApp.Tests
             var other = new CatalogApp { Id = "Other.App", Name = "Other app" };
             other.IsQueued = true;
             other.IsQueued = false;
+        }
+
+        [Fact]
+        public void A_closed_main_window_no_longer_answers_the_services()
+        {
+            _app.Run(() => ShowMain());
+            // From the thread of the test, as the other tests do: a closed window that still listened would throw here.
+            Lang.With(Loc.PortugueseCode, () => Assert.Equal(Loc.PortugueseCode, Loc.Instance.Language));
+            foreach (var (type, source, name) in new (Type, object, string)[]
+            {
+                (typeof(Loc), Loc.Instance, nameof(Loc.LanguageChanged)), (typeof(CatalogService), CatalogService.Instance, nameof(CatalogService.Changed)),
+                (typeof(CatalogApp), null, nameof(CatalogApp.QueuedChanged)), (typeof(IntuneConnection), null, nameof(IntuneConnection.Changed)),
+                (typeof(UpdateService), null, nameof(UpdateService.Changed)), (typeof(ThemeManager), null, nameof(ThemeManager.Changed))
+            })
+            {
+                var field = type.GetField(name, BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.NotNull(field);
+                var listeners = ((Delegate)field.GetValue(source))?.GetInvocationList() ?? Array.Empty<Delegate>();
+                Assert.DoesNotContain(listeners, l => l.Target is DependencyObject);
+            }
         }
 
         [Fact]

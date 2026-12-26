@@ -44,7 +44,8 @@ namespace J365.IntunePSApp.Views
             CatalogApp.QueuedChanged += OnQueuedChanged;
         }
 
-        internal void DetachQueueNotifications() => CatalogApp.QueuedChanged -= OnQueuedChanged;
+        /// <summary>Stops answering the services, which outlive the window of this page.</summary>
+        public void Detach() => CatalogApp.QueuedChanged -= OnQueuedChanged;
 
         private string ActiveTypeFilter => FltCurated?.IsChecked == true ? "curated" : FltMsi?.IsChecked == true ? "msi" : FltExe?.IsChecked == true ? "exe" : "all";
 

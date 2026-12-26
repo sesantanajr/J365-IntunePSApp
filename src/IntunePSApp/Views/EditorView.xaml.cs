@@ -61,7 +61,7 @@ namespace J365.IntunePSApp.Views
             ChkPublishAfter.IsChecked = ConfigStore.Current.PublishAfterBuild;
             ChkPublishAfter.Checked += (s, e) => { ConfigStore.Current.PublishAfterBuild = true; ConfigStore.Save(); };
             ChkPublishAfter.Unchecked += (s, e) => { ConfigStore.Current.PublishAfterBuild = false; ConfigStore.Save(); };
-            IntuneConnection.Changed += () => Dispatcher.BeginInvoke(new Action(() => { UpdatePublishCallout(); RefreshPublishStatus(); }));
+            IntuneConnection.Changed += OnConnectionChanged;
             LoadSettings(ConfigStore.Current.NewPackage());
             GoStep(0);
             SizeChanged += (s, e) => UpdatePreviewVisibility();
@@ -76,6 +76,11 @@ namespace J365.IntunePSApp.Views
             UpdateDependencies();
             UpdateUpdateBanner();
         }
+
+        private void OnConnectionChanged() => Dispatcher.BeginInvoke(new Action(() => { UpdatePublishCallout(); RefreshPublishStatus(); }));
+
+        /// <summary>Stops answering the services, which outlive the window of this page.</summary>
+        public void Detach() => IntuneConnection.Changed -= OnConnectionChanged;
 
         public void OnLanguageChanged()
         {

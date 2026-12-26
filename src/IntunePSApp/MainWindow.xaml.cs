@@ -59,13 +59,9 @@ namespace J365.IntunePSApp
             SizeChanged += (s, e) => ApplyResponsiveLayout();
             StateChanged += (s, e) => ApplyMaximizedFix();
             Loaded += OnLoaded;
-            CatalogService.Instance.Changed += () => Dispatcher.Invoke(() => UpdateCatalogStatus());
-            UpdateService.Changed += () => Dispatcher.Invoke(() => { if (PageHost.Content == Home) Home.Refresh(); });
-            IntuneConnection.Changed += () => Dispatcher.BeginInvoke(new Action(() =>
-            {
-                UpdateSidebarIntune();
-                if (PageHost.Content == Home) Home.Refresh();
-            }));
+            CatalogService.Instance.Changed += OnCatalogChanged;
+            UpdateService.Changed += OnUpdateChanged;
+            IntuneConnection.Changed += OnConnectionChanged;
             ThemeManager.Changed += UpdateThemeButton;
             Loc.Instance.LanguageChanged += OnLanguageChanged;
             SearchBox.MouseLeftButtonDown += (s, e) => { GlobalSearch.Focus(); e.Handled = true; };
@@ -74,6 +70,28 @@ namespace J365.IntunePSApp
             UpdateSidebarIntune();
             UpdateThemeButton();
             NavHome.IsChecked = true;
+        }
+
+        private void OnCatalogChanged() => Dispatcher.Invoke(() => UpdateCatalogStatus());
+        private void OnUpdateChanged() => Dispatcher.Invoke(() => { if (PageHost.Content == Home) Home.Refresh(); });
+        private void OnConnectionChanged() => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            UpdateSidebarIntune();
+            if (PageHost.Content == Home) Home.Refresh();
+        }));
+
+        /// <summary>The services outlive the window: a closed one must not go on answering them.</summary>
+        protected override void OnClosed(EventArgs e)
+        {
+            CatalogService.Instance.Changed -= OnCatalogChanged;
+            UpdateService.Changed -= OnUpdateChanged;
+            IntuneConnection.Changed -= OnConnectionChanged;
+            ThemeManager.Changed -= UpdateThemeButton;
+            Loc.Instance.LanguageChanged -= OnLanguageChanged;
+            Catalog.Detach();
+            Editor.Detach();
+            Settings.Detach();
+            base.OnClosed(e);
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -886,13 +904,6 @@ namespace J365.IntunePSApp
         {
             _closingWithoutQuestions = true;
             Application.Current.Shutdown();
-        }
-
-        protected override void OnClosed(EventArgs e)
-        {
-            Loc.Instance.LanguageChanged -= OnLanguageChanged;
-            Catalog?.DetachQueueNotifications();
-            base.OnClosed(e);
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
